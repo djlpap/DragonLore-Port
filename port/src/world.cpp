@@ -31,15 +31,43 @@ static std::string name13(Span s, size_t o) {
 World World::load(const Resources& res) {
     World w;
     if (auto g = res.tryLoad("TMP.GAM")) {
-        // Loader at 0x1bc3b: u16 a, u16 b, u16 n, n names, u16 ?, u16 m, m animation names, ...
+        // Loader at 0x1bc3b, in order (tools/world.py):
         Span s(*g);
         unsigned n = s.u16(4);
         size_t p = 6;
-        for (unsigned i = 0; i < n; i++, p += 13) w.locations.push_back(name13(s, p));
+        for (unsigned i = 0; i < n; i++, p += 13) w.locations.push_back(name13(s, p));   // locations
         unsigned m = s.u16(p + 2);
         p += 4;
-        for (unsigned i = 0; i < m; i++, p += 13) w.animations.push_back(name13(s, p));
+        for (unsigned i = 0; i < m; i++, p += 13) w.animations.push_back(name13(s, p));  // A4\ animations
+        unsigned types = s.u16(p);
+        p += 2 + 169 * size_t(types);                                                     // monster types
+        for (unsigned t = 0; t < types; t++) {                                            // 0x22fd4
+            p += 2 + 2 * size_t(s.u16(p));
+            for (int list = 0; list < 18; list++) {
+                unsigned k = s.u8(p++);
+                for (unsigned j = 0; j < k; j++) {
+                    int mm = int8_t(s.u8(p + 1));
+                    p += 2 + 3 * size_t(mm < 0 ? -mm : mm);
+                }
+            }
+        }
+        unsigned nv = s.u16(p);
+        p += 2;
+        for (unsigned i = 0; i < nv; i++, p += 13) w.voices.push_back(name13(s, p));     // voices
+        p += 2 + 113 * size_t(s.u16(p));                                                 // 113-byte table
+        unsigned nh = s.u16(p);
+        p += 2;
+        for (unsigned i = 0; i < nh; i++, p += 41) {                                     // heads
+            Head h;
+            h.lip = name13(s, p);
+            for (int j = 0; j < 6; j++) {
+                h.first[j] = s.u16(p + 0x11 + 4 * size_t(j));
+                h.count[j] = s.u16(p + 0x13 + 4 * size_t(j));
+            }
+            w.heads.push_back(h);
+        }
     }
+    if (auto b = res.tryLoad("DRAGENG.BIN")) w.dialogue = parseDialogue(*b);
     if (auto b = res.tryLoad("VARIABLE.POR")) w.doors = readStateTable(*b, 6);
     if (auto b = res.tryLoad("VARIABLE.BLK")) w.blocks = readStateTable(*b, 5);
     if (auto b = res.tryLoad("VARIABLE.VID")) w.videos = readStateTable(*b, 3);
@@ -213,6 +241,16 @@ std::string World::take(int n) {
             return "took " + name;
         }
     return "the satchel is full";
+}
+
+}  // namespace dl
+
+namespace dl {
+
+std::string World::voiceFile(int n, const char* ext) const {
+    if (n < 1 || size_t(n) > voices.size()) return "";
+    std::string v = voices[size_t(n - 1)];
+    return "LE\\" + v.substr(0, v.find('.')) + ext;  // English (L + language letter, 0x165b0)
 }
 
 }  // namespace dl

@@ -8,6 +8,7 @@
 //     walk NAME     walk around a location: click hotspots or use the arrow keys
 //                   (with --save FILE, NAME may be left out: start where the save was)
 //     save FILE     print a summary of a save game (DRAGON.S1..S4)
+//     talk C [L]    play character C's lines (or just line L): talking head, voice, subtitle
 //     run COND.xxx N   run script N (COND.POR/BLK/VID/OBJ) and report what it changed;
 //                   with --save, against that save; --hold OBJECT puts an object on the cursor
 //     spr NAME      browse a sprite bank (.SPR, or CURSOR.BIN)
@@ -277,6 +278,165 @@ struct LocView : Mode {
     }
 };
 
+// Conversation: a talking head (LP\*.LIP) driven by the line's lip-sync
+// (LE\*.PLS), its voice (LE\*.VOC) and a subtitle in FONT.SPR.
+struct Talk : Mode {
+    const Resources& res;
+    const World& world;
+    Mixer* mixer;
+    std::vector<std::pair<int, int>> lines;  // (character, line), 1-based
+    size_t index = 0;
+    // Current line:
+    std::unique_ptr<Hnm> head;
+    Image base, mouth;
+    LipSync sync;
+    size_t syncPos = 0;
+    int counter = 0;
+    size_t silentSteps = 0, silentLength = 0;  // when there is no .PLS
+    std::string text;
+    bool done = false;
+    std::unique_ptr<SpriteBank> font;
+
+    Talk(const Resources& r, const World& w, Mixer* m, std::vector<std::pair<int, int>> ls)
+        : res(r), world(w), mixer(m), lines(std::move(ls)) {
+        if (auto b = res.tryLoad("FONT.SPR")) {
+            try { font = std::make_unique<SpriteBank>(Span(*b)); } catch (std::exception&) {}
+        }
+        start();
+    }
+    void start() {
+        head.reset();
+        mouth = base = Image();
+        sync = LipSync();
+        syncPos = 0;
+        counter = 0;
+        silentSteps = 0;
+        silentLength = 0;
+        text.clear();
+        if (index >= lines.size()) { done = true; return; }
+        auto [c, l] = lines[index];
+        if (c < 1 || size_t(c) > world.dialogue.size() || l < 1 || size_t(l) > world.dialogue[size_t(c - 1)].size()) {
+            text = "(character " + std::to_string(c) + " line " + std::to_string(l) + " not found)";
+            silentLength = 30;
+            return;
+        }
+        const DialogueLine& dl = world.dialogue[size_t(c - 1)][size_t(l - 1)];
+        text = dl.text;
+        if (size_t(c) <= world.heads.size())
+            if (auto b = res.tryLoad("LP\\" + world.heads[size_t(c - 1)].lip)) {
+                try {
+                    head = std::make_unique<Hnm>(std::move(*b));
+                    base = head->frame(0);
+                } catch (std::exception& e) { std::fprintf(stderr, "head: %s\n", e.what()); head.reset(); }
+            }
+        if (auto b = res.tryLoad(world.voiceFile(dl.voice, ".PLS"))) {
+            try { sync = readLipSync(*b); } catch (std::exception&) {}
+        }
+        size_t voiceSteps = 0;
+        if (auto b = res.tryLoad(world.voiceFile(dl.voice, ".VOC"))) {
+            try {
+                auto pcm = std::make_shared<Pcm>(decodeVoc(*b));
+                if (pcm->rate > 0) voiceSteps = size_t(15.0 * pcm->samples.size() / pcm->rate);
+                if (mixer) mixer->play(pcm, 127);
+            } catch (std::exception& e) { std::fprintf(stderr, "voice: %s\n", e.what()); }
+        }
+        if (sync.frames.empty()) silentLength = voiceSteps ? voiceSteps : 15 * 3;
+    }
+    void next() {
+        index++;
+        start();
+    }
+    // 15 steps per second: the .PLS rate (0x11ea4 computes 200 / fps ticks per frame).
+    double stepsPerSecond() const override { return sync.fps ? double(sync.fps) : 15.0; }
+    void step() override {
+        if (done) return;
+        if (!sync.frames.empty()) {
+            if (syncPos >= sync.frames.size()) { next(); return; }
+            auto [m, v] = sync.frames[syncPos++];
+            int f = (head && size_t(lines[index].first) <= world.heads.size())
+                        ? lipFrame(world.heads[size_t(lines[index].first - 1)], uint32_t(m) | uint32_t(v) << 8, counter)
+                        : -1;
+            if (f >= 0 && head && size_t(f) < head->frameCount()) {
+                try { mouth = head->frame(size_t(f)); } catch (std::exception&) {}
+            }
+        } else if (++silentSteps >= silentLength) {
+            next();
+        }
+    }
+    void click(int, int) override { next(); }
+    void key(SDL_Keycode k) override {
+        if (k == SDLK_SPACE || k == SDLK_RETURN) next();
+    }
+    // Text layout as 0x1638c: glyph = character - 0x20 (with three exceptions),
+    // lines wrapped at the 320-pixel width at a space, centred.
+    int glyphOf(uint8_t ch) const {
+        if (ch == 0xE1) return 0x87;
+        if (ch == 0xA8) return 0x88;
+        if (ch == 0xAD) return 0x89;
+        return ch >= 0x20 ? ch - 0x20 : 0;
+    }
+    int widthOf(const std::string& t) const {
+        int w = 0;
+        for (unsigned char ch : t) {
+            int g = glyphOf(ch);
+            if (font && size_t(g) < font->size()) w += (*font)[size_t(g)].w;
+        }
+        return w;
+    }
+    std::vector<std::string> wrap(const std::string& t) const {
+        std::vector<std::string> out;
+        std::string cur, word;
+        auto flush = [&]() {
+            std::string cand = cur.empty() ? word : cur + " " + word;
+            if (!cur.empty() && widthOf(cand) > kW - 8) { out.push_back(cur); cur = word; }
+            else cur = cand;
+            word.clear();
+        };
+        for (char ch : t) {
+            if (ch == ' ') { if (!word.empty()) flush(); }
+            else word += ch;
+        }
+        if (!word.empty()) flush();
+        if (!cur.empty()) out.push_back(cur);
+        return out;
+    }
+    void render(Screen& s) override {
+        s.clear();
+        s.pal = Palette();
+        if (head) {
+            s.pal.merge(head->palette());
+            if (base.w) s.blit(base.pixels.data(), base.x, base.y, base.w, base.h, false);
+            if (mouth.w) s.blit(mouth.pixels.data(), mouth.x, mouth.y, mouth.w, mouth.h, !mouth.fullScreen);
+        }
+        if (!font) return;
+        // Subtitle at the bottom (where the game puts it is not confirmed yet).
+        s.pal.put(254, 0, 0, 0);
+        s.pal.put(255, 63, 63, 63);
+        auto rows = wrap(text);
+        int y = kH - 4 - 12 * int(rows.size());
+        for (auto& row : rows) {
+            int x = (kW - widthOf(row)) / 2;
+            for (unsigned char ch : row) {
+                int g = glyphOf(ch);
+                if (size_t(g) >= font->size()) continue;
+                const Sprite& sp = (*font)[size_t(g)];
+                Bytes px(sp.pixels.size());
+                for (size_t i = 0; i < px.size(); i++)
+                    px[i] = sp.pixels[i] == 0 ? 0 : sp.pixels[i] == 1 ? 254 : 255;
+                s.blit(px.data(), x, y, sp.w, sp.h, true);
+                x += sp.w;
+            }
+            y += 12;
+        }
+    }
+    std::string title() const override {
+        if (done) return "conversation over";
+        auto [c, l] = lines[index];
+        std::string who = size_t(c) <= world.heads.size() && c >= 1 ? world.heads[size_t(c - 1)].lip : "?";
+        return "character " + std::to_string(c) + " (" + who + ") line " + std::to_string(l) + "  (click: next)";
+    }
+};
+
 // Walk around a location: click hotspots (or use the arrow keys) to move
 // between viewpoints and locations, with the game's animated cursors.
 // Doors use their starting state from VARIABLE.POR (no scripts run yet).
@@ -301,7 +461,8 @@ struct Walk : Mode {
     struct Pending { int location; int view; };
     std::unique_ptr<PlayHnm4> anim;
     Pending pending{0, 0};
-    std::vector<int> animQueue;  // more animations to play before arriving
+    std::vector<ScriptResult::Event> animQueue;  // animations / speech to play before arriving
+    std::unique_ptr<Talk> talk;
 
     Walk(const Resources& r, const std::string& name, Mixer* m, const SaveGame* save = nullptr)
         : res(r), mixer(m), world(World::load(r)) {
@@ -365,8 +526,13 @@ struct Walk : Mode {
     }
     // Moves to `view` (1-based) in `location` (0 = here), after `animations`.
     void travel(int location, int view, std::vector<int> animations) {
+        std::vector<ScriptResult::Event> ev;
+        for (int a : animations) ev.push_back({'A', a, 0});
+        travelEvents(location, view, std::move(ev));
+    }
+    void travelEvents(int location, int view, std::vector<ScriptResult::Event> events) {
         pending = {location, view};
-        animQueue = std::move(animations);
+        animQueue = std::move(events);
         nextAnimation();
     }
     void travel(int location, int view, int animation) {
@@ -375,7 +541,16 @@ struct Walk : Mode {
     // Starts the next playable animation in the queue, or arrives.
     void nextAnimation() {
         while (!animQueue.empty()) {
-            int a = animQueue.front();
+            if (animQueue.front().kind == 'S') {  // consecutive lines form one conversation
+                std::vector<std::pair<int, int>> ls;
+                while (!animQueue.empty() && animQueue.front().kind == 'S') {
+                    ls.push_back({animQueue.front().a, animQueue.front().b});
+                    animQueue.erase(animQueue.begin());
+                }
+                talk = std::make_unique<Talk>(res, world, mixer, std::move(ls));
+                return;
+            }
+            int a = animQueue.front().a;
             animQueue.erase(animQueue.begin());
             std::string file = world.animationFile(a);
             auto data = file.empty() ? std::nullopt : res.tryLoad(file);
@@ -400,8 +575,8 @@ struct Walk : Mode {
     void apply(const ScriptResult& r, const char* what) {
         for (auto& l : r.log)
             if (l.rfind("unsupported", 0) == 0) std::fprintf(stderr, "%s: %s\n", what, l.c_str());
-        if (!r.animations.empty() || r.gotoLocation || r.gotoView)
-            travel(r.gotoLocation, r.gotoView ? r.gotoView : int(node) + 1, r.animations);
+        if (!r.events.empty() || r.gotoLocation || r.gotoView)
+            travelEvents(r.gotoLocation, r.gotoView ? r.gotoView : int(node) + 1, r.events);
     }
 
     void arrive(int location, int view) {
@@ -538,21 +713,38 @@ struct Walk : Mode {
 
     void step() override {
         tick++;
+        if (talk) {
+            // The conversation runs at its own rate; approximate by stepping at 15/20.
+            talkAcc += 15.0 / 20.0;
+            while (talkAcc >= 1.0 && talk) {
+                talkAcc -= 1.0;
+                talk->step();
+                if (talk->done) { talk.reset(); nextAnimation(); }
+            }
+            return;
+        }
         if (anim) {
             anim->step();
             if (anim->finished) finishAnimation();
         }
     }
     double stepsPerSecond() const override { return anim ? anim->stepsPerSecond() : 20.0; }
+    double talkAcc = 0;
     bool ownsCursor() const override { return true; }
     void mouseMove(int x, int y) override { mx = x; my = y; }
     void click(int x, int y) override {
         mx = x; my = y;
+        if (talk) { talk->click(x, y); if (talk->done) { talk.reset(); nextAnimation(); } return; }
         if (anim) { finishAnimation(); return; }  // click skips
         if (showInventory) { satchelClick(x, y); return; }
         if (auto h = hotspotAt(x, y)) follow(*h);
     }
     void key(SDL_Keycode k) override {
+        if (talk) {
+            talk->key(k);
+            if (talk->done) { talk.reset(); nextAnimation(); }
+            return;
+        }
         if (anim) {
             if (k == SDLK_SPACE || k == SDLK_RETURN) finishAnimation();
             return;
@@ -569,6 +761,7 @@ struct Walk : Mode {
         if (k == SDLK_PAGEUP) go((node + loc->nodeCount() - 1) % loc->nodeCount());
     }
     void render(Screen& s) override {
+        if (talk) { talk->render(s); return; }
         if (anim) { anim->render(s); return; }
         s.pal = Palette();
         s.pal.merge(cur.palette);
@@ -696,6 +889,7 @@ struct Walk : Mode {
     }
 
     std::string title() const override {
+        if (talk) return talk->title();
         if (anim) return anim->title() + "  (click or Space skips)";
         if (showInventory) {
             std::string t = "satchel:";
@@ -817,7 +1011,8 @@ void usage() {
                  "              [--shot FILE.bmp --after N] COMMAND [NAME]\n"
                  "              [--click X,Y]... [--key NAME]... COMMAND [NAME]\n"
                  "              [--save DRAGON.Sn]\n"
-                 "commands: list [TEXT] | play NAME | loc NAME | walk [NAME] | spr NAME | sound NAME | save FILE\n");
+                 "commands: list [TEXT] | play NAME | loc NAME | walk [NAME] | talk C [L] | spr NAME | sound NAME |\n"
+                 "          save FILE | run COND.xxx N\n");
 }
 
 }  // namespace
@@ -890,8 +1085,14 @@ int main(int argc, char** argv) {
         if (save) w.applySave(*save);
         for (auto& x : w.scriptWarnings) std::printf("note: %s\n", x.c_str());
         std::string f = Resources::normalize(arg);
+        std::vector<Script> other;
         const std::vector<Script>* scripts = f == "COND.POR" ? &w.doorScripts : f == "COND.BLK" ? &w.blockScripts
                                            : f == "COND.VID" ? &w.videoScripts : f == "COND.OBJ" ? &w.objectScripts : nullptr;
+        if (!scripts)
+            if (auto b = res.tryLoad(f)) {  // other script files (COND.ARM, COND*.MON, ...)
+                other = parseScripts(*b);
+                scripts = &other;
+            }
         int n = std::atoi(arg2.c_str());
         if (!scripts || n < 1 || size_t(n) > scripts->size()) {
             std::fprintf(stderr, "usage: dlview [--save F] [--hold OBJECT] run COND.POR|COND.BLK|COND.VID|COND.OBJ NUMBER\n"
@@ -908,7 +1109,15 @@ int main(int argc, char** argv) {
         ScriptResult r = runScript(*scripts, n, w);
         std::printf("result: %s%s\n", r.matched ? "a rule ran" : "no rule ran", r.skipDefault ? ", default action skipped" : "");
         for (auto& l : r.log) std::printf("  did: %s\n", l.c_str());
-        for (int a : r.animations) std::printf("  animation %d %s\n", a, w.animationFile(a).c_str());
+        for (auto& e : r.events) {
+            if (e.kind == 'A') std::printf("  animation %d %s\n", e.a, w.animationFile(e.a).c_str());
+            else {
+                std::string t = e.a >= 1 && size_t(e.a) <= w.dialogue.size() && e.b >= 1 && size_t(e.b) <= w.dialogue[size_t(e.a - 1)].size()
+                                    ? w.dialogue[size_t(e.a - 1)][size_t(e.b - 1)].text : "?";
+                std::string who = e.a >= 1 && size_t(e.a) <= w.heads.size() ? w.heads[size_t(e.a - 1)].lip : "?";
+                std::printf("  character %d (%s) says line %d:%s\n", e.a, who.c_str(), e.b, t.c_str());
+            }
+        }
         if (r.gotoLocation || r.gotoView)
             std::printf("  go to location %d %s view %d\n", r.gotoLocation, w.locationName(r.gotoLocation).c_str(), r.gotoView);
         for (size_t i = 0; i < w.objects.size(); i++)
@@ -954,13 +1163,24 @@ int main(int argc, char** argv) {
 
     std::unique_ptr<Mode> mode;
     try {
-        Bytes data = arg.empty() ? Bytes() : res.load(arg);
+        Bytes data = (arg.empty() || cmd == "talk") ? Bytes() : res.load(arg);
         std::string name = Resources::normalize(arg);
         if (cmd == "play") {
             if (Hnm4::detect(data)) mode = std::make_unique<PlayHnm4>(std::move(data), name, res, mixer.get());
             else mode = std::make_unique<PlayOld>(std::move(data), name);
         } else if (cmd == "loc") mode = std::make_unique<LocView>(std::move(data), name);
         else if (cmd == "walk") mode = std::make_unique<Walk>(res, name, mixer.get(), save.get());
+        else if (cmd == "talk") {
+            static World tw;  // outlives the mode
+            tw = World::load(res);
+            int c = std::atoi(arg.c_str()), l = std::atoi(arg2.c_str());
+            std::vector<std::pair<int, int>> ls;
+            if (c >= 1 && size_t(c) <= tw.dialogue.size())
+                for (size_t i = 0; i < tw.dialogue[size_t(c - 1)].size(); i++)
+                    if (l == 0 || int(i + 1) == l) ls.push_back({c, int(i + 1)});
+            if (ls.empty()) throw std::runtime_error("no such character/line (" + std::to_string(tw.dialogue.size()) + " characters)");
+            mode = std::make_unique<Talk>(res, tw, mixer.get(), std::move(ls));
+        }
         else if (cmd == "spr") mode = std::make_unique<SprView>(data, name);
         else if (cmd == "sound") mode = std::make_unique<SoundView>(data, name, mixer.get());
         else { usage(); return 2; }

@@ -106,6 +106,9 @@ std::string describeOp(const ScriptOp& o, bool action) {
     case 13: return (action ? "show obstacle " : "present: obstacle ") + a(1) + " of location " + a(0) + " frame " + a(2);
     case 14: return (action ? "remove obstacle " : "gone: obstacle ") + a(1) + " of location " + a(0);
     case 16: return (action ? "set weapon class " : "weapon class == ") + a(0);
+    case 15: return "character walks along path " + a(0) + "?";
+    case 20: return "talk to character " + a(0);
+    case 21: return "say line " + a(0);
     case 17: return action ? "turn VID " + a(1) + " of location " + a(0) + " off" : "VID " + a(1) + " of location " + a(0) + " on";
     case 18: return action ? "turn VID " + a(1) + " of location " + a(0) + " on" : "VID " + a(1) + " of location " + a(0) + " off";
     case 19: return action ? "set flag 0x1ca440" : "always";
@@ -212,7 +215,12 @@ bool act(const ScriptOp& a, World& w, ScriptResult& r, bool& skipNext) {
     case 3: case 4:
         if (auto rec = doorRecord(w, arg(a, 0), arg(a, 1))) (*rec)[0] = a.op == 3 ? 1 : 0;
         return true;
-    case 5: r.animations.push_back(arg(a, 0)); return true;
+    case 5:
+        r.animations.push_back(arg(a, 0));
+        r.events.push_back({'A', arg(a, 0), 0});
+        return true;
+    case 20: w.speaker = arg(a, 0); return true;  // 0x15581: conversation with character a
+    case 21: r.events.push_back({'S', w.speaker, arg(a, 0)}); return true;  // 0x155e9: say line a
     case 6: if (auto g = gi(0)) *g = arg(a, 1); return true;
     case 7: if (auto g = gi(0)) *g = uint16_t(*g & ~(1u << (arg(a, 1) & 15))); return true;
     case 8: if (auto g = gi(0)) *g = uint16_t(*g | (1u << (arg(a, 1) & 15))); return true;

@@ -75,7 +75,8 @@ These are the animated dragon cursors (look, talk, take, use, sword and so on) a
 ## Game logic: state tables and scripts 🟡
 - `VARIABLE.{OBJ,BLK,VID,POR,MON,ARM,MAN,INV,VAR}`: starting state (see the save game section and below).
 - `COND.{POR,BLK,VID,OBJ,ARM,MAN,INV}`: condition/action scripts ✅ format, 🟡 meaning.
-- `COND{CLIC,TAPE,HIT,VEC,DEAD}.MON`: monster scripts; different layout ❌.
+- `COND{CLIC,TAPE,HIT,VEC,DEAD}.MON`: monster scripts in the same format ✅; which monster
+  field selects them and when they run ❌ (CLIC is clicking a character, e.g. the farmer).
 
 ### Scripts (`COND.*`) ✅
 Interpreter in TALES.EXE: rules `0x1473b`, conditions `0x14799`, actions `0x147b1`.
@@ -124,11 +125,12 @@ Opcodes. "a, b, c" are the arguments; locations are `TMP.GAM` numbers, objects a
 | 12 | cursor is a − 1 | nothing |
 | 13 | obstacle b of location a present with frame c | show it with frame c |
 | 14 | obstacle b of location a gone | remove it |
-| 15 | – | ? (speech or conversation) |
+| 15 | – | a character walks along path a ? (`0x1b301b` waypoints) |
 | 16 | weapon class == a | set weapon class a |
 | 17 / 18 | VID b of location a on / off | turn it off / on |
 | 19 | always | set flag `0x1ca440` ? |
-| 20, 21 | – | ? |
+| 20 | – | talk to character a (dialogue block a) |
+| 21 | – | say line a |
 | 23 / 24 | never / not in combat ? | start / end combat ? |
 | 25 | object a in its place (state 3) | put object a back in its place |
 | 26 | – | a monster gives object a to the satchel |
@@ -162,6 +164,31 @@ Opcodes. "a, b, c" are the arguments; locations are `TMP.GAM` numbers, objects a
 Variables used by scripts (offsets in the save's 144-byte block): life +0x23, maximum life
 +0x25, the 0..256 "violence?" meter +0x33, object on the cursor +0x4b (with the holding flag
 at +0x00).
+
+## Dialogue ✅ text, voices and lip-sync / 🟡 the rest
+`DRAGENG.BIN` (also `DRAGFRA`, `DRAGGER`, `DRAGSPA`; chosen by the language setting at `0x1f7e6`).
+Loader `0x1f848`, parsers `0x166b9` / `0x166e3`. Reader: `tools/dialogue.py`, `port/src/dialogue.*`.
+```
+u16 n_characters (29), then per character (numbered as the TMP.GAM heads):
+  lines: u16 n, n x {u16 length, text (cp437)}
+  nodes: u16 n (= lines), n x {u16 k, u16 voice, 8 bytes ?, k x 4 bytes ?}
+```
+- `voice` is a 1-based index into the `TMP.GAM` voice list. The clip is `L` + language letter +
+  `\` + name (`LE\VOXAF01.VOC` for English, `0x16580`), and its lip-sync is the `.PLS` with the
+  same stem (`0x125a3`). All but two of the 287 lines have both files on CD 1.
+- Scripts drive conversations: opcode 20 picks the character (`0x15581`), opcode 21 says a line
+  (`0x155e9` → `0x12651`). The line player shows the character's talking head (`LP\*.LIP`),
+  plays the voice, and lays the text out in `FONT.SPR` (`0x1638c`: glyph = character − 0x20,
+  except 0xE1 → 0x87, 0xA8 → 0x88, 0xAD → 0x89; wrapped at a space to fit 320 pixels; centred).
+- Talking-head frame per `.PLS` frame (`0x12792`): mouth = byte 0 (0 = keep the frame; values
+  above 3 count as 1), variant = byte 1. From the head's table, (first, count) = entry for the
+  mouth; frame = first + (variant ? count × (variant − 1) : 0) + counter − 1, where the counter
+  cycles 0..count−1 and is reset for mouth 2. For `DADY0001.LIP` (45 frames) the largest
+  possible frame is exactly 44.
+- Talking to characters is in the monster click scripts (`CONDCLIC.MON`, same format as the
+  other `COND` files): script 1 is the farmer, who says line 1, 2, … depending on global 5.
+- ❌ The node's other header bytes and its k × 4-byte entries; where the game puts the subtitle
+  (the port draws it at the bottom).
 
 ## Save games (`DRAGON.S1`–`S4`) ✅ layout / 🟡 meaning
 Writer at `0x1aed2`, reader at `0x1af6b`. A save is the game variables plus the live copies
@@ -370,10 +397,14 @@ DRAGON1 has 1,648 files and DRAGON2 has 1,513. 1,282 names are on both; the 225 
   BLK record (5 bytes): u8 state (non-zero = obstacle present), u8 ?, u8 ?, u8 ?, u8 frame to draw
   ```
   These hold the starting values for a new game; save files hold the live state.
-- `TMP.GAM` 🟡: the world table, loaded at `0x1bc3b`:
-  - `u16 a, u16 b, u16 n` (54, 69, 124; a and b look like a CD 1 / CD 2 split), then `n` × 13-byte location
-    names (`OBRG.VUE` is location 64; its `.KFG` has the same stem). Location numbers are 1-based.
-  - `u16 ?, u16 m`, then `m` × 13-byte animation names (the table at `0x1bc3fb`, 255 entries).
-  - Then tables of 169-byte records (32, starting with an `MO\` file name, probably character placement),
-    13-, 113-, 41- and 23-byte records. Not decoded yet.
+- `TMP.GAM` 🟡: the world table, loaded at `0x1bc3b`; parser `tools/world.py`. In order:
+  - `u16 a, u16 b, u16 n` (54, 69, 124), then `n` × 13-byte location names (`OBRG.VUE` is 64).
+  - `u16 ?, u16 m`, then `m` × 13-byte animation names (`A4\`, 255).
+  - `u16 t` (32) × 169-byte monster types (starting with an `MO\` file name), then per type
+    (`0x22fd4`): `u16 c` + c words, and 18 lists of `u8 k`, k × {u8 ?, s8 m, |m| × 3 bytes}.
+  - `u16` (1,147) × 13-byte voice names (`VOXAF01.VOC`; dialogue voice numbers are 1-based).
+  - `u16` (33) × 113-byte records ❌.
+  - `u16` (29) × 41-byte talking heads: `LP\` file name, 4 bytes ?, then at +0x11 six
+    (u16 first frame, u16 frames) pairs for the lip-sync.
+  - `u16` (9) × 23-byte records ❌, then about 11 KB more that the loader reads ❌.
 - Not decoded yet: `xxxxxxxx.xxx*`.

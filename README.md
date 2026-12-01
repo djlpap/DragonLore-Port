@@ -29,11 +29,13 @@ Done:
 - Objects and obstacles drawn in views; taking objects, the satchel and equipping.
 - The script system (`COND.*`): the format, an interpreter for most of the 62 opcodes,
   and scripts run from doors, obstacles, objects and VID hotspots.
+- Dialogue: the 287 lines with their voice clips, lip-synced talking heads and
+  subtitles, started from scripts; `dlview talk` plays any character's lines.
 - `dlview`, which plays videos, lets you walk around a location, and browses sprites and sounds.
 
 Next:
-- The remaining opcodes, the monster scripts (`COND*.MON`), combat, dialogue trees and
-  the remaining state tables.
+- Characters in the scenes (the monster tables), so clicking the farmer starts his
+  conversation; combat; the remaining opcodes and state tables.
 
 ## How the decoders are checked
 

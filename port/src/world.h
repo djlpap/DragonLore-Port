@@ -5,6 +5,7 @@
 #include "bytes.h"
 #include "resources.h"
 #include "script.h"
+#include "dialogue.h"
 
 namespace dl {
 
@@ -24,6 +25,9 @@ struct Door {        // VARIABLE.POR record
 struct World {
     std::vector<std::string> locations;   // "OBRG.VUE"; location numbers are 1-based
     std::vector<std::string> animations;  // "VACHE01.HNM" (in A4\); 1-based
+    std::vector<std::string> voices;      // "VOXAF01.VOC" (in LE\ for English); 1-based
+    std::vector<Head> heads;              // talking heads, one per dialogue character
+    std::vector<std::vector<DialogueLine>> dialogue;  // DRAGENG.BIN
     StateTable doors;                     // VARIABLE.POR, 6-byte records
     StateTable blocks;                    // VARIABLE.BLK, 5-byte records
     std::vector<std::string> items;       // SMALLENG.BIN item names; object numbers are 1-based
@@ -42,6 +46,7 @@ struct World {
     int held = 0;                         // object on the cursor (0 = none)
     int life = 0, maxLife = 0, violence = 0;  // variables +0x23, +0x25, +0x33
     bool inCombat = false;
+    int speaker = 0;                      // dialogue character (opcode 20)
 
     // Scripts by kind (COND.POR, .BLK, .VID, .OBJ); see script.h.
     std::vector<std::vector<ScriptRule>> doorScripts, blockScripts, videoScripts, objectScripts;
@@ -74,6 +79,7 @@ struct World {
     bool door(int location, int number, Door& out) const;
     std::string itemName(int n) const;   // "" if unknown
     std::string animationName(int n) const { return animationFile(n); }
+    std::string voiceFile(int n, const char* ext = ".VOC") const;  // "LE\\VOXAF01.VOC"
     // Replaces the starting state with a save's (doors, blocks).
     void applySave(const struct SaveGame& save);
 };

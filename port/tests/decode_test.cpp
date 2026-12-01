@@ -8,6 +8,9 @@
 #include "sound.h"
 #include "save.h"
 #include "script.h"
+#include "dialogue.h"
+#include "resources.h"
+#include "world.h"
 #include <cctype>
 #include <cstdio>
 #include <fstream>
@@ -39,7 +42,26 @@ int main(int argc, char** argv) {
         try {
             std::string upname = name;
             for (char& ch : upname) ch = char(toupper(static_cast<unsigned char>(ch)));
-            if (upname.rfind("COND", 0) == 0 && upname.find(".MON") == std::string::npos) {
+            if (upname.rfind("DRAG", 0) == 0 && ext == "BIN") {
+                auto chars = parseDialogue(data);
+                for (size_t c = 0; c < chars.size(); c++)
+                    for (size_t l = 0; l < chars[c].size(); l++) {
+                        Bytes t(chars[c][l].text.begin(), chars[c][l].text.end());
+                        std::printf("%s %zu %zu voice %d %08x\n", name.c_str(), c + 1, l + 1, chars[c][l].voice, fnv(t));
+                    }
+            } else if (upname == "TMP.GAM") {
+                Resources r;
+                r.addDirectory(path.substr(0, path.find_last_of("/\\")));
+                World w = World::load(r);
+                std::string all;
+                for (auto& v : w.voices) all += v + ",";
+                std::printf("%s voices %zu %08x\n", name.c_str(), w.voices.size(), fnv(Bytes(all.begin(), all.end())));
+                for (auto& h : w.heads) {
+                    std::printf("%s head %s", name.c_str(), h.lip.c_str());
+                    for (int j = 0; j < 6; j++) std::printf(" %d/%d", h.first[j], h.count[j]);
+                    std::printf("\n");
+                }
+            } else if (upname.rfind("COND", 0) == 0) {
                 std::vector<std::string> warn;
                 auto scripts = parseScripts(data, &warn);
                 for (auto& w : warn) std::printf("%s warning %s\n", name.c_str(), w.c_str());

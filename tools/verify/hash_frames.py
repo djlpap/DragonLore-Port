@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Reference output for port/tests/decode_test (same format), from the Python decoders.
 usage: hash_frames.py FILE..."""
-import os, sys
+import os, struct, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from cryo import Hnm, Kfg, Spr
 from hnm4 import Hnm4
 import save as savefile
 import cond
+import dialogue
+import world as worldfile
 
 def fnv(b):
     h = 2166136261
@@ -28,7 +30,19 @@ def voc(d):
 for path in sys.argv[1:]:
     name = os.path.basename(path); ext = name.rsplit('.', 1)[-1].upper()
     d = open(path, 'rb').read()
-    if name.upper().startswith('COND') and not name.upper().endswith('.MON'):
+    if name.upper().startswith('DRAG') and ext == 'BIN':
+        for c, lines in enumerate(dialogue.parse(d), 1):
+            for i, ln in enumerate(lines, 1):
+                print(f"{name} {c} {i} voice {ln['voice']} {fnv(ln['text'].encode('cp437')):08x}")
+    elif name.upper() == 'TMP.GAM':
+        w = worldfile.parse(d)
+        all_ = ''.join(v + ',' for v in w['voices']).encode('latin1')
+        print(f"{name} voices {len(w['voices'])} {fnv(all_):08x}")
+        for h in w['heads']:
+            pairs = ' '.join(f"{struct.unpack_from('<H', h, 0x11 + 4 * j)[0]}/{struct.unpack_from('<H', h, 0x13 + 4 * j)[0]}"
+                             for j in range(6))
+            print(f"{name} head {worldfile.name13(h, 0)} {pairs}")
+    elif name.upper().startswith('COND'):
         warn = []
         scripts = cond.parse_file(d, warn)
         for w in warn:

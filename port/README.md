@@ -58,6 +58,7 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   walk [NAME]   walk around a location: click hotspots or use the arrow keys;
                 with --save FILE, starts where the save was (NAME optional)
   save FILE     print a summary of a save game (DRAGON.S1..S4)
+  talk C [L]    play character C's lines (or only line L): talking head, voice, subtitle
   run COND.xxx N   run script N of COND.POR/BLK/VID/OBJ and report what it changed
                 (with --save, against that save; --hold OBJECT puts an object on the cursor)
   spr NAME      browse a sprite bank (.SPR) or CURSOR.BIN
@@ -92,7 +93,8 @@ PgUp/PgDn step through the views in file order. Moving between locations needs
 Taking an object puts it on the cursor, as in the game. In the satchel, click a slot
 to put the held object there or to pick an object up; E equips the held object if it
 is a weapon. Clicking a door, obstacle or other hotspot runs its script, so holding
-the right object opens locked doors and clears obstacles. Script opcodes whose meaning
+the right object opens locked doors and clears obstacles, and conversations play
+with the speaker's talking head, voice and subtitles. Script opcodes whose meaning
 isn't known yet are skipped and reported on the console. Objects lying in a view
 and obstacles such as spider webs are drawn while they are present. Moves with an
 animation play it (click or Space skips). Without `--save`, the state is the start of
