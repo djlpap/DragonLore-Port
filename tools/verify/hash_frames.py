@@ -46,6 +46,10 @@ for path in sys.argv[1:]:
                         v = o['pixels'][r * o['w'] + c]; x = o['x'] + c
                         if v and 0 <= x < 320: scr[y * 320 + x] = v
             print(f'{name} {n} {fnv(scr):08x}')
+        for n in k.navigation():
+            hs = ''.join(f" [{h['x']} {h['y']} {h['w']} {h['h']} {h['cursor']} {h['target']} {h['extra'].hex()}]"
+                         for h in n['hotspots'])
+            print(f"{name} nav {n['name']} {n['x']} {n['z']} {n['angle']} {n['facing']}{hs}")
     elif ext == 'SPR':
         s = Spr(d)
         for i in range(len(s)):

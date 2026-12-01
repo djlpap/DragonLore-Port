@@ -75,14 +75,13 @@ These are the animated dragon cursors (look, talk, take, use, sword and so on) a
 
 The save files `DRAGON.S1`–`S4` (27,377 bytes, header `u16 file size`) look like a dump of this state.
 
-## Location (`*.KFG`, e.g. `OBRG.KFG` = the tavern) ✅ views / 🟡 the rest
+## Location (`*.KFG`, e.g. `OBRG.KFG` = the tavern) ✅ views and navigation / 🟡 the rest
 A KFG file holds one location as a set of pre-rendered viewpoints ("nodes").
 The game builds the name by patching the `CAB1.KFG` template at `0x1c095`.
 ```
 u16 header_size, then u32 table (offsets are absolute in the file):
   [0] g0: u32 size + data (351 B in OBRG; probably the node graph / exits)   ❌
-  [1] g1: u32 size + data, loaded at 0x30414; u16 per-node offsets, then
-          per-node parameters (+0xF: s16, s16, u16, u8 = camera/position)      🟡
+  [1] g1: u32 size + data, loaded at 0x30414: the navigation table (below)    ✅
   [2] g2: u32 size + data (8000 bytes of 0xFF in OBRG; a map?)                ❌
   [3] 0
   then 4 x u32 per node (node N at index 4+4*(N-1)):
@@ -103,6 +102,37 @@ at T: u16 base_delta, u16 count, count x 16-byte overlay:
 ```
 Overlays are the foreground objects (tables, benches, chimney). Draw them in `depth` order so characters can stand between them.
 Colours 16–95 come from the interface palette (`0x1ca732`), not from the KFG.
+
+### Navigation table (block g1) ✅
+```
+u16 n (= number of nodes), n x u16 offset (relative to the block)
+entry: char name[13] ("obrg0002.HNF"), u16 hotspot_count,
+       s16 x, s16 z (camera position), u16 angle (0 so far), u8 facing (0..7, 45 degree steps),
+       hotspot_count x 18-byte hotspot:
+         u16 x, u16 y, u16 w, u16 h   screen rectangle
+         u8  cursor                   see the cursor table below
+         u8  target                   node number (1-based), or 101 = leave the location
+         u8  extra[8]                 for 101: u16 location (1-based, TMP.GAM order), u16 ?,
+                                      s16 x, s16 z (entry position in the new location)
+```
+The tavern has 3 positions with 8 views each. Turning uses 32-pixel strips at the left
+and right edges, stepping forward a centre rectangle, and stepping back a strip at the
+bottom. Which view you arrive at in a new location is not confirmed yet; the port picks
+the view at the entry position with the same facing.
+
+### Cursors ✅
+Hotspot cursor numbers index the pointer table at `0x1c4583`. Each entry points to
+`u32 sprite file name` followed by a frame sequence ending `FF 00`; frame numbers with
+bit `0x80` are drawn mirrored.
+
+| # | Meaning | Sprite | # | Meaning | Sprite |
+|---|---|---|---|---|---|
+| 0 | look | `SP\VOIR.SPR` | 6 | use | `SP\USE.SPR` |
+| 1 | talk | `SP\PARLER.SPR` | 7 | step back | `SP\BACK.SPR` |
+| 2 | take | `SP\PREND.SPR` | 8 | default | `SP\BASE.SPR` |
+| 3 | step forward | `SP\TDROIT.SPR` ("tout droit") | 9 | pull | `SP\TIRER.SPR` |
+| 4 | turn right | `SP\GAUCHE.SPR`, mirrored | 10 | sword | `SP\EPEE.SPR` |
+| 5 | turn left | `SP\GAUCHE.SPR` | 11 | satchel | `SP\SACOCHE.SPR` |
 
 ## CD archives `DRAGON1` / `DRAGON2` ✅ (index checked against the real DRAGON1)
 ```
@@ -173,5 +203,10 @@ DRAGON1 has 1,648 files and DRAGON2 has 1,513. 1,282 names are on both; the 225 
 - `TRIG` ✅: sine/cosine table, 1,025 × (s16 sin, s16 cos) in 1.14 fixed point over a full circle.
 - `*.VOC`: standard Creative Voice files (22,222 Hz 8-bit for the voices).
 - `AMBI.BIN` 🟡: starts with a list of `.MUS` names; probably music per location.
-- `TMP.GAM` 🟡: u16 54, 69, 124, then 13-byte location names (`BASR.VUE`, …); probably world or save template data.
+- `TMP.GAM` 🟡: the world table, loaded at `0x1bc3b`:
+  - `u16 a, u16 b, u16 n` (54, 69, 124; a and b look like a CD 1 / CD 2 split), then `n` × 13-byte location
+    names (`OBRG.VUE` is location 64; its `.KFG` has the same stem). Location numbers are 1-based.
+  - `u16 ?, u16 m`, then `m` × 13-byte animation names (the table at `0x1bc3fb`, 255 entries).
+  - Then tables of 169-byte records (32, starting with an `MO\` file name, probably character placement),
+    13-, 113-, 41- and 23-byte records. Not decoded yet.
 - Not decoded yet: `xxxxxxxx.xxx*`.

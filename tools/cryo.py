@@ -215,6 +215,29 @@ class Kfg:
                 break
             self.nodes.append(t[k:k + 4])
 
+    def navigation(self):
+        """Navigation table (block g1): one entry per node, in node order.
+        Each: dict(name, x, z, angle, facing, hotspots); a hotspot is
+        dict(x, y, w, h, cursor, target, extra). cursor indexes CURSORS;
+        target is a node number (1-based) or 101 = leave the location, with
+        extra = u16 location (1-based, TMP.GAM order), u16 ?, s16 x, s16 z."""
+        o = self.globals[1]
+        b = self.d[o + 4:o + 4 + u32(self.d, o)]
+        n = u16(b, 0)
+        offs = [u16(b, 2 + 2 * i) for i in range(n)]
+        s16 = lambda p: struct.unpack_from('<h', b, p)[0]
+        nodes = []
+        for p in offs:
+            hs = []
+            for k in range(u16(b, p + 13)):
+                q = p + 22 + 18 * k
+                hs.append(dict(x=u16(b, q), y=u16(b, q + 2), w=u16(b, q + 4), h=u16(b, q + 6),
+                               cursor=b[q + 8], target=b[q + 9], extra=b[q + 10:q + 18]))
+            nodes.append(dict(name=b[p:p + 13].split(b'\0')[0].decode('latin1'),
+                              x=s16(p + 15), z=s16(p + 17), angle=u16(b, p + 19), facing=b[p + 21],
+                              hotspots=hs))
+        return nodes
+
     def view(self, n):
         """Returns (palette{96..255}, background 320x200 bytes, overlays).
         overlays: list of dict(x, y, w, h, depth, pixels). Colour 0 = transparent."""
@@ -276,3 +299,18 @@ def read_pls(data):
     n x (u8 mouth 1..6, u8 second value 0/2/3, u16 0)."""
     fps, n = u32(data, 0), u32(data, 4)
     return fps, [(data[8 + 4 * k], data[9 + 4 * k]) for k in range(n)]
+
+
+# Hotspot cursor numbers -> cursor animation (TALES.EXE pointer table 0x1c4583).
+CURSORS = ['look', 'talk', 'take', 'forward', 'turn right', 'turn left', 'use', 'back',
+           'default', 'pull', 'sword', 'satchel']
+
+
+def read_world_names(data):
+    """TMP.GAM (loader at 0x1bc3b): u16 a, u16 b, u16 n_locations (a + b + 1:
+    a and b look like the CD 1 / CD 2 split), then n_locations x 13-byte names
+    ("OBRG.VUE"; the .KFG file has the same stem). Location numbers are 1-based.
+    Then u16 ?, u16 n, n x 13-byte animation names (A4\\), then further tables
+    of 169-, 13-, 113-, 41- and 23-byte records (not decoded yet)."""
+    n = u16(data, 4)
+    return [data[6 + 13 * i:19 + 13 * i].split(b'\0')[0].decode('latin1') for i in range(n)]

@@ -54,10 +54,12 @@ isn't installed.
 dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   list [TEXT]   list files, optionally only names containing TEXT
   play NAME     play a video: old HNM, HNM4 (with its .GLD sound cues), .LIP
-  loc NAME      step through the viewpoints of a location (.KFG)
+  loc NAME      step through the viewpoints of a location (.KFG) in file order
+  walk NAME     walk around a location: click hotspots or use the arrow keys
   spr NAME      browse a sprite bank (.SPR) or CURSOR.BIN
   sound NAME    play a .VOC/.MUS file or the clips in a .SND bank
   --shot FILE.bmp --after N   no window: run N steps, save a screenshot, exit
+  --click X,Y   with --shot: click at X,Y (320x200 screen) first; may be repeated
 ```
 Names are case-insensitive and can use `\` or `/`, e.g. `A4/VACHE01.HNM`.
 As in the game, archives are searched first, then loose-file folders.
@@ -65,13 +67,18 @@ As in the game, archives are searched first, then loose-file folders.
 Examples:
 ```bash
 build/dlview --archive D:/DRAGON1 play A4/INTRO.HNM
-build/dlview --archive D:/DRAGON1 loc OBRG.KFG
+build/dlview --archive D:/DRAGON1 walk OBRG.KFG
 build/dlview --archive D:/DRAGON1 --archive E:/DRAGON2 list KFG
 ```
 
 Keys: Esc quits, Space pauses (or replays a sound), Left/Right step through frames,
 views, sprite pages or sound clips. In `loc`, O toggles the furniture overlays. In
 old-format videos, T toggles transparency and A toggles accumulating frames.
+
+In `walk`, the mouse shows the game's animated cursor for the hotspot under it and a
+click follows it. The arrow keys turn and step, H outlines the hotspots, and
+PgUp/PgDn step through the views in file order. Leaving a location needs `TMP.GAM`
+(for the location names) and the destination `.KFG`.
 
 ## Checking the decoders
 

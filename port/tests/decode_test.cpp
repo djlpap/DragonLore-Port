@@ -46,6 +46,15 @@ int main(int argc, char** argv) {
             } else if (ext == "KFG") {
                 Location loc(data);
                 for (size_t i = 0; i < loc.nodeCount(); i++) std::printf("%s %zu %08x\n", name.c_str(), i, fnv(loc.view(i).composite()));
+                for (auto& n : loc.navigation()) {
+                    std::printf("%s nav %s %d %d %d %d", name.c_str(), n.name.c_str(), n.x, n.z, n.angle, n.facing);
+                    for (auto& h : n.hotspots) {
+                        std::printf(" [%d %d %d %d %d %d ", h.x, h.y, h.w, h.h, h.cursor, h.target);
+                        for (uint8_t b : h.extra) std::printf("%02x", b);
+                        std::printf("]");
+                    }
+                    std::printf("\n");
+                }
             } else if (ext == "SPR") {
                 SpriteBank b(data);
                 for (size_t i = 0; i < b.size(); i++) std::printf("%s %zu %08x\n", name.c_str(), i, fnv(b[i].pixels));

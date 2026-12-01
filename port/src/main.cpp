@@ -4,13 +4,16 @@
 //   commands:
 //     list [TEXT]   list files (optionally only names containing TEXT)
 //     play NAME     play a video (.HNM old or HNM4, .LIP); HNM4 plays its .GLD sound cues
-//     loc NAME      browse the viewpoints of a location (.KFG)
+//     loc NAME      browse the viewpoints of a location (.KFG) in file order
+//     walk NAME     walk around a location: click hotspots or use the arrow keys
 //     spr NAME      browse a sprite bank (.SPR, or CURSOR.BIN)
 //     sound NAME    play a .VOC / .MUS file or every sound in a .SND bank
 //   --shot FILE.bmp --after N   render N steps without a window, save a screenshot, exit
+//   --click X,Y   (with --shot) click at screen position X,Y first; may be repeated
 //
 // Keys: Esc quit, Space pause, Left/Right previous/next (frame, node, sprite page),
 //       O toggle overlays (loc), T toggle transparency, A toggle accumulate (old HNM).
+//       walk: arrows turn / step, H shows hotspots, PgUp/PgDn step through views.
 #include "hnm.h"
 #include "kfg.h"
 #include "resources.h"
@@ -130,6 +133,9 @@ struct Mode {
     virtual void step() {}                  // advance one tick of animation
     virtual double stepsPerSecond() const { return 0; }
     virtual void key(SDL_Keycode) {}
+    virtual void mouseMove(int, int) {}   // screen coordinates, 320x200
+    virtual void click(int, int) {}
+    virtual bool ownsCursor() const { return false; }  // hide the system cursor
     virtual void render(Screen& s) = 0;
     virtual std::string title() const = 0;
 };
@@ -254,6 +260,177 @@ struct LocView : Mode {
     }
 };
 
+// Walk around a location: click hotspots (or use the arrow keys) to move
+// between viewpoints, with the game's animated cursors.
+struct Walk : Mode {
+    const Resources& res;
+    std::unique_ptr<Location> loc;
+    std::string locName;
+    size_t node = 0;
+    View cur;
+    int mx = 160, my = 100;
+    bool showHotspots = false;
+    std::string message;
+    std::vector<std::string> world;  // TMP.GAM location names, if available
+    std::vector<std::unique_ptr<SpriteBank>> cursors;  // by cursor number (may be null)
+    size_t tick = 0;
+
+    Walk(const Resources& r, const std::string& name) : res(r) {
+        if (auto g = res.tryLoad("TMP.GAM")) {
+            try { world = readLocationNames(*g); } catch (std::exception&) {}
+        }
+        for (int c = 0; c < kCursorCount; c++) {
+            std::unique_ptr<SpriteBank> bank;
+            if (auto b = res.tryLoad(cursorSpriteFile(c))) {
+                try { bank = std::make_unique<SpriteBank>(Span(*b)); } catch (std::exception&) {}
+            }
+            cursors.push_back(std::move(bank));
+        }
+        enter(name, -1, 0, 0, 0);
+    }
+
+    // Loads a location; picks the node at (x, z) with the given facing if
+    // wantNode < 0 and such a node exists, else node `wantNode` (0-based).
+    void enter(const std::string& name, int wantNode, int x, int z, int facing) {
+        auto l = std::make_unique<Location>(res.load(name));
+        const auto& nav = l->navigation();
+        size_t pick = 0;
+        if (wantNode >= 0) {
+            pick = size_t(wantNode);
+        } else if (wantNode == -2) {
+            long best = -1;
+            for (size_t i = 0; i < nav.size(); i++) {
+                long dx = nav[i].x - x, dz = nav[i].z - z;
+                long d = dx * dx + dz * dz + (nav[i].facing == facing ? 0 : 1);
+                if (best < 0 || d < best) { best = d; pick = i; }
+            }
+        }
+        if (pick >= l->nodeCount()) pick = 0;
+        loc = std::move(l);
+        locName = Resources::normalize(name);
+        go(pick);
+    }
+    void go(size_t n) {
+        node = n;
+        cur = loc->view(node);
+    }
+    const NavNode* navNode() const {
+        const auto& nav = loc->navigation();
+        return node < nav.size() ? &nav[node] : nullptr;
+    }
+    const Hotspot* hotspotAt(int x, int y) const {
+        if (auto nn = navNode())
+            for (auto& h : nn->hotspots)
+                if (h.contains(x, y)) return &h;
+        return nullptr;
+    }
+    const Hotspot* hotspotWithCursor(int c) const {
+        if (auto nn = navNode())
+            for (auto& h : nn->hotspots)
+                if (h.cursor == c) return &h;
+        return nullptr;
+    }
+    void follow(const Hotspot& h) {
+        message.clear();
+        if (h.target >= 1 && size_t(h.target) <= loc->nodeCount()) {
+            go(size_t(h.target - 1));
+        } else if (h.target == kLeaveLocation) {
+            int n = h.exitLocation();
+            if (n < 1 || size_t(n) > world.size()) {
+                message = "exit to location " + std::to_string(n) + " (TMP.GAM not loaded)";
+                return;
+            }
+            std::string vue = world[size_t(n - 1)];
+            std::string kfg = vue.substr(0, vue.find('.')) + ".KFG";
+            if (!res.tryLoad(kfg)) {
+                message = "exit to " + kfg + " (file not available)";
+                return;
+            }
+            int facing = navNode() ? navNode()->facing : 0;
+            enter(kfg, -2, h.exitX(), h.exitZ(), facing);
+            message = "entered from " + std::to_string(h.exitX()) + "," + std::to_string(h.exitZ());
+        } else {
+            message = std::string(cursorName(h.cursor)) + " -> " + std::to_string(h.target) + " (not handled yet)";
+        }
+    }
+
+    void step() override { tick++; }
+    double stepsPerSecond() const override { return 20.0; }
+    bool ownsCursor() const override { return true; }
+    void mouseMove(int x, int y) override { mx = x; my = y; }
+    void click(int x, int y) override {
+        mx = x; my = y;
+        if (auto h = hotspotAt(x, y)) follow(*h);
+    }
+    void key(SDL_Keycode k) override {
+        int want = k == SDLK_LEFT ? kTurnLeft : k == SDLK_RIGHT ? kTurnRight : k == SDLK_UP ? kForward
+                 : k == SDLK_DOWN ? kBack : -1;
+        if (want >= 0) {
+            if (auto h = hotspotWithCursor(want)) follow(*h);
+        }
+        if (k == SDLK_h) showHotspots = !showHotspots;
+        if (k == SDLK_PAGEDOWN) go((node + 1) % loc->nodeCount());
+        if (k == SDLK_PAGEUP) go((node + loc->nodeCount() - 1) % loc->nodeCount());
+    }
+    void render(Screen& s) override {
+        s.pal = Palette();
+        s.pal.merge(cur.palette);
+        s.px = cur.composite();
+        if (showHotspots)
+            if (auto nn = navNode()) {
+                s.pal.put(1, 63, 63, 0);
+                for (auto& h : nn->hotspots) {
+                    for (int x = h.x; x < h.x + h.w; x++)
+                        for (int y : {h.y, h.y + h.h - 1})
+                            if (x >= 0 && x < kW && y >= 0 && y < kH) s.px[size_t(y) * kW + x] = 1;
+                    for (int y = h.y; y < h.y + h.h; y++)
+                        for (int x : {h.x, h.x + h.w - 1})
+                            if (x >= 0 && x < kW && y >= 0 && y < kH) s.px[size_t(y) * kW + x] = 1;
+                }
+            }
+        // Cursor: the hotspot's animated sprite, drawn with its 16 colours in
+        // palette slots 80..95 (unused by location views).
+        const Hotspot* h = hotspotAt(mx, my);
+        int c = h ? h->cursor : kDefault;
+        if (c < 0 || c >= kCursorCount || !cursors[size_t(c)]) c = kDefault;
+        if (!cursors[size_t(c)] || cursors[size_t(c)]->size() == 0) return;
+        const SpriteBank& bank = *cursors[size_t(c)];
+        size_t n = bank.size();
+        size_t f = tick % (2 * n - 1);
+        if (f >= n) f = 2 * n - 2 - f;  // ping-pong through the frames
+        const Sprite& sp = bank[f];
+        for (int i = 1; i < 16; i++)
+            if (bank.palette().set[size_t(i)]) {
+                const uint8_t* rgb = &bank.palette().rgb[size_t(i) * 3];
+                s.pal.put(80 + i, rgb[0] >> 2, rgb[1] >> 2, rgb[2] >> 2);
+            }
+        Bytes px(sp.pixels.size());
+        for (int y = 0; y < sp.h; y++)
+            for (int x = 0; x < sp.w; x++) {
+                uint8_t v = sp.pixels[size_t(y) * sp.w + (cursorMirrored(c) ? sp.w - 1 - x : x)];
+                px[size_t(y) * sp.w + x] = v ? uint8_t(80 + (v & 15)) : 0;
+            }
+        s.blit(px.data(), mx - sp.w / 2, my - sp.h / 2, sp.w, sp.h, true);
+    }
+    std::string title() const override {
+        std::string t = locName + "  view " + std::to_string(node + 1) + "/" + std::to_string(loc->nodeCount());
+        if (auto nn = navNode())
+            t += "  pos " + std::to_string(nn->x) + "," + std::to_string(nn->z) + " facing " + std::to_string(nn->facing);
+        if (auto h = hotspotAt(mx, my)) {
+            t += std::string("  [") + cursorName(h->cursor);
+            if (h->target == kLeaveLocation) {
+                int n = h->exitLocation();
+                t += " -> " + (n >= 1 && size_t(n) <= world.size() ? world[size_t(n - 1)] : "location " + std::to_string(n));
+            } else {
+                t += " -> view " + std::to_string(h->target);
+            }
+            t += "]";
+        }
+        if (!message.empty()) t += "  " + message;
+        return t;
+    }
+};
+
 struct SprView : Mode {
     std::vector<SpriteBank> banks;
     std::string name;
@@ -352,7 +529,8 @@ void usage() {
     std::fprintf(stderr,
                  "usage: dlview [--archive DRAGON1]... [--data DIR]... [--scale N]\n"
                  "              [--shot FILE.bmp --after N] COMMAND [NAME]\n"
-                 "commands: list [TEXT] | play NAME | loc NAME | spr NAME | sound NAME\n");
+                 "              [--click X,Y]... COMMAND [NAME]\n"
+                 "commands: list [TEXT] | play NAME | loc NAME | walk NAME | spr NAME | sound NAME\n");
 }
 
 }  // namespace
@@ -361,6 +539,7 @@ int main(int argc, char** argv) {
     Resources res;
     int scale = 3, after = 0;
     std::string shot, cmd, arg;
+    std::vector<std::pair<int, int>> clicks;
     try {
         for (int i = 1; i < argc; i++) {
             std::string a = argv[i];
@@ -373,6 +552,11 @@ int main(int argc, char** argv) {
             else if (a == "--scale") scale = std::max(1, std::atoi(value().c_str()));
             else if (a == "--shot") shot = value();
             else if (a == "--after") after = std::max(0, std::atoi(value().c_str()));
+            else if (a == "--click") {
+                int x = 0, y = 0;
+                if (std::sscanf(value().c_str(), "%d,%d", &x, &y) != 2) throw std::runtime_error("--click wants X,Y");
+                clicks.push_back({x, y});
+            }
             else if (cmd.empty()) cmd = a;
             else arg = a;
         }
@@ -410,6 +594,7 @@ int main(int argc, char** argv) {
             if (Hnm4::detect(data)) mode = std::make_unique<PlayHnm4>(std::move(data), name, res, mixer.get());
             else mode = std::make_unique<PlayOld>(std::move(data), name);
         } else if (cmd == "loc") mode = std::make_unique<LocView>(std::move(data), name);
+        else if (cmd == "walk") mode = std::make_unique<Walk>(res, name);
         else if (cmd == "spr") mode = std::make_unique<SprView>(data, name);
         else if (cmd == "sound") mode = std::make_unique<SoundView>(data, name, mixer.get());
         else { usage(); return 2; }
@@ -423,6 +608,7 @@ int main(int argc, char** argv) {
 
     if (headless) {
         try {
+            for (auto [x, y] : clicks) mode->click(x, y);
             for (int i = 0; i < after; i++) mode->step();
             mode->render(screen);
         } catch (std::exception& e) {
@@ -443,6 +629,7 @@ int main(int argc, char** argv) {
     SDL_Renderer* ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_PRESENTVSYNC) : nullptr;
     if (!ren) { std::fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
     SDL_RenderSetLogicalSize(ren, kW, kH * 6 / 5);
+    if (mode->ownsCursor()) SDL_ShowCursor(SDL_DISABLE);
     SDL_Texture* tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, kW, kH);
 
     Uint64 freq = SDL_GetPerformanceFrequency(), last = SDL_GetPerformanceCounter();
@@ -457,6 +644,15 @@ int main(int argc, char** argv) {
                 if (e.key.keysym.sym == SDLK_ESCAPE) running = false;
                 try { mode->key(e.key.keysym.sym); }
                 catch (std::exception& ex) { std::fprintf(stderr, "%s\n", ex.what()); }
+            }
+            if (e.type == SDL_MOUSEMOTION || (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT)) {
+                int lx = e.type == SDL_MOUSEMOTION ? e.motion.x : e.button.x;
+                int ly = e.type == SDL_MOUSEMOTION ? e.motion.y : e.button.y;
+                int sx = std::clamp(lx, 0, kW - 1), sy = std::clamp(ly * 5 / 6, 0, kH - 1);  // undo 4:3 stretch
+                try {
+                    if (e.type == SDL_MOUSEMOTION) mode->mouseMove(sx, sy);
+                    else mode->click(sx, sy);
+                } catch (std::exception& ex) { std::fprintf(stderr, "%s\n", ex.what()); }
             }
         }
         Uint64 now = SDL_GetPerformanceCounter();

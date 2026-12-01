@@ -1,6 +1,7 @@
 #include "kfg.h"
 #include "codecs.h"
 #include <algorithm>
+#include <cstring>
 
 namespace dl {
 
@@ -15,6 +16,56 @@ Location::Location(Bytes data) : d_(std::move(data)) {
         if (t[k] == 0 || t[k] >= t[0]) break;
         nodes_.push_back(Node{t[k], t[k + 1], t[k + 2], t[k + 3]});
     }
+    // Navigation table: u16 n, n x u16 offset; entry = char name[13], u16 hotspot
+    // count, s16 x, s16 z, u16 angle, u8 facing, then 18-byte hotspots.
+    Span g = globalBlock(1);
+    if (g.n >= 2) {
+        unsigned n = g.u16(0);
+        for (unsigned i = 0; i < n; i++) {
+            size_t p = g.u16(2 + 2 * i);
+            NavNode nn;
+            Span nm = g.sub(p, 13);
+            nn.name.assign(reinterpret_cast<const char*>(nm.p), strnlen(reinterpret_cast<const char*>(nm.p), 13));
+            unsigned hc = g.u16(p + 13);
+            nn.x = int16_t(g.u16(p + 15));
+            nn.z = int16_t(g.u16(p + 17));
+            nn.angle = g.u16(p + 19);
+            nn.facing = g.u8(p + 21);
+            for (unsigned k = 0; k < hc; k++) {
+                Span e = g.sub(p + 22 + 18 * k, 18);
+                Hotspot hs;
+                hs.x = e.u16(0); hs.y = e.u16(2); hs.w = e.u16(4); hs.h = e.u16(6);
+                hs.cursor = e.u8(8);
+                hs.target = e.u8(9);
+                std::memcpy(hs.extra, e.p + 10, 8);
+                nn.hotspots.push_back(hs);
+            }
+            nav_.push_back(std::move(nn));
+        }
+    }
+}
+
+const char* cursorName(int c) {
+    static const char* names[] = {"look", "talk", "take", "forward", "turn right", "turn left",
+                                  "use", "back", "default", "pull", "sword", "satchel"};
+    return c >= 0 && c < kCursorCount ? names[c] : "?";
+}
+
+const char* cursorSpriteFile(int c) {
+    static const char* files[] = {"SP\\VOIR.SPR", "SP\\PARLER.SPR", "SP\\PREND.SPR", "SP\\TDROIT.SPR",
+                                  "SP\\GAUCHE.SPR", "SP\\GAUCHE.SPR", "SP\\USE.SPR", "SP\\BACK.SPR",
+                                  "SP\\BASE.SPR", "SP\\TIRER.SPR", "SP\\EPEE.SPR", "SP\\SACOCHE.SPR"};
+    return c >= 0 && c < kCursorCount ? files[c] : files[kDefault];
+}
+
+std::vector<std::string> readLocationNames(Span s) {
+    std::vector<std::string> r;
+    unsigned n = s.u16(4);
+    for (unsigned i = 0; i < n; i++) {
+        Span e = s.sub(6 + 13 * i, 13);
+        r.emplace_back(reinterpret_cast<const char*>(e.p), strnlen(reinterpret_cast<const char*>(e.p), 13));
+    }
+    return r;
 }
 
 Span Location::globalBlock(int i) const {
