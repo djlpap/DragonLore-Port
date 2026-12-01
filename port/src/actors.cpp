@@ -131,6 +131,7 @@ Actor Actor::fromRecord(const Bytes& r, const LocationPaths& paths) {
     }
     if (a.state >= 8) a.stance = a.state;
     if (r[0x11] == 0) a.state = 13;   // killed earlier
+    a.engaged = r[0x1a] == 1 && !a.dead();   // record +0x1a: behaviour mode (0x1cb01e), 1 = fighting
     return a;
 }
 

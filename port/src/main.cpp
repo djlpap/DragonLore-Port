@@ -686,6 +686,12 @@ struct Walk : Mode {
         Camera c = camera();
         actor->facing = (directionTo(c.x - actor->x, c.z - actor->z) + 4) & 7;
     }
+    // The character's behaviour mode, kept in its record (+0x1a, 0x1cb01e) so a fight
+    // survives leaving the location and saving: 1 = fighting, 5 = dying / dead.
+    void setMode(int m) {
+        world.monsters[size_t(locNumber - 1)][0x1a] = uint8_t(m);
+        if (actor) actor->engaged = m == 1;
+    }
     bool hasAnimation(int state) const {
         return frameNumber(actorType(), animationForState(state), 0, 0) != 0;
     }
@@ -706,7 +712,7 @@ struct Walk : Mode {
         }
         if (world.requestAttack) {
             world.requestAttack = false;
-            if (actor && !actor->dead()) { actor->engaged = true; faceCamera(); setFoeState(8); }
+            if (actor && !actor->dead()) { setMode(1); faceCamera(); setFoeState(8); }
         }
         if (world.requestKill) {
             world.requestKill = false;
@@ -714,7 +720,7 @@ struct Walk : Mode {
                 Foe f = Foe::of(world, locNumber);
                 f.life = 0;
                 f.store(world, locNumber);
-                actor->engaged = false;
+                setMode(5);
                 actor->setState(12);
             }
         }
@@ -779,7 +785,7 @@ struct Walk : Mode {
         runMonsterScript(world.hitScripts, 0x25, "CONDHIT script");
         if (!actor || actor->dead()) return false;
         Actor& a = *actor;
-        a.engaged = true;
+        setMode(1);
         faceCamera();
         Foe f = Foe::of(world, locNumber);
         if (playerHits(rng, world, f)) {
@@ -787,7 +793,7 @@ struct Walk : Mode {
             f.life = std::max(0, f.life - d);
             f.store(world, locNumber);
             say("you hit " + foeName() + ": -" + std::to_string(d));
-            if (f.life <= 0) { a.engaged = false; a.setState(12); }
+            if (f.life <= 0) { setMode(5); a.setState(12); }
             else setFoeState(14);
             return d > 0;
         }

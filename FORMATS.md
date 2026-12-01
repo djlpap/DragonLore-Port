@@ -84,7 +84,11 @@ These are the animated dragon cursors (look, talk, take, use, sword and so on) a
   objects, +0x1f..+0x22 carried objects (the first is also its weapon in a fight), +0x23 u16
   `CONDTAPE.MON` script (it hit the player), +0x25 u16 `CONDHIT.MON` script (the player hit it),
   +0x29 u16 `CONDDEAD.MON` script (it died), +0x11..+0x1d u8 stats (copied to `0x1ca5f9`..: +0x11
-  life, +0x12 maximum life, +0x13 skill, +0x15 resistance to magic ?, the rest ❌),
+  life, +0x12 maximum life, +0x13 skill, +0x15 resistance to magic ?, the rest ❌), +0x1a u8
+  behaviour mode (`0x1cb01e`: 1 = fighting, 5 = dying / dead, 4, 6..9 other moves ❌). In saves, +0x2d
+  u16 is the size of a stack of saved states at +0x2f, 12 bytes each, pushed when a fight starts
+  (`0x13de0`): {u8 mode, u8 state, u16 counter, s16 z, u8 animation, u8 facing, s16 x, s16 z}
+  (e.g. the farmer's idle state 21 at -437, -4073 in a save made as his fight began).
   +0x2b u16 flags (bit 0 cleared when combat starts). The farmer is in `CAB1` (54), carrying
   objects 31 and 41 that his script hands over. Position fields (`0x13168`): +0x02 u8 path
   (1..5, KFG block g0), +0x03 u8 point on it, +0x04 u8 facing, +0x09 s16 x, +0x0b s16 height
@@ -270,7 +274,7 @@ of the `VARIABLE.*` tables, in this order (offsets for the 27,377-byte saves see
 | 8981 | 1218 | `VARIABLE.POR` | doors, 6-byte records |
 | 10199 | 2 + 131 × 124 | `VARIABLE.MON` (expanded) | ❌ |
 | 26445 | 2 + 8n | `VARIABLE.ARM` | weapons, see "Combat" ✅ |
-| 26711 | 80 | `VARIABLE.MAN` | 10 × 8 bytes, no count ❌ |
+| 26711 | 80 | `VARIABLE.MAN` | 10 × 8 bytes, no count (the count comes from `TMP.GAM`'s spells + 1, loader `0x244c6`): {u16 ?, u16 mana cost, u16 damage, u16 ?}; which record goes with which spell is not confirmed 🟡 |
 | 26791 | 2 + 2 × 124 | `VARIABLE.INV` | ❌ |
 | 27041 | 2 + 2n | globals | `u16 n` (42) words; `VARIABLE.VAR` holds their names |
 | 27127 | varies | per-location lists | `u16 n` (124), per location `u16 m` + m × 16 bytes (all empty so far) ❌ |
@@ -524,5 +528,7 @@ DRAGON1 has 1,648 files and DRAGON2 has 1,513. 1,282 names are on both; the 225 
   - `u16` (33) × 113-byte weapon records, by weapon class (see "Combat").
   - `u16` (29) × 41-byte talking heads: `LP\` file name, 4 bytes ?, then at +0x11 six
     (u16 first frame, u16 frames) pairs for the lip-sync.
-  - `u16` (9) × 23-byte records ❌, then about 11 KB more that the loader reads ❌.
+  - `u16` (9) × 23-byte spells (count at `0x1ca69c`): `MN\` animation name (FLOT, FIRE, POIS, GLAC,
+    HEAL, ELEC, POUS, VENT, TELE), then u16 1, u16 frames, u16, u16 (e.g. FIRE 1, 10, 10, 9:
+    probably casting frames and the flying part) ❌ meaning; then about 11 KB more ❌.
 - Not decoded yet: `xxxxxxxx.xxx*`.
