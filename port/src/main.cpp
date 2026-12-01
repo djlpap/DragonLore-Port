@@ -8,6 +8,8 @@
 //     walk NAME     walk around a location: click hotspots or use the arrow keys
 //                   (with --save FILE, NAME may be left out: start where the save was)
 //     save FILE     print a summary of a save game (DRAGON.S1..S4)
+//     run COND.xxx N   run script N (COND.POR/BLK/VID/OBJ) and report what it changed;
+//                   with --save, against that save; --hold OBJECT puts an object on the cursor
 //     spr NAME      browse a sprite bank (.SPR, or CURSOR.BIN)
 //     sound NAME    play a .VOC / .MUS file or every sound in a .SND bank
 //   --shot FILE.bmp --after N   render N steps without a window, save a screenshot, exit
@@ -36,6 +38,7 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 
 using namespace dl;
@@ -298,6 +301,7 @@ struct Walk : Mode {
     struct Pending { int location; int view; };
     std::unique_ptr<PlayHnm4> anim;
     Pending pending{0, 0};
+    std::vector<int> animQueue;  // more animations to play before arriving
 
     Walk(const Resources& r, const std::string& name, Mixer* m, const SaveGame* save = nullptr)
         : res(r), mixer(m), world(World::load(r)) {
@@ -336,6 +340,8 @@ struct Walk : Mode {
         if (n >= loc->nodeCount()) n = 0;
         node = n;
         cur = loc->view(node);
+        world.location = locNumber;
+        world.view = int(node) + 1;
         objectSprites = loc->objectSprites(node);
         obstacleSprites = loc->obstacleSprites(node);
     }
@@ -357,28 +363,47 @@ struct Walk : Mode {
             }
         }
     }
-    // Moves to `view` (1-based) in `location` (0 = here), after `animation` if any.
+    // Moves to `view` (1-based) in `location` (0 = here), after `animations`.
+    void travel(int location, int view, std::vector<int> animations) {
+        pending = {location, view};
+        animQueue = std::move(animations);
+        nextAnimation();
+    }
     void travel(int location, int view, int animation) {
-        std::string file = world.animationFile(animation);
-        if (animation && !file.empty()) {
-            if (auto data = res.tryLoad(file)) {
-                try {
-                    if (Hnm4::detect(*data)) {
-                        anim = std::make_unique<PlayHnm4>(std::move(*data), Resources::normalize(file), res, mixer);
-                        anim->loop = false;
-                        pending = {location, view};
-                        message = "playing " + file;
-                        return;
-                    }
-                } catch (std::exception& e) {
-                    message = file + ": " + e.what();
+        travel(location, view, animation ? std::vector<int>{animation} : std::vector<int>{});
+    }
+    // Starts the next playable animation in the queue, or arrives.
+    void nextAnimation() {
+        while (!animQueue.empty()) {
+            int a = animQueue.front();
+            animQueue.erase(animQueue.begin());
+            std::string file = world.animationFile(a);
+            auto data = file.empty() ? std::nullopt : res.tryLoad(file);
+            if (!data) { message = "(animation " + (file.empty() ? std::to_string(a) : file) + " not available)"; continue; }
+            try {
+                if (Hnm4::detect(*data)) {
+                    anim = std::make_unique<PlayHnm4>(std::move(*data), Resources::normalize(file), res, mixer);
+                    anim->loop = false;
+                    return;
                 }
-            } else {
-                message = "(animation " + file + " not available)";
+            } catch (std::exception& e) {
+                message = file + ": " + e.what();
             }
         }
-        arrive(location, view);
+        arrive(pending.location, pending.view);
     }
+    void finishAnimation() {
+        anim.reset();
+        nextAnimation();
+    }
+    // Applies what a script asked for: animations, then a move (if any).
+    void apply(const ScriptResult& r, const char* what) {
+        for (auto& l : r.log)
+            if (l.rfind("unsupported", 0) == 0) std::fprintf(stderr, "%s: %s\n", what, l.c_str());
+        if (!r.animations.empty() || r.gotoLocation || r.gotoView)
+            travel(r.gotoLocation, r.gotoView ? r.gotoView : int(node) + 1, r.animations);
+    }
+
     void arrive(int location, int view) {
         if (location && location != locNumber) {
             std::string kfg = world.kfgName(location);
@@ -472,17 +497,40 @@ struct Walk : Mode {
         case Hotspot::kMove:
             travel(h.moveLocation(), h.moveView(), h.moveAnimation());
             break;
-        case Hotspot::kDoor: {
+        case Hotspot::kDoor: {  // 0x1980e: the door's script first (0x1453c), then the default move
+            ScriptResult r = runScript(world.doorScripts, world.doorScript(locNumber, h.door()), world);
+            if (r.matched && r.skipDefault) { apply(r, "door script"); break; }
             Door d;
             if (!world.door(locNumber, h.door(), d)) message = "door " + std::to_string(h.door()) + ": no VARIABLE.POR";
-            else if (d.state != 0) message = "door " + std::to_string(h.door()) + " is closed";
+            else if (d.state != 0) message = r.matched ? "" : "door " + std::to_string(h.door()) + " is closed";
             else travel(d.location, d.view, d.animation);
             break;
         }
-        case Hotspot::kObject:
-            if (h.cursor == kTake && world.objectState(h.entry()) == 3) message = world.take(h.entry());
-            else message = describe(h);
+        case Hotspot::kBlock: {  // 0x18872 -> 0x1458b
+            ScriptResult r = runScript(world.blockScripts, world.blockScript(locNumber, h.entry()), world);
+            if (r.matched) apply(r, "obstacle script");
+            else message = world.held ? "nothing happens" : describe(h);
             break;
+        }
+        case Hotspot::kVideo: {  // 0x146d5
+            ScriptResult r = runScript(world.videoScripts, world.videoScript(locNumber, h.entry()), world);
+            if (r.matched) apply(r, "VID script");
+            else message = world.held ? "nothing happens" : describe(h);
+            break;
+        }
+        case Hotspot::kObject: {  // take: 0x196eb -> the object's script (0x143e2), then 0x174b8
+            int n = h.entry();
+            ScriptResult r = runScript(world.objectScripts, world.objectScript(n), world);
+            if (r.matched) apply(r, "object script");
+            if (r.matched && r.skipDefault) break;
+            if (h.cursor == kTake && !world.held && world.objectState(n) == 3) {
+                world.hold(n);
+                message = "holding " + world.itemName(n) + " (I: satchel, E: equip)";
+            } else if (!r.matched) {
+                message = world.held ? "nothing happens" : describe(h);
+            }
+            break;
+        }
         default:
             message = describe(h);
         }
@@ -492,10 +540,7 @@ struct Walk : Mode {
         tick++;
         if (anim) {
             anim->step();
-            if (anim->finished) {
-                anim.reset();
-                arrive(pending.location, pending.view);
-            }
+            if (anim->finished) finishAnimation();
         }
     }
     double stepsPerSecond() const override { return anim ? anim->stepsPerSecond() : 20.0; }
@@ -503,12 +548,13 @@ struct Walk : Mode {
     void mouseMove(int x, int y) override { mx = x; my = y; }
     void click(int x, int y) override {
         mx = x; my = y;
-        if (anim) { anim.reset(); arrive(pending.location, pending.view); return; }  // click skips
+        if (anim) { finishAnimation(); return; }  // click skips
+        if (showInventory) { satchelClick(x, y); return; }
         if (auto h = hotspotAt(x, y)) follow(*h);
     }
     void key(SDL_Keycode k) override {
         if (anim) {
-            if (k == SDLK_SPACE || k == SDLK_RETURN) { anim.reset(); arrive(pending.location, pending.view); }
+            if (k == SDLK_SPACE || k == SDLK_RETURN) finishAnimation();
             return;
         }
         int want = k == SDLK_LEFT ? kTurnLeft : k == SDLK_RIGHT ? kTurnRight : k == SDLK_UP ? kForward
@@ -518,6 +564,7 @@ struct Walk : Mode {
         }
         if (k == SDLK_h) showHotspots = !showHotspots;
         if (k == SDLK_i) showInventory = !showInventory;
+        if (k == SDLK_e && world.held) message = world.equipHeld();
         if (k == SDLK_PAGEDOWN) go((node + 1) % loc->nodeCount());
         if (k == SDLK_PAGEUP) go((node + loc->nodeCount() - 1) % loc->nodeCount());
     }
@@ -544,6 +591,19 @@ struct Walk : Mode {
         if (showInventory) { drawInventory(s); return; }
         // Cursor: the hotspot's animated sprite, drawn with its 16 colours in
         // palette slots 80..95 (unused by location views).
+        if (world.held && size_t(world.held) <= icons.size() && icons[size_t(world.held - 1)].size()) {
+            const SpriteBank& b = icons[size_t(world.held - 1)];
+            const Sprite& sp = b[0];
+            for (int i = 1; i < 16; i++)
+                if (b.palette().set[size_t(i)]) {
+                    const uint8_t* rgb = &b.palette().rgb[size_t(i) * 3];
+                    s.pal.put(80 + i, rgb[0] >> 2, rgb[1] >> 2, rgb[2] >> 2);
+                }
+            Bytes px(sp.pixels.size());
+            for (size_t p = 0; p < px.size(); p++) px[p] = sp.pixels[p] ? uint8_t(80 + (sp.pixels[p] & 15)) : 0;
+            s.blit(px.data(), mx - sp.w / 2, my - sp.h / 2, sp.w, sp.h, true);
+            return;
+        }
         const Hotspot* h = showInventory ? nullptr : hotspotAt(mx, my);
         int c = h ? cursorFor(*h) : kDefault;
         if (c < 0 || c >= kCursorCount || !cursors[size_t(c)]) c = kDefault;
@@ -569,8 +629,26 @@ struct Walk : Mode {
     // Satchel screen: 20 slots in a 5 x 4 grid, replacing the view. Each slot
     // gets 12 palette entries (16 + 12 * slot); an icon's colours beyond its 12
     // most used map to the nearest of those.
+    static constexpr int kCellW = 62, kCellH = 46, kGridX = (kW - 5 * kCellW) / 2, kGridY = (kH - 4 * kCellH) / 2;
+    // Satchel: clicking a slot puts the held object there or picks its object up.
+    void satchelClick(int x, int y) {
+        int c = (x - kGridX) / kCellW, r = (y - kGridY) / kCellH;
+        if (x < kGridX || y < kGridY || c < 0 || c >= 5 || r < 0 || r >= 4) return;
+        size_t i = size_t(r * 5 + c);
+        int there = world.inventory[i];
+        if (world.held) {
+            if (there) { message = "slot " + std::to_string(i + 1) + " is taken"; return; }
+            world.inventory[i] = uint8_t(world.held);
+            world.objects[size_t(world.held - 1)][0] = 1;
+            message = "put " + world.itemName(world.held) + " in slot " + std::to_string(i + 1);
+            world.held = 0;
+        } else if (there) {
+            world.hold(there);
+            message = "holding " + world.itemName(there);
+        }
+    }
     void drawInventory(Screen& s) const {
-        const int cw = 62, ch = 46, x0 = (kW - 5 * cw) / 2, y0 = (kH - 4 * ch) / 2;
+        const int cw = kCellW, ch = kCellH, x0 = kGridX, y0 = kGridY;
         s.pal = Palette();
         s.pal.put(1, 6, 5, 4);     // background
         s.pal.put(2, 30, 24, 14);  // slot frames
@@ -624,12 +702,15 @@ struct Walk : Mode {
             for (int i = 0; i < 20; i++)
                 if (world.inventory[size_t(i)]) t += " [" + std::to_string(i + 1) + "] " + world.itemName(world.inventory[size_t(i)]);
             if (world.weapon) t += "  | equipped: " + world.itemName(world.weapon);
-            return t + "  (I closes)";
+            if (world.held) t += "  | holding: " + world.itemName(world.held);
+            if (!message.empty()) t += "  " + message;
+            return t + "  (click a slot; I closes)";
         }
         std::string t = locFile;
         if (locNumber) t += " (#" + std::to_string(locNumber) + ")";
         t += "  view " + std::to_string(node + 1) + "/" + std::to_string(loc->nodeCount());
         if (auto nn = navNode()) t += "  facing " + std::to_string(nn->facing);
+        if (world.held) t += "  holding " + world.itemName(world.held);
         if (auto h = hotspotAt(mx, my)) t += "  [" + describe(*h) + "]";
         if (!message.empty()) t += "  " + message;
         return t;
@@ -744,7 +825,8 @@ void usage() {
 int main(int argc, char** argv) {
     Resources res;
     int scale = 3, after = 0;
-    std::string shot, cmd, arg, savePath;
+    std::string shot, cmd, arg, arg2, savePath;
+    int holdObject = 0;
     struct Input { bool isKey; int x, y; std::string key; };
     std::vector<Input> inputs;  // --click / --key, applied in order (headless)
     try {
@@ -759,6 +841,7 @@ int main(int argc, char** argv) {
             else if (a == "--scale") scale = std::max(1, std::atoi(value().c_str()));
             else if (a == "--shot") shot = value();
             else if (a == "--save") savePath = value();
+            else if (a == "--hold") holdObject = std::atoi(value().c_str());
             else if (a == "--after") after = std::max(0, std::atoi(value().c_str()));
             else if (a == "--click") {
                 int x = 0, y = 0;
@@ -768,7 +851,8 @@ int main(int argc, char** argv) {
                 inputs.push_back({true, 0, 0, value()});
             }
             else if (cmd.empty()) cmd = a;
-            else arg = a;
+            else if (arg.empty()) arg = a;
+            else arg2 = a;
         }
     } catch (std::exception& e) {
         std::fprintf(stderr, "%s\n", e.what());
@@ -798,6 +882,54 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < save->inventory.size(); i++)
             if (save->inventory[i]) std::printf(" [%zu] %s", i + 1, w.itemName(save->inventory[i]).c_str());
         std::printf("\n%zu objects, %zu globals\n", save->objects.size(), save->globals.size());
+        return 0;
+    }
+    if (cmd == "run") {
+        // Run one script against the starting state (or a save) and report what changed.
+        World w = World::load(res);
+        if (save) w.applySave(*save);
+        for (auto& x : w.scriptWarnings) std::printf("note: %s\n", x.c_str());
+        std::string f = Resources::normalize(arg);
+        const std::vector<Script>* scripts = f == "COND.POR" ? &w.doorScripts : f == "COND.BLK" ? &w.blockScripts
+                                           : f == "COND.VID" ? &w.videoScripts : f == "COND.OBJ" ? &w.objectScripts : nullptr;
+        int n = std::atoi(arg2.c_str());
+        if (!scripts || n < 1 || size_t(n) > scripts->size()) {
+            std::fprintf(stderr, "usage: dlview [--save F] [--hold OBJECT] run COND.POR|COND.BLK|COND.VID|COND.OBJ NUMBER\n"
+                                 "(%s has %zu scripts)\n", arg.c_str(), scripts ? scripts->size() : size_t(0));
+            return 2;
+        }
+        if (holdObject) w.hold(holdObject);
+        std::printf("%s script %d:\n", f.c_str(), n);
+        for (auto& rule : (*scripts)[size_t(n - 1)]) {
+            std::printf("  if %s:\n", describeOp(rule.cond, false).c_str());
+            for (auto& a : rule.actions) std::printf("      %s\n", describeOp(a, true).c_str());
+        }
+        World before = w;
+        ScriptResult r = runScript(*scripts, n, w);
+        std::printf("result: %s%s\n", r.matched ? "a rule ran" : "no rule ran", r.skipDefault ? ", default action skipped" : "");
+        for (auto& l : r.log) std::printf("  did: %s\n", l.c_str());
+        for (int a : r.animations) std::printf("  animation %d %s\n", a, w.animationFile(a).c_str());
+        if (r.gotoLocation || r.gotoView)
+            std::printf("  go to location %d %s view %d\n", r.gotoLocation, w.locationName(r.gotoLocation).c_str(), r.gotoView);
+        for (size_t i = 0; i < w.objects.size(); i++)
+            if (w.objects[i][0] != before.objects[i][0])
+                std::printf("  object %zu %s: state %d -> %d\n", i + 1, w.itemName(int(i + 1)).c_str(), before.objects[i][0], w.objects[i][0]);
+        auto tableDiff = [&](const char* what, const StateTable& a, const StateTable& b) {
+            for (size_t l = 0; l < a.size() && l < b.size(); l++)
+                for (size_t e = 0; e < a[l].size() && e < b[l].size(); e++)
+                    if (a[l][e][0] != b[l][e][0] || (a[l][e].size() > 4 && a[l][e][4] != b[l][e][4]))
+                        std::printf("  %s %zu of location %zu %s: state %d -> %d\n", what, e + 1, l + 1,
+                                    w.locationName(int(l + 1)).c_str(), a[l][e][0], b[l][e][0]);
+        };
+        tableDiff("door", before.doors, w.doors);
+        tableDiff("obstacle", before.blocks, w.blocks);
+        tableDiff("VID", before.videos, w.videos);
+        for (size_t i = 0; i < w.globals.size(); i++)
+            if (w.globals[i] != before.globals[i]) std::printf("  global %zu: %d -> %d\n", i + 1, before.globals[i], w.globals[i]);
+        if (w.held != before.held) std::printf("  on the cursor: object %d -> %d\n", before.held, w.held);
+        if (w.inventory != before.inventory) std::printf("  satchel changed\n");
+        if (w.life != before.life) std::printf("  life %d -> %d\n", before.life, w.life);
+        if (w.violence != before.violence) std::printf("  violence? %d -> %d\n", before.violence, w.violence);
         return 0;
     }
     if (cmd == "list") {

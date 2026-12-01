@@ -72,9 +72,96 @@ These are the animated dragon cursors (look, talk, take, use, sword and so on) a
 - `SMALLxxx.BIN` 🟡: a table of `(u16 string_offset, u16 x, u16 y, u16 0)` followed by `u16 length` + text strings. It holds UI labels such as LIFE, MANA, WISDOM and VIOLENCE, and item names.
 - `DRAGxxx.BIN` 🟡: dialogue. It starts with `u16 ?, u16 n_strings`, then `n` × (`u16 length` + text), then bytecode (most likely a conversation tree). The structure after that is not decoded yet.
 
-## Game logic ❌
-- `VARIABLE.{OBJ,BLK,VID,POR,MON,ARM,MAN,INV,VAR}`: initial state tables.
-- `COND.*`, `COND{CLIC,TAPE,HIT,VEC,DEAD}.MON`: probably condition and event scripts made of 16-bit words.
+## Game logic: state tables and scripts 🟡
+- `VARIABLE.{OBJ,BLK,VID,POR,MON,ARM,MAN,INV,VAR}`: starting state (see the save game section and below).
+- `COND.{POR,BLK,VID,OBJ,ARM,MAN,INV}`: condition/action scripts ✅ format, 🟡 meaning.
+- `COND{CLIC,TAPE,HIT,VEC,DEAD}.MON`: monster scripts; different layout ❌.
+
+### Scripts (`COND.*`) ✅
+Interpreter in TALES.EXE: rules `0x1473b`, conditions `0x14799`, actions `0x147b1`.
+Disassembler: `tools/cond.py`; interpreter: `port/src/script.*`.
+```
+file:    u16 n_scripts, scripts (numbered from 1)
+script:  u16 n_rules, rules
+rule:    u16 length, u16 condition opcode, u16 condition length (incl. itself), args,
+         u16 n_actions, actions; bytes after the last action up to `length` are junk
+action:  u16 length (incl. itself), u16 opcode, args          (all values u16)
+```
+Each opcode has a condition handler and an action handler (table `0x1c4279`, 8 bytes per
+opcode). Rules are tried in order. The first rule whose condition holds runs its actions and
+ends the script (the "handled" result), unless an action (opcode 62) asks to skip the next rule,
+in which case evaluation continues after it; running off the end means "not handled".
+
+Which script runs (the script number is a u16 in the record):
+
+| Trigger | Record | Script file | Code |
+|---|---|---|---|
+| clicking a door | `VARIABLE.POR` bytes 1–2 | `COND.POR` | `0x1453c`; afterwards the normal door move happens unless opcode 30 ran |
+| clicking an obstacle | `VARIABLE.BLK` bytes 1–2 | `COND.BLK` | `0x1458b` |
+| clicking a VID hotspot | `VARIABLE.VID` bytes 1–2 | `COND.VID` | `0x146d5` |
+| taking / using an object | object record bytes 7–8 | `COND.OBJ` | `0x143e2`; then the object goes to the cursor unless opcode 30 ran |
+| weapons, monsters, items in the satchel | `ARM`, `MON`, `INV`, `MAN` tables | `COND.ARM`, `.INV`, `.MAN`, `COND*.MON` | `0x1442e`–`0x146aa` ❌ |
+
+`COND.VID` contains a 1 KB block of junk (mostly zeros) between scripts 41 and 42, at offset
+3290. Read literally, the game's loader would misread every script after it, yet `VARIABLE.VID`
+uses scripts up to 79; the parsers skip the block. It is unknown whether the shipped game has
+the same data.
+
+Opcodes. "a, b, c" are the arguments; locations are `TMP.GAM` numbers, objects are item numbers,
+"global" is one of the 42 script variables saved in the save game. `?` = meaning not certain.
+
+| Op | Condition | Action |
+|---|---|---|
+| 0 | only in empty placeholder rules (no handler) | – |
+| 1 | holding object a on the cursor (a = 0: anything) | put object a on the cursor (state 2) |
+| 2 | object a is gone (state 0) | remove object a |
+| 3 / 4 | door b of location a is closed / open | close / open it |
+| 5 | – | play animation a |
+| 6 | global a == b | global a = b |
+| 7 / 8 | global a bit b clear / set | clear / set it |
+| 9 / 10 | global a > b / < b | – |
+| 11 | at location a (and view b if b ≠ 0) | go to location a view b |
+| 12 | cursor is a − 1 | nothing |
+| 13 | obstacle b of location a present with frame c | show it with frame c |
+| 14 | obstacle b of location a gone | remove it |
+| 15 | – | ? (speech or conversation) |
+| 16 | weapon class == a | set weapon class a |
+| 17 / 18 | VID b of location a on / off | turn it off / on |
+| 19 | always | set flag `0x1ca440` ? |
+| 20, 21 | – | ? |
+| 23 / 24 | never / not in combat ? | start / end combat ? |
+| 25 | object a in its place (state 3) | put object a back in its place |
+| 26 | – | a monster gives object a to the satchel |
+| 27 | the monster here is a | set the monster here |
+| 28 | – | hurt: animation + random, life − 50 ? |
+| 29 | – | set flag `0x1ca433` (death or ending?) |
+| 30 / 31 | – | skip / do the default action (flag `0x1ca441`) |
+| 32 | object a in the satchel | add object a to the satchel |
+| 33 / 34 | – | remember / return to the current position |
+| 35 | – | ? (redraw, sets variable +0x01) |
+| 36 | – | ? (global bits) |
+| 37 / 38 | – | set view b / redraw |
+| 39 | holding something | – |
+| 40 / 41 | – | destroy the object on the cursor / take back the last dropped one |
+| 42 / 43 | – | special trips to locations 41 / 123 |
+| 44 | – | use the tables of location b |
+| 45 | holding object a and the monster here is b | give object a to the monster (state 5) |
+| 46 | – | variable +0x21 = 7 ? |
+| 47 | holding something and global a < b | – |
+| 48 | holding an equippable object | – |
+| 49 / 50 | – | violence? − a / + a (0..256) |
+| 51, 54, 55 | – | ? (state updates) |
+| 52 / 53 | violence? < a / > a | – |
+| 56 | object a not in its place | – |
+| 57 / 58 | – | life + a (up to the maximum) / life = 0 |
+| 59 | – | ? (text) |
+| 60 | not at location a and not at view b | – |
+| 61 | – | show message a |
+| 62 | – | skip the next rule |
+
+Variables used by scripts (offsets in the save's 144-byte block): life +0x23, maximum life
++0x25, the 0..256 "violence?" meter +0x33, object on the cursor +0x4b (with the holding flag
+at +0x00).
 
 ## Save games (`DRAGON.S1`–`S4`) ✅ layout / 🟡 meaning
 Writer at `0x1aed2`, reader at `0x1af6b`. A save is the game variables plus the live copies

@@ -60,6 +60,7 @@ add_library(dlcore STATIC
   src/sound.cpp
   src/world.cpp
   src/save.cpp
+  src/script.cpp
 )
 target_include_directories(dlcore PUBLIC src)
 if(DL_STATIC AND MSVC)

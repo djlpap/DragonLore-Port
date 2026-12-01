@@ -4,6 +4,7 @@
 #include <array>
 #include "bytes.h"
 #include "resources.h"
+#include "script.h"
 
 namespace dl {
 
@@ -34,8 +35,30 @@ struct World {
     std::vector<Bytes> objects, objectDetails;
     std::array<uint8_t, 20> inventory{};  // object numbers, 0 = empty slot
     int weapon = 0, weaponValue = 0, weaponClass = 0;
+    StateTable videos;                    // VARIABLE.VID, 3-byte records: state, u16 script
+    std::vector<uint16_t> globals = std::vector<uint16_t>(42);  // script variables
+    int location = 0, view = 0;           // where the player is (1-based)
+    int savedLocation = 0, savedView = 0; // opcodes 33 / 34
+    int held = 0;                         // object on the cursor (0 = none)
+    int life = 0, maxLife = 0, violence = 0;  // variables +0x23, +0x25, +0x33
+    bool inCombat = false;
+
+    // Scripts by kind (COND.POR, .BLK, .VID, .OBJ); see script.h.
+    std::vector<std::vector<ScriptRule>> doorScripts, blockScripts, videoScripts, objectScripts;
+    std::vector<std::string> scriptWarnings;
+    // Script number stored in a record (bytes 1-2 of POR/BLK/VID, 7-8 of objects); 0 = none.
+    int doorScript(int location, int door) const;
+    int blockScript(int location, int entry) const;
+    int videoScript(int location, int entry) const;
+    int objectScript(int object) const;
 
     int objectState(int n) const;        // -1 if unknown
+    // Take object n onto the cursor (TALES.EXE 0x174b8 / opcode 1): state 2.
+    void hold(int n);
+    // Put the object on the cursor into the first free satchel slot.
+    std::string stow();
+    // Equip the object on the cursor if it can be equipped (0x1a409).
+    std::string equipHeld();
     // Simplified "take": weapons are equipped, other items go to the first free
     // inventory slot (in the game the item goes to the cursor and the player
     // places it). Returns a message.
@@ -50,6 +73,7 @@ struct World {
     const Bytes* record(const StateTable& t, int location, int entry) const;
     bool door(int location, int number, Door& out) const;
     std::string itemName(int n) const;   // "" if unknown
+    std::string animationName(int n) const { return animationFile(n); }
     // Replaces the starting state with a save's (doors, blocks).
     void applySave(const struct SaveGame& save);
 };

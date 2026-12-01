@@ -1,0 +1,281 @@
+#include "script.h"
+#include "world.h"
+#include <algorithm>
+#include <cstdio>
+
+namespace dl {
+
+namespace {
+
+// Parses one script at p. Returns false if it doesn't look valid.
+bool parseOne(Span s, size_t& p, Script& out) {
+    if (p + 2 > s.n) return false;
+    unsigned nr = s.u16(p);
+    if (nr > 200) return false;
+    size_t q0 = p + 2;
+    Script sc;
+    for (unsigned r = 0; r < nr; r++) {
+        if (q0 + 2 > s.n) return false;
+        size_t len = s.u16(q0), end = q0 + len;
+        if (len < 8 || end > s.n) return false;
+        size_t q = q0 + 2;
+        ScriptRule rule;
+        rule.cond.op = s.u16(q);
+        size_t clen = s.u16(q + 2);
+        if (clen < 2 || q + 2 + clen > end) return false;
+        for (size_t i = 2; i + 1 < clen; i += 2) rule.cond.args.push_back(s.u16(q + 2 + i));
+        q += 2 + clen;
+        if (q + 2 > end) return false;
+        unsigned na = s.u16(q);
+        q += 2;
+        for (unsigned a = 0; a < na; a++) {
+            if (q + 4 > end) return false;
+            size_t alen = s.u16(q);
+            if (alen < 4 || q + alen > end) return false;
+            ScriptOp op;
+            op.op = s.u16(q + 2);
+            for (size_t i = 4; i + 1 < alen; i += 2) op.args.push_back(s.u16(q + i));
+            rule.actions.push_back(std::move(op));
+            q += alen;
+        }
+        // Bytes between the last action and the rule end are editor junk.
+        sc.push_back(std::move(rule));
+        q0 = end;
+    }
+    p = q0;
+    out = std::move(sc);
+    return true;
+}
+
+bool parsesToEnd(Span s, size_t p, unsigned count) {
+    Script tmp;
+    for (unsigned i = 0; i < count; i++)
+        if (!parseOne(s, p, tmp)) return false;
+    return p == s.n;
+}
+
+}  // namespace
+
+std::vector<Script> parseScripts(Span s, std::vector<std::string>* warnings) {
+    std::vector<Script> out;
+    unsigned n = s.u16(0);
+    size_t p = 2;
+    for (unsigned i = 0; i < n; i++) {
+        Script sc;
+        size_t q = p;
+        if (parseOne(s, q, sc)) {
+            out.push_back(std::move(sc));
+            p = q;
+            continue;
+        }
+        bool found = false;
+        for (size_t r = p + 1; r + 1 < s.n; r++)
+            if (parsesToEnd(s, r, n - i)) {
+                if (warnings) warnings->push_back("script " + std::to_string(i + 1) + ": skipped " +
+                                                  std::to_string(r - p) + " bytes of junk at " + std::to_string(p));
+                p = r;
+                found = true;
+                break;
+            }
+        if (!found) throw FormatError("script " + std::to_string(i + 1) + " is damaged");
+        q = p;
+        parseOne(s, q, sc);
+        out.push_back(std::move(sc));
+        p = q;
+    }
+    if (p != s.n) throw FormatError("scripts do not end at the end of the file");
+    return out;
+}
+
+std::string describeOp(const ScriptOp& o, bool action) {
+    auto a = [&](size_t i) { return i < o.args.size() ? std::to_string(o.args[i]) : std::string("?"); };
+    switch (o.op) {
+    case 0: return action ? "op0" : "never (empty rule)";
+    case 1: return action ? "put object " + a(0) + " on the cursor" : "holding object " + a(0) + " (0 = anything)";
+    case 2: return action ? "remove object " + a(0) : "object " + a(0) + " is gone";
+    case 3: return (action ? "close door " : "closed: door ") + a(1) + " of location " + a(0);
+    case 4: return (action ? "open door " : "open: door ") + a(1) + " of location " + a(0);
+    case 5: return "play animation " + a(0);
+    case 6: return action ? "global " + a(0) + " = " + a(1) : "global " + a(0) + " == " + a(1);
+    case 7: return (action ? "clear global " : "clear: global ") + a(0) + " bit " + a(1);
+    case 8: return (action ? "set global " : "set: global ") + a(0) + " bit " + a(1);
+    case 9: return "global " + a(0) + " > " + a(1);
+    case 10: return "global " + a(0) + " < " + a(1);
+    case 11: return (action ? "go to location " : "at location ") + a(0) + " view " + a(1);
+    case 12: return action ? "nothing" : "cursor is " + a(0) + " - 1";
+    case 13: return (action ? "show obstacle " : "present: obstacle ") + a(1) + " of location " + a(0) + " frame " + a(2);
+    case 14: return (action ? "remove obstacle " : "gone: obstacle ") + a(1) + " of location " + a(0);
+    case 16: return (action ? "set weapon class " : "weapon class == ") + a(0);
+    case 17: return action ? "turn VID " + a(1) + " of location " + a(0) + " off" : "VID " + a(1) + " of location " + a(0) + " on";
+    case 18: return action ? "turn VID " + a(1) + " of location " + a(0) + " on" : "VID " + a(1) + " of location " + a(0) + " off";
+    case 19: return action ? "set flag 0x1ca440" : "always";
+    case 24: return action ? "end combat?" : "not in combat?";
+    case 25: return (action ? "put back object " : "in place: object ") + a(0);
+    case 30: return "skip the default action";
+    case 31: return "do the default action";
+    case 32: return (action ? "add to satchel: object " : "in satchel: object ") + a(0);
+    case 33: return "remember position";
+    case 34: return "return to remembered position";
+    case 37: return "set view " + a(1);
+    case 38: return "redraw view";
+    case 39: return "holding something";
+    case 40: return "destroy the object on the cursor";
+    case 47: return "holding something and global " + a(0) + " < " + a(1);
+    case 48: return "holding an equippable object";
+    case 49: return "violence? - " + a(0);
+    case 50: return "violence? + " + a(0);
+    case 52: return "violence? < " + a(0);
+    case 53: return "violence? > " + a(0);
+    case 56: return "not in place: object " + a(0);
+    case 57: return "life + " + a(0);
+    case 58: return "life = 0";
+    case 60: return "not at location " + a(0) + " view " + a(1);
+    case 61: return "show message " + a(0);
+    case 62: return "skip the next rule";
+    default: break;
+    }
+    std::string t = "op" + std::to_string(o.op) + "(";
+    for (size_t i = 0; i < o.args.size(); i++) t += (i ? ", " : "") + std::to_string(o.args[i]);
+    return t + ")";
+}
+
+namespace {
+
+uint16_t arg(const ScriptOp& o, size_t i) { return i < o.args.size() ? o.args[i] : 0; }
+
+Bytes* blockRecord(World& w, int loc, int entry) { return const_cast<Bytes*>(w.record(w.blocks, loc, entry)); }
+Bytes* doorRecord(World& w, int loc, int entry) { return const_cast<Bytes*>(w.record(w.doors, loc, entry)); }
+Bytes* videoRecord(World& w, int loc, int entry) { return const_cast<Bytes*>(w.record(w.videos, loc, entry)); }
+
+// Condition handlers (0x14799 -> table). Returns true if the condition holds.
+// `known` is cleared for opcodes not implemented.
+bool test(const ScriptOp& c, World& w, bool& known) {
+    known = true;
+    auto g = [&](size_t i) { int n = arg(c, i); return n >= 1 && size_t(n) <= w.globals.size() ? w.globals[size_t(n - 1)] : 0; };
+    auto bit = [&](int b) { return b >= 0 && b < 16 ? (1u << b) : 0u; };
+    switch (c.op) {
+    case 0: return false;  // empty placeholder rules only
+    case 1: return arg(c, 0) == 0 ? w.held != 0 : w.held == arg(c, 0);  // 0x15a15
+    case 2: return w.objectState(arg(c, 0)) == 0;
+    case 3: { auto r = doorRecord(w, arg(c, 0), arg(c, 1)); return r && (*r)[0] == 1; }
+    case 4: { auto r = doorRecord(w, arg(c, 0), arg(c, 1)); return r && (*r)[0] == 0; }
+    case 6: return g(0) == arg(c, 1);
+    case 7: return (g(0) & bit(arg(c, 1))) == 0;
+    case 8: return (g(0) & bit(arg(c, 1))) != 0;
+    case 9: return int16_t(g(0)) > int16_t(arg(c, 1));
+    case 10: return int16_t(g(0)) < int16_t(arg(c, 1));
+    case 11: return w.location == arg(c, 0) && (arg(c, 1) == 0 || w.view == arg(c, 1));
+    case 13: { auto r = blockRecord(w, arg(c, 0), arg(c, 1)); return r && (*r)[0] == 1 && (*r)[4] == uint8_t(arg(c, 2)); }
+    case 14: { auto r = blockRecord(w, arg(c, 0), arg(c, 1)); return r && (*r)[0] == 0; }
+    case 16: return w.weaponClass == arg(c, 0);
+    case 17: { auto r = videoRecord(w, arg(c, 0), arg(c, 1)); return r && (*r)[0] == 1; }
+    case 18: { auto r = videoRecord(w, arg(c, 0), arg(c, 1)); return r && (*r)[0] == 0; }
+    case 19: return true;
+    case 24: return !w.inCombat;
+    case 25: return w.objectState(arg(c, 0)) == 3;
+    case 32: return std::find(w.inventory.begin(), w.inventory.end(), uint8_t(arg(c, 0))) != w.inventory.end();
+    case 39: return w.held != 0;
+    case 47: return w.held != 0 && int16_t(g(0)) < int16_t(arg(c, 1));
+    case 48: {
+        if (!w.held || size_t(w.held) > w.objectDetails.size()) return false;
+        return w.objectDetails[size_t(w.held - 1)][0x1c] != 0;
+    }
+    case 52: return w.violence < arg(c, 0);
+    case 53: return w.violence > arg(c, 0);
+    case 56: return w.objectState(arg(c, 0)) != 3;
+    case 60: return !(w.location == arg(c, 0) || (arg(c, 1) != 0 && w.view == arg(c, 1)));  // 0x15856
+    default: known = false; return false;
+    }
+}
+
+void setObjectState(World& w, int n, int st) {
+    if (n < 1 || size_t(n) > w.objects.size()) return;
+    int old = w.objects[size_t(n - 1)][0];
+    w.objects[size_t(n - 1)][0] = uint8_t(st);
+    if (old == 1 && st != 1)  // 0x18982: leaves the satchel
+        for (auto& slot : w.inventory)
+            if (slot == n) slot = 0;
+}
+
+// Action handlers. Returns false for opcodes not implemented.
+bool act(const ScriptOp& a, World& w, ScriptResult& r, bool& skipNext) {
+    auto gi = [&](size_t i) -> uint16_t* { int n = arg(a, i); return n >= 1 && size_t(n) <= w.globals.size() ? &w.globals[size_t(n - 1)] : nullptr; };
+    switch (a.op) {
+    case 1:  // 0x15b06: object goes to the cursor (state 2)
+        w.held = arg(a, 0);
+        setObjectState(w, w.held, 2);
+        return true;
+    case 2:  // 0x15b7d: object gone
+        setObjectState(w, arg(a, 0), 0);
+        if (w.held == arg(a, 0)) w.held = 0;
+        return true;
+    case 3: case 4:
+        if (auto rec = doorRecord(w, arg(a, 0), arg(a, 1))) (*rec)[0] = a.op == 3 ? 1 : 0;
+        return true;
+    case 5: r.animations.push_back(arg(a, 0)); return true;
+    case 6: if (auto g = gi(0)) *g = arg(a, 1); return true;
+    case 7: if (auto g = gi(0)) *g = uint16_t(*g & ~(1u << (arg(a, 1) & 15))); return true;
+    case 8: if (auto g = gi(0)) *g = uint16_t(*g | (1u << (arg(a, 1) & 15))); return true;
+    case 11:
+        r.gotoLocation = arg(a, 0);
+        if (arg(a, 1)) r.gotoView = arg(a, 1);
+        return true;
+    case 12: return true;
+    case 13:
+        if (auto rec = blockRecord(w, arg(a, 0), arg(a, 1))) { (*rec)[0] = 1; (*rec)[4] = uint8_t(arg(a, 2)); }
+        return true;
+    case 14: if (auto rec = blockRecord(w, arg(a, 0), arg(a, 1))) (*rec)[0] = 0; return true;
+    case 17: if (auto rec = videoRecord(w, arg(a, 0), arg(a, 1))) (*rec)[0] = 0; return true;
+    case 18: if (auto rec = videoRecord(w, arg(a, 0), arg(a, 1))) (*rec)[0] = 1; return true;
+    case 25: setObjectState(w, arg(a, 0), 3); return true;
+    case 30: r.skipDefault = true; return true;
+    case 31: r.skipDefault = false; return true;
+    case 32: {  // 0x15542: into the first free satchel slot, state 1
+        for (auto& slot : w.inventory)
+            if (slot == 0) { slot = uint8_t(arg(a, 0)); setObjectState(w, arg(a, 0), 1); break; }
+        return true;
+    }
+    case 33: w.savedLocation = w.location; w.savedView = w.view; return true;
+    case 34: r.gotoLocation = w.savedLocation; r.gotoView = w.savedView; return true;
+    case 37: r.gotoView = arg(a, 1); return true;
+    case 38: return true;  // redraw: the viewer redraws every frame
+    case 40: setObjectState(w, w.held, 0); w.held = 0; return true;
+    case 49: w.violence = std::max(0, w.violence - int(arg(a, 0))); return true;
+    case 50: w.violence = std::min(256, w.violence + int(arg(a, 0))); return true;
+    case 57: w.life = std::min(w.maxLife, w.life + int(int16_t(arg(a, 0)))); return true;
+    case 58: w.life = 0; return true;
+    case 61: r.log.push_back("message " + std::to_string(arg(a, 0))); return true;
+    case 62: skipNext = true; return true;
+    default: return false;
+    }
+}
+
+}  // namespace
+
+ScriptResult runScript(const std::vector<Script>& scripts, int number, World& w) {
+    ScriptResult r;
+    if (number < 1 || size_t(number) > scripts.size()) return r;
+    const Script& sc = scripts[size_t(number - 1)];
+    bool any = false;
+    for (size_t i = 0; i < sc.size(); i++) {
+        bool known = true;
+        bool ok = test(sc[i].cond, w, known);
+        if (!known) r.log.push_back("unsupported condition: " + describeOp(sc[i].cond, false) + " (treated as false)");
+        if (!ok) continue;
+        any = true;
+        bool skipNext = false;
+        for (auto& a : sc[i].actions) {
+            bool done = act(a, w, r, skipNext);
+            r.log.push_back(std::string(done ? "" : "unsupported: ") + describeOp(a, true));
+        }
+        if (!skipNext) {   // 0x14764: the first matching rule ends the script (carry set)...
+            r.matched = true;
+            return r;
+        }
+        i++;               // ...unless opcode 62 asked to skip the following rule
+    }
+    (void)any;             // running off the end returns "no match" (0x1477c), even after a match
+    return r;
+}
+
+}  // namespace dl

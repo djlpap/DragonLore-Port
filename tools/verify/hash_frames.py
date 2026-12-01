@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 from cryo import Hnm, Kfg, Spr
 from hnm4 import Hnm4
 import save as savefile
+import cond
 
 def fnv(b):
     h = 2166136261
@@ -27,7 +28,20 @@ def voc(d):
 for path in sys.argv[1:]:
     name = os.path.basename(path); ext = name.rsplit('.', 1)[-1].upper()
     d = open(path, 'rb').read()
-    if ext in ('HNM', 'LIP') and d[:4] == b'HNM4':
+    if name.upper().startswith('COND') and not name.upper().endswith('.MON'):
+        warn = []
+        scripts = cond.parse_file(d, warn)
+        for w in warn:
+            print(f'{name} warning {w}')
+        for i, rules in enumerate(scripts, 1):
+            line = f'{name} script {i}'
+            for r in rules:
+                op, args = r['cond']
+                line += f' | {op}' + ''.join(f' {x}' for x in args)
+                for aop, aargs in r['actions']:
+                    line += f' ; {aop}' + ''.join(f' {x}' for x in aargs)
+            print(line)
+    elif ext in ('HNM', 'LIP') and d[:4] == b'HNM4':
         for i, (pal, img) in enumerate(Hnm4(d).frames()):
             print(f'{name} {i} {fnv(img):08x}')
     elif ext in ('HNM', 'LIP'):

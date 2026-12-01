@@ -26,12 +26,14 @@ Done:
   doors (`VARIABLE.POR`) and transition animations.
 - Save games: the full layout, with the location, view, satchel, object states and
   equipped weapon decoded; `dlview walk --save` starts from a save.
-- Objects and obstacles drawn in views; taking objects and the satchel (simplified).
+- Objects and obstacles drawn in views; taking objects, the satchel and equipping.
+- The script system (`COND.*`): the format, an interpreter for most of the 62 opcodes,
+  and scripts run from doors, obstacles, objects and VID hotspots.
 - `dlview`, which plays videos, lets you walk around a location, and browses sprites and sounds.
 
 Next:
-- Using items and clearing obstacles, the remaining state tables and the `COND*`
-  scripts, dialogue trees and combat.
+- The remaining opcodes, the monster scripts (`COND*.MON`), combat, dialogue trees and
+  the remaining state tables.
 
 ## How the decoders are checked
 

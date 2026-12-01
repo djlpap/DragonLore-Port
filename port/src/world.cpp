@@ -1,5 +1,6 @@
 #include "world.h"
 #include "save.h"
+#include "script.h"
 #include <algorithm>
 #include <cstring>
 
@@ -41,6 +42,18 @@ World World::load(const Resources& res) {
     }
     if (auto b = res.tryLoad("VARIABLE.POR")) w.doors = readStateTable(*b, 6);
     if (auto b = res.tryLoad("VARIABLE.BLK")) w.blocks = readStateTable(*b, 5);
+    if (auto b = res.tryLoad("VARIABLE.VID")) w.videos = readStateTable(*b, 3);
+    auto scripts = [&](const char* name, std::vector<Script>& out) {
+        if (auto b = res.tryLoad(name)) {
+            std::vector<std::string> warn;
+            out = parseScripts(*b, &warn);
+            for (auto& x : warn) w.scriptWarnings.push_back(std::string(name) + ": " + x);
+        }
+    };
+    scripts("COND.POR", w.doorScripts);
+    scripts("COND.BLK", w.blockScripts);
+    scripts("COND.VID", w.videoScripts);
+    scripts("COND.OBJ", w.objectScripts);
     if (auto b = res.tryLoad("VARIABLE.OBJ")) {
         // u16 n, n x 11-byte states, n x 41-byte details, then 1278 bytes not decoded yet.
         Span s(*b);
@@ -126,6 +139,56 @@ void World::applySave(const SaveGame& save) {
     weapon = save.weapon();
     weaponValue = save.weaponValue();
     weaponClass = save.weaponClass();
+    videos = save.videos;
+    globals = save.globals;
+    location = save.location();
+    view = save.view();
+    life = rd16(&save.vars[0x23]);
+    maxLife = rd16(&save.vars[0x25]);
+    violence = rd16(&save.vars[0x33]);
+    held = save.vars[0] ? rd16(&save.vars[0x4b]) : 0;  // 0x1cafa2 holding flag, 0x1cafed object
+}
+
+static int recordScript(const Bytes* r) { return r && r->size() >= 3 ? rd16(&(*r)[1]) : 0; }
+int World::doorScript(int l, int d) const { return recordScript(record(doors, l, d)); }
+int World::blockScript(int l, int e) const { return recordScript(record(blocks, l, e)); }
+int World::videoScript(int l, int e) const { return recordScript(record(videos, l, e)); }
+int World::objectScript(int n) const {
+    return n >= 1 && size_t(n) <= objects.size() ? rd16(&objects[size_t(n - 1)][7]) : 0;
+}
+
+void World::hold(int n) {
+    if (n < 1 || size_t(n) > objects.size()) return;
+    if (objects[size_t(n - 1)][0] == 1)
+        for (auto& slot : inventory)
+            if (slot == n) slot = 0;
+    objects[size_t(n - 1)][0] = 2;
+    held = n;
+}
+
+std::string World::equipHeld() {
+    if (!held || size_t(held) > objectDetails.size()) return "";
+    const Bytes& d = objectDetails[size_t(held - 1)];
+    if (d[0x1c] != 8) return itemName(held) + " can't be equipped";
+    weapon = held;
+    weaponValue = rd16(&d[0x1d]);
+    weaponClass = rd16(&d[0x1f]);
+    std::string t = "equipped " + itemName(held);
+    held = 0;  // stays in state 2
+    return t;
+}
+
+std::string World::stow() {
+    if (!held) return "";
+    for (auto& slot : inventory)
+        if (slot == 0) {
+            slot = uint8_t(held);
+            objects[size_t(held - 1)][0] = 1;
+            std::string t = "put " + itemName(held) + " in the satchel";
+            held = 0;
+            return t;
+        }
+    return "the satchel is full";
 }
 
 int World::objectState(int n) const {

@@ -58,12 +58,15 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   walk [NAME]   walk around a location: click hotspots or use the arrow keys;
                 with --save FILE, starts where the save was (NAME optional)
   save FILE     print a summary of a save game (DRAGON.S1..S4)
+  run COND.xxx N   run script N of COND.POR/BLK/VID/OBJ and report what it changed
+                (with --save, against that save; --hold OBJECT puts an object on the cursor)
   spr NAME      browse a sprite bank (.SPR) or CURSOR.BIN
   sound NAME    play a .VOC/.MUS file or the clips in a .SND bank
   --shot FILE.bmp --after N   no window: run N steps, save a screenshot, exit
   --click X,Y   with --shot: click at X,Y (320x200 screen) first; may be repeated
   --key NAME    with --shot: press a key first (SDL key name, e.g. Right, PageDown)
-  --save FILE   use a save game's position and door states (walk)
+  --save FILE   use a save game's position and state (walk, run)
+  --hold N      with run: put object N on the cursor first
 ```
 Names are case-insensitive and can use `\` or `/`, e.g. `A4/VACHE01.HNM`.
 As in the game, archives are searched first, then loose-file folders.
@@ -81,14 +84,19 @@ old-format videos, T toggles transparency and A toggles accumulating frames.
 
 In `walk`, the mouse shows the game's animated cursor for the hotspot under it and a
 click follows it; the window title says what the hotspot does. The arrow keys turn
-and step, H outlines the hotspots (red = inactive), I shows the satchel, and
-PgUp/PgDn step through the views in file order. Taking an object is simplified:
-weapons are equipped and other items go to the first free satchel slot (in the
-game the item goes to the cursor and you place it yourself). Objects lying in a view
-and obstacles such as spider webs are drawn while they are present. Moving between locations needs `TMP.GAM` and the destination
-`.KFG`; doors need `VARIABLE.POR`. Moves with an animation play it (click or Space
-skips). Doors use their state at the start of a new game. Objects, people and other
-scripted hotspots are listed but do nothing yet.
+and step, H outlines the hotspots (red = inactive), I opens the satchel, and
+PgUp/PgDn step through the views in file order. Moving between locations needs
+`TMP.GAM` and the destination `.KFG`; doors and scripts need the `VARIABLE.*` and
+`COND.*` files.
+
+Taking an object puts it on the cursor, as in the game. In the satchel, click a slot
+to put the held object there or to pick an object up; E equips the held object if it
+is a weapon. Clicking a door, obstacle or other hotspot runs its script, so holding
+the right object opens locked doors and clears obstacles. Script opcodes whose meaning
+isn't known yet are skipped and reported on the console. Objects lying in a view
+and obstacles such as spider webs are drawn while they are present. Moves with an
+animation play it (click or Space skips). Without `--save`, the state is the start of
+a new game.
 
 ## Checking the decoders
 

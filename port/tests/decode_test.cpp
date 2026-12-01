@@ -7,6 +7,7 @@
 #include "sprite.h"
 #include "sound.h"
 #include "save.h"
+#include "script.h"
 #include <cctype>
 #include <cstdio>
 #include <fstream>
@@ -36,7 +37,25 @@ int main(int argc, char** argv) {
         std::string name = path.substr(path.find_last_of("/\\") + 1);
         std::string ext = upperExt(path);
         try {
-            if ((ext == "HNM" || ext == "LIP") && Hnm4::detect(data)) {
+            std::string upname = name;
+            for (char& ch : upname) ch = char(toupper(static_cast<unsigned char>(ch)));
+            if (upname.rfind("COND", 0) == 0 && upname.find(".MON") == std::string::npos) {
+                std::vector<std::string> warn;
+                auto scripts = parseScripts(data, &warn);
+                for (auto& w : warn) std::printf("%s warning %s\n", name.c_str(), w.c_str());
+                for (size_t i = 0; i < scripts.size(); i++) {
+                    std::printf("%s script %zu", name.c_str(), i + 1);
+                    for (auto& r : scripts[i]) {
+                        std::printf(" | %d", r.cond.op);
+                        for (auto a : r.cond.args) std::printf(" %d", a);
+                        for (auto& a : r.actions) {
+                            std::printf(" ; %d", a.op);
+                            for (auto x : a.args) std::printf(" %d", x);
+                        }
+                    }
+                    std::printf("\n");
+                }
+            } else if ((ext == "HNM" || ext == "LIP") && Hnm4::detect(data)) {
                 Hnm4 v(data);
                 for (uint32_t i = 0; v.next(); i++) std::printf("%s %u %08x\n", name.c_str(), i, fnv(v.image()));
             } else if (ext == "HNM" || ext == "LIP") {
