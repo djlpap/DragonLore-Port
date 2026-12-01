@@ -24,10 +24,13 @@ Done:
   VOC/MUS audio, sound banks, GLD sound cues and PLS lip-sync.
 - Navigation: the view graph, hotspots and cursors, moving between locations,
   doors (`VARIABLE.POR`) and transition animations.
+- Save games: the full layout, with the location, view and equipped weapon decoded;
+  `dlview walk --save` starts from a save.
 - `dlview`, which plays videos, lets you walk around a location, and browses sprites and sounds.
 
 Next:
-- The script and state tables (`VARIABLE.*`, `COND*`), saves, dialogue trees and combat.
+- Objects placed in views, the inventory, the remaining state tables and the `COND*`
+  scripts, dialogue trees and combat.
 
 ## How the decoders are checked
 

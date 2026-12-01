@@ -24,6 +24,7 @@ struct World {
     std::vector<std::string> animations;  // "VACHE01.HNM" (in A4\); 1-based
     StateTable doors;                     // VARIABLE.POR, 6-byte records
     StateTable blocks;                    // VARIABLE.BLK, 5-byte records
+    std::vector<std::string> items;       // SMALLENG.BIN item names; object numbers are 1-based
 
     // Loads whatever of TMP.GAM / VARIABLE.POR / VARIABLE.BLK is available.
     static World load(const Resources& res);
@@ -34,6 +35,9 @@ struct World {
     std::string animationFile(int n) const;  // "A4\\VACHE01.HNM", or "" if unknown
     const Bytes* record(const StateTable& t, int location, int entry) const;
     bool door(int location, int number, Door& out) const;
+    std::string itemName(int n) const;   // "" if unknown
+    // Replaces the starting state with a save's (doors, blocks).
+    void applySave(const struct SaveGame& save);
 };
 
 }  // namespace dl

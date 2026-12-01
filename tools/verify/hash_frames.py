@@ -5,6 +5,7 @@ import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 from cryo import Hnm, Kfg, Spr
 from hnm4 import Hnm4
+import save as savefile
 
 def fnv(b):
     h = 2166136261
@@ -54,6 +55,11 @@ for path in sys.argv[1:]:
         s = Spr(d)
         for i in range(len(s)):
             print(f'{name} {i} {fnv(s.frame(i)[2]):08x}')
+    elif len(ext) == 2 and ext[0] == 'S' and ext[1].isdigit():
+        g = savefile.parse(d)
+        states = ''.join(f' {o[0]}' for o in g['object_records'])
+        print(f"{name} save loc {g['location']} view {g['view']} weapon {g['weapon']} {g['weapon_value']} "
+              f"{g['weapon_class']} objects {len(g['object_records'])} globals {len(g['global_values'])}{states}")
     elif ext in ('VOC', 'MUS'):
         rate, pcm = voc(d)
         print(f'{name} 0 {rate} {len(pcm)} {fnv(pcm):08x}')

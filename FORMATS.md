@@ -76,7 +76,47 @@ These are the animated dragon cursors (look, talk, take, use, sword and so on) a
 - `VARIABLE.{OBJ,BLK,VID,POR,MON,ARM,MAN,INV,VAR}`: initial state tables.
 - `COND.*`, `COND{CLIC,TAPE,HIT,VEC,DEAD}.MON`: probably condition and event scripts made of 16-bit words.
 
-The save files `DRAGON.S1`–`S4` (27,377 bytes, header `u16 file size`) look like a dump of this state.
+## Save games (`DRAGON.S1`–`S4`) ✅ layout / 🟡 meaning
+Writer at `0x1aed2`, reader at `0x1af6b`. A save is the game variables plus the live copies
+of the `VARIABLE.*` tables, in this order (offsets for the 27,377-byte saves seen so far):
+
+| Offset | Size | Section | Contents |
+|---|---|---|---|
+| 0 | 4 | header | `u32` file size |
+| 4 | 20 | `0x1c3333` | ❌ (all zero in the samples) |
+| 24 | 144 | variables (`0x1cafa2`) | see below |
+| 168 | 2 + 11n | objects | `u16 n` (142), then 11-byte records: u8 state, u8 location, ..., u16 object number at +9 |
+| 1732 | 41n | object details | per object; equip data at +0x1c (see below) |
+| 7554 | 747 | `VARIABLE.BLK` | same per-location layout as the file (5-byte records) |
+| 8301 | 680 | `VARIABLE.VID` | 3-byte records |
+| 8981 | 1218 | `VARIABLE.POR` | doors, 6-byte records |
+| 10199 | 2 + 131 × 124 | `VARIABLE.MON` (expanded) | ❌ |
+| 26445 | 2 + 8n | `VARIABLE.ARM` | ❌ |
+| 26711 | 80 | `VARIABLE.MAN` | 10 × 8 bytes, no count ❌ |
+| 26791 | 2 + 2 × 124 | `VARIABLE.INV` | ❌ |
+| 27041 | 2 + 2n | globals | `u16 n` (42) words; `VARIABLE.VAR` holds their names |
+| 27127 | varies | per-location lists | `u16 n` (124), per location `u16 m` + m × 16 bytes (all empty so far) ❌ |
+
+Variables (offset in the 144-byte block = address − `0x1cafa2`):
+
+| Offset | Type | Meaning |
+|---|---|---|
+| 0x35 | u16 | current location (1-based, `TMP.GAM` order) |
+| 0x3B | u16 | current view (1-based) |
+| 0x41 | u32 | weapon class, copied from the object's details +0x1f when equipping (`0x1a409`) |
+| 0x51 | u8 | equipped object number (0 = none) |
+| 0x52 | u16 | weapon value, copied from the object's details +0x1d (probably damage) |
+| 0x01, 0x13, 0x17, 0x4F | | also changed when picking up and equipping the Curved Sword; meaning unknown |
+
+Object details +0x1c: u8 flag (8 = can be equipped), +0x1d u16 value, +0x1f u16 class. For example
+Staff 4/0, Curved Sword 10/3, Double-Headed Axe 7/6, Moon Mace 11/9.
+
+Object state: picking up the Curved Sword at `CAB1` view 27 changed its state from 3 to 2. In the
+start-of-game saves 55 objects already have state 2, so 2 means "no longer lying in its location"
+rather than "carried"; where the inventory itself is stored is not known yet.
+
+Object numbers match the item names in `SMALLENG.BIN` (4 labels, then the items: 1 = A Wooden
+Shield, 2 = A Staff, …, 5 = Curved Sword) and the sprites in `CURSOR.BIN`.
 
 ## Location (`*.KFG`, e.g. `OBRG.KFG` = the tavern) ✅ views and navigation / 🟡 the rest
 A KFG file holds one location as a set of pre-rendered viewpoints ("nodes").

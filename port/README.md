@@ -55,12 +55,15 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   list [TEXT]   list files, optionally only names containing TEXT
   play NAME     play a video: old HNM, HNM4 (with its .GLD sound cues), .LIP
   loc NAME      step through the viewpoints of a location (.KFG) in file order
-  walk NAME     walk around a location: click hotspots or use the arrow keys
+  walk [NAME]   walk around a location: click hotspots or use the arrow keys;
+                with --save FILE, starts where the save was (NAME optional)
+  save FILE     print a summary of a save game (DRAGON.S1..S4)
   spr NAME      browse a sprite bank (.SPR) or CURSOR.BIN
   sound NAME    play a .VOC/.MUS file or the clips in a .SND bank
   --shot FILE.bmp --after N   no window: run N steps, save a screenshot, exit
   --click X,Y   with --shot: click at X,Y (320x200 screen) first; may be repeated
   --key NAME    with --shot: press a key first (SDL key name, e.g. Right, PageDown)
+  --save FILE   use a save game's position and door states (walk)
 ```
 Names are case-insensitive and can use `\` or `/`, e.g. `A4/VACHE01.HNM`.
 As in the game, archives are searched first, then loose-file folders.

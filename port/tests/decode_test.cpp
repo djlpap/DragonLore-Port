@@ -6,6 +6,8 @@
 #include "kfg.h"
 #include "sprite.h"
 #include "sound.h"
+#include "save.h"
+#include <cctype>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -58,6 +60,12 @@ int main(int argc, char** argv) {
             } else if (ext == "SPR") {
                 SpriteBank b(data);
                 for (size_t i = 0; i < b.size(); i++) std::printf("%s %zu %08x\n", name.c_str(), i, fnv(b[i].pixels));
+            } else if (ext.size() == 2 && ext[0] == 'S' && isdigit(static_cast<unsigned char>(ext[1]))) {
+                SaveGame g = SaveGame::parse(data);
+                std::printf("%s save loc %d view %d weapon %d %d %d objects %zu globals %zu", name.c_str(), g.location(),
+                            g.view(), g.weapon(), g.weaponValue(), g.weaponClass(), g.objects.size(), g.globals.size());
+                for (auto& o : g.objects) std::printf(" %d", o[0]);
+                std::printf("\n");
             } else if (ext == "VOC" || ext == "MUS") {
                 Pcm p = decodeVoc(data);
                 std::printf("%s 0 %d %zu %08x\n", name.c_str(), p.rate, p.samples.size(), fnv(p.samples));

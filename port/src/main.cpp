@@ -6,6 +6,8 @@
 //     play NAME     play a video (.HNM old or HNM4, .LIP); HNM4 plays its .GLD sound cues
 //     loc NAME      browse the viewpoints of a location (.KFG) in file order
 //     walk NAME     walk around a location: click hotspots or use the arrow keys
+//                   (with --save FILE, NAME may be left out: start where the save was)
+//     save FILE     print a summary of a save game (DRAGON.S1..S4)
 //     spr NAME      browse a sprite bank (.SPR, or CURSOR.BIN)
 //     sound NAME    play a .VOC / .MUS file or every sound in a .SND bank
 //   --shot FILE.bmp --after N   render N steps without a window, save a screenshot, exit
@@ -21,6 +23,9 @@
 #include "sound.h"
 #include "sprite.h"
 #include "world.h"
+#include "save.h"
+#include <fstream>
+#include <iterator>
 
 #include <SDL.h>
 
@@ -291,13 +296,24 @@ struct Walk : Mode {
     std::unique_ptr<PlayHnm4> anim;
     Pending pending{0, 0};
 
-    Walk(const Resources& r, const std::string& name, Mixer* m) : res(r), mixer(m), world(World::load(r)) {
+    Walk(const Resources& r, const std::string& name, Mixer* m, const SaveGame* save = nullptr)
+        : res(r), mixer(m), world(World::load(r)) {
         for (int c = 0; c < kCursorCount; c++) {
             std::unique_ptr<SpriteBank> bank;
             if (auto b = res.tryLoad(cursorSpriteFile(c))) {
                 try { bank = std::make_unique<SpriteBank>(Span(*b)); } catch (std::exception&) {}
             }
             cursors.push_back(std::move(bank));
+        }
+        if (save) {
+            world.applySave(*save);
+            std::string kfg = name.empty() ? world.kfgName(save->location()) : name;
+            if (kfg.empty()) throw std::runtime_error("save: unknown location " + std::to_string(save->location()) +
+                                                     " (TMP.GAM not loaded)");
+            loadLocation(kfg);
+            go(size_t(std::max(save->view(), 1) - 1));
+            message = "from save";
+            return;
         }
         loadLocation(name);
         go(0);
@@ -404,6 +420,11 @@ struct Walk : Mode {
                 t += d.state ? " (closed)" : " -> " + world.locationName(d.location) + " view " + std::to_string(d.view);
             else
                 t += " (VARIABLE.POR not loaded)";
+            break;
+        }
+        case Hotspot::kObject: {
+            std::string item = world.itemName(h.entry());
+            t += "object " + std::to_string(h.entry()) + (item.empty() ? "" : " (" + item + ")") + " (needs scripts)";
             break;
         }
         default:
@@ -615,7 +636,8 @@ void usage() {
                  "usage: dlview [--archive DRAGON1]... [--data DIR]... [--scale N]\n"
                  "              [--shot FILE.bmp --after N] COMMAND [NAME]\n"
                  "              [--click X,Y]... [--key NAME]... COMMAND [NAME]\n"
-                 "commands: list [TEXT] | play NAME | loc NAME | walk NAME | spr NAME | sound NAME\n");
+                 "              [--save DRAGON.Sn]\n"
+                 "commands: list [TEXT] | play NAME | loc NAME | walk [NAME] | spr NAME | sound NAME | save FILE\n");
 }
 
 }  // namespace
@@ -623,7 +645,7 @@ void usage() {
 int main(int argc, char** argv) {
     Resources res;
     int scale = 3, after = 0;
-    std::string shot, cmd, arg;
+    std::string shot, cmd, arg, savePath;
     struct Input { bool isKey; int x, y; std::string key; };
     std::vector<Input> inputs;  // --click / --key, applied in order (headless)
     try {
@@ -637,6 +659,7 @@ int main(int argc, char** argv) {
             else if (a == "--data") res.addDirectory(value());
             else if (a == "--scale") scale = std::max(1, std::atoi(value().c_str()));
             else if (a == "--shot") shot = value();
+            else if (a == "--save") savePath = value();
             else if (a == "--after") after = std::max(0, std::atoi(value().c_str()));
             else if (a == "--click") {
                 int x = 0, y = 0;
@@ -654,13 +677,34 @@ int main(int argc, char** argv) {
     }
     if (cmd.empty()) { usage(); return 2; }
 
+    std::unique_ptr<SaveGame> save;
+    if (!savePath.empty() || cmd == "save") {
+        std::string path = savePath.empty() ? arg : savePath;
+        std::ifstream in(path, std::ios::binary);
+        if (!in) { std::fprintf(stderr, "cannot open %s\n", path.c_str()); return 1; }
+        Bytes b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        try {
+            save = std::make_unique<SaveGame>(SaveGame::parse(b));
+        } catch (std::exception& e) {
+            std::fprintf(stderr, "%s: %s\n", path.c_str(), e.what());
+            return 1;
+        }
+    }
+    if (cmd == "save") {
+        World w = World::load(res);
+        std::printf("location %d %s, view %d\n", save->location(), w.locationName(save->location()).c_str(), save->view());
+        std::printf("equipped %d %s (value %d, class %d)\n", save->weapon(), w.itemName(save->weapon()).c_str(),
+                    save->weaponValue(), save->weaponClass());
+        std::printf("%zu objects, %zu globals\n", save->objects.size(), save->globals.size());
+        return 0;
+    }
     if (cmd == "list") {
         std::string filter = Resources::normalize(arg);
         for (auto& n : res.list())
             if (filter.empty() || n.find(filter) != std::string::npos) std::printf("%s\n", n.c_str());
         return 0;
     }
-    if (arg.empty()) { usage(); return 2; }
+    if (arg.empty() && !(cmd == "walk" && save)) { usage(); return 2; }
 
     bool headless = !shot.empty();
     if (headless) SDL_SetHint(SDL_HINT_AUDIODRIVER, "dummy");
@@ -676,18 +720,18 @@ int main(int argc, char** argv) {
 
     std::unique_ptr<Mode> mode;
     try {
-        Bytes data = res.load(arg);
+        Bytes data = arg.empty() ? Bytes() : res.load(arg);
         std::string name = Resources::normalize(arg);
         if (cmd == "play") {
             if (Hnm4::detect(data)) mode = std::make_unique<PlayHnm4>(std::move(data), name, res, mixer.get());
             else mode = std::make_unique<PlayOld>(std::move(data), name);
         } else if (cmd == "loc") mode = std::make_unique<LocView>(std::move(data), name);
-        else if (cmd == "walk") mode = std::make_unique<Walk>(res, name, mixer.get());
+        else if (cmd == "walk") mode = std::make_unique<Walk>(res, name, mixer.get(), save.get());
         else if (cmd == "spr") mode = std::make_unique<SprView>(data, name);
         else if (cmd == "sound") mode = std::make_unique<SoundView>(data, name, mixer.get());
         else { usage(); return 2; }
     } catch (std::exception& e) {
-        std::fprintf(stderr, "%s: %s\n", arg.c_str(), e.what());
+        std::fprintf(stderr, "%s: %s\n", arg.empty() ? cmd.c_str() : arg.c_str(), e.what());
         return 1;
     }
 

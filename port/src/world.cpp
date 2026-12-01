@@ -1,4 +1,5 @@
 #include "world.h"
+#include "save.h"
 #include <cstring>
 
 namespace dl {
@@ -39,6 +40,19 @@ World World::load(const Resources& res) {
     }
     if (auto b = res.tryLoad("VARIABLE.POR")) w.doors = readStateTable(*b, 6);
     if (auto b = res.tryLoad("VARIABLE.BLK")) w.blocks = readStateTable(*b, 5);
+    if (auto b = res.tryLoad("SMALLENG.BIN")) {
+        // u16 offset of the strings, then u16-length strings: 4 labels, then items.
+        Span s(*b);
+        size_t p = s.u16(0);
+        std::vector<std::string> strs;
+        while (p + 2 <= s.n) {
+            unsigned n = s.u16(p);
+            if (n == 0 || n > 60 || p + 2 + n > s.n) break;
+            strs.emplace_back(reinterpret_cast<const char*>(s.p + p + 2), n);
+            p += 2 + n;
+        }
+        if (strs.size() > 4) w.items.assign(strs.begin() + 4, strs.end());
+    }
     return w;
 }
 
@@ -79,6 +93,19 @@ bool World::door(int location, int number, Door& out) const {
     out.location = (*r)[4];
     out.animation = (*r)[5];
     return true;
+}
+
+}  // namespace dl
+
+namespace dl {
+
+std::string World::itemName(int n) const {
+    return n >= 1 && size_t(n) <= items.size() ? items[size_t(n - 1)] : std::string();
+}
+
+void World::applySave(const SaveGame& save) {
+    doors = save.doors;
+    blocks = save.blocks;
 }
 
 }  // namespace dl
