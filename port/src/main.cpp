@@ -12,11 +12,15 @@
 //     run COND.xxx N   run script N (COND.POR/BLK/VID/OBJ) and report what it changed;
 //                   with --save, against that save; --hold OBJECT puts an object on the cursor
 //     actors LOC.KFG  print where the location's character stands in each view
+//     fight LOC.KFG   fight the location's character blow by blow with the game's dice
+//                   (--weapon N sets the weapon class; --save FILE uses a save's stats)
+//   --weapon N    (walk, fight) put weapon class N in the player's hand
 //     spr NAME      browse a sprite bank (.SPR, or CURSOR.BIN)
 //     sound NAME    play a .VOC / .MUS file or every sound in a .SND bank
 //   --shot FILE.bmp --after N   render N steps without a window, save a screenshot, exit
 //   --click X,Y   (with --shot) click at screen position X,Y first; may be repeated
 //   --key NAME    (with --shot) press a key first, e.g. Right, PageDown; may be repeated
+//   --wait N      (with --shot) run N steps between the clicks and keys
 //
 // Keys: Esc quit, Space pause, Left/Right previous/next (frame, node, sprite page),
 //       O toggle overlays (loc), T toggle transparency, A toggle accumulate (old HNM).
@@ -24,6 +28,7 @@
 //       the character in the location (until characters are drawn),
 //       PgUp/PgDn step through views.
 #include "actors.h"
+#include "combat.h"
 #include "hnm.h"
 #include "kfg.h"
 #include "resources.h"
@@ -281,6 +286,72 @@ struct LocView : Mode {
     }
 };
 
+// FONT.SPR text (0x1638c): glyph = character - 0x20 (with three exceptions),
+// lines wrapped at the 320-pixel width at a space, centred.
+struct Font {
+    std::unique_ptr<SpriteBank> font;
+    explicit Font(const Resources& res) {
+        if (auto b = res.tryLoad("FONT.SPR")) {
+            try { font = std::make_unique<SpriteBank>(Span(*b)); } catch (std::exception&) {}
+        }
+    }
+    explicit operator bool() const { return font != nullptr; }
+    int glyphOf(uint8_t ch) const {
+        if (ch == 0xE1) return 0x87;
+        if (ch == 0xA8) return 0x88;
+        if (ch == 0xAD) return 0x89;
+        return ch >= 0x20 ? ch - 0x20 : 0;
+    }
+    int widthOf(const std::string& t) const {
+        int w = 0;
+        for (unsigned char ch : t) {
+            int g = glyphOf(ch);
+            if (font && size_t(g) < font->size()) w += (*font)[size_t(g)].w;
+        }
+        return w;
+    }
+    std::vector<std::string> wrap(const std::string& t) const {
+        std::vector<std::string> out;
+        std::string cur, word;
+        auto flush = [&]() {
+            std::string cand = cur.empty() ? word : cur + " " + word;
+            if (!cur.empty() && widthOf(cand) > kW - 8) { out.push_back(cur); cur = word; }
+            else cur = cand;
+            word.clear();
+        };
+        for (char ch : t) {
+            if (ch == ' ') { if (!word.empty()) flush(); }
+            else word += ch;
+        }
+        if (!word.empty()) flush();
+        if (!cur.empty()) out.push_back(cur);
+        return out;
+    }
+    // Draws centred lines ending `bottom` pixels from the bottom (0 = at the edge),
+    // in palette entries 254 (shadow) and 255 (text).
+    void draw(Screen& s, const std::string& text, int bottom = 4) const {
+        if (!font) return;
+        s.pal.put(254, 0, 0, 0);
+        s.pal.put(255, 63, 63, 63);
+        auto rows = wrap(text);
+        int y = kH - bottom - 12 * int(rows.size());
+        for (auto& row : rows) {
+            int x = (kW - widthOf(row)) / 2;
+            for (unsigned char ch : row) {
+                int g = glyphOf(ch);
+                if (size_t(g) >= font->size()) continue;
+                const Sprite& sp = (*font)[size_t(g)];
+                Bytes px(sp.pixels.size());
+                for (size_t i = 0; i < px.size(); i++)
+                    px[i] = sp.pixels[i] == 0 ? 0 : sp.pixels[i] == 1 ? 254 : 255;
+                s.blit(px.data(), x, y, sp.w, sp.h, true);
+                x += sp.w;
+            }
+            y += 12;
+        }
+    }
+};
+
 // Conversation: a talking head (LP\*.LIP) driven by the line's lip-sync
 // (LE\*.PLS), its voice (LE\*.VOC) and a subtitle in FONT.SPR.
 struct Talk : Mode {
@@ -298,13 +369,10 @@ struct Talk : Mode {
     size_t silentSteps = 0, silentLength = 0;  // when there is no .PLS
     std::string text;
     bool done = false;
-    std::unique_ptr<SpriteBank> font;
+    Font font;
 
     Talk(const Resources& r, const World& w, Mixer* m, std::vector<std::pair<int, int>> ls)
-        : res(r), world(w), mixer(m), lines(std::move(ls)) {
-        if (auto b = res.tryLoad("FONT.SPR")) {
-            try { font = std::make_unique<SpriteBank>(Span(*b)); } catch (std::exception&) {}
-        }
+        : res(r), world(w), mixer(m), lines(std::move(ls)), font(r) {
         start();
     }
     void start() {
@@ -370,39 +438,6 @@ struct Talk : Mode {
     void key(SDL_Keycode k) override {
         if (k == SDLK_SPACE || k == SDLK_RETURN) next();
     }
-    // Text layout as 0x1638c: glyph = character - 0x20 (with three exceptions),
-    // lines wrapped at the 320-pixel width at a space, centred.
-    int glyphOf(uint8_t ch) const {
-        if (ch == 0xE1) return 0x87;
-        if (ch == 0xA8) return 0x88;
-        if (ch == 0xAD) return 0x89;
-        return ch >= 0x20 ? ch - 0x20 : 0;
-    }
-    int widthOf(const std::string& t) const {
-        int w = 0;
-        for (unsigned char ch : t) {
-            int g = glyphOf(ch);
-            if (font && size_t(g) < font->size()) w += (*font)[size_t(g)].w;
-        }
-        return w;
-    }
-    std::vector<std::string> wrap(const std::string& t) const {
-        std::vector<std::string> out;
-        std::string cur, word;
-        auto flush = [&]() {
-            std::string cand = cur.empty() ? word : cur + " " + word;
-            if (!cur.empty() && widthOf(cand) > kW - 8) { out.push_back(cur); cur = word; }
-            else cur = cand;
-            word.clear();
-        };
-        for (char ch : t) {
-            if (ch == ' ') { if (!word.empty()) flush(); }
-            else word += ch;
-        }
-        if (!word.empty()) flush();
-        if (!cur.empty()) out.push_back(cur);
-        return out;
-    }
     void render(Screen& s) override {
         s.clear();
         s.pal = Palette();
@@ -411,26 +446,8 @@ struct Talk : Mode {
             if (base.w) s.blit(base.pixels.data(), base.x, base.y, base.w, base.h, false);
             if (mouth.w) s.blit(mouth.pixels.data(), mouth.x, mouth.y, mouth.w, mouth.h, !mouth.fullScreen);
         }
-        if (!font) return;
         // Subtitle at the bottom (where the game puts it is not confirmed yet).
-        s.pal.put(254, 0, 0, 0);
-        s.pal.put(255, 63, 63, 63);
-        auto rows = wrap(text);
-        int y = kH - 4 - 12 * int(rows.size());
-        for (auto& row : rows) {
-            int x = (kW - widthOf(row)) / 2;
-            for (unsigned char ch : row) {
-                int g = glyphOf(ch);
-                if (size_t(g) >= font->size()) continue;
-                const Sprite& sp = (*font)[size_t(g)];
-                Bytes px(sp.pixels.size());
-                for (size_t i = 0; i < px.size(); i++)
-                    px[i] = sp.pixels[i] == 0 ? 0 : sp.pixels[i] == 1 ? 254 : 255;
-                s.blit(px.data(), x, y, sp.w, sp.h, true);
-                x += sp.w;
-            }
-            y += 12;
-        }
+        font.draw(s, text);
     }
     std::string title() const override {
         if (done) return "conversation over";
@@ -466,6 +483,7 @@ struct Walk : Mode {
     Pending pending{0, 0};
     std::vector<ScriptResult::Event> animQueue;  // animations / speech to play before arriving
     std::unique_ptr<Talk> talk;
+    Font font{res};
 
     // The character of this location (one per location, VARIABLE.MON), if any.
     LocationPaths paths;
@@ -480,7 +498,7 @@ struct Walk : Mode {
         paths = LocationPaths();
         try { paths = LocationPaths::read(*loc); } catch (std::exception& e) { message = std::string("paths: ") + e.what(); }
         int type = world.monsterType(locNumber);
-        if (!type || size_t(type) > world.monsterTypeRecords.size()) return;
+        if (!type || size_t(type) > world.monsterTypeRecords.size() || !world.monsterActive(locNumber)) return;
         auto data = res.tryLoad("MO\\" + world.monsterTypes[size_t(type - 1)]);
         if (!data) { message = "(MO\\" + world.monsterTypes[size_t(type - 1)] + " not available)"; return; }
         try {
@@ -640,6 +658,190 @@ struct Walk : Mode {
             if (l.rfind("unsupported", 0) == 0) std::fprintf(stderr, "%s: %s\n", what, l.c_str());
         if (!r.events.empty() || r.gotoLocation || r.gotoView)
             travelEvents(r.gotoLocation, r.gotoView ? r.gotoView : int(node) + 1, r.events);
+        handleRequests();
+    }
+
+    // ---- Combat (combat.h). The rolls and damage follow TALES.EXE; how the
+    // character moves during a fight (approach, steps) is approximated.
+    Rng rng;
+    // Combat messages go to the title bar and the console.
+    void say(const std::string& m) { message = m; std::fprintf(stderr, "combat: %s\n", m.c_str()); }
+    Swing swing;
+    std::unique_ptr<Hnm> weaponHnm;   // AR\ animation of the weapon in hand, if available
+    int weaponHnmClass = -1;
+    bool playerDead = false;
+    int hurtFlash = 0;
+    Camera camera() const { auto nn = navNode(); return nn ? cameraFor(*nn, paths) : Camera(); }
+    std::string foeName() const {
+        int t = world.monsterType(locNumber);
+        return t >= 1 && size_t(t) <= world.monsterTypes.size() ? world.monsterTypes[size_t(t - 1)].substr(0, 4) : "?";
+    }
+    bool armed() const { return world.weaponClass >= 1 && size_t(world.weaponClass) <= world.weaponRecords.size(); }
+    bool foeWithin(int reach) const {
+        Camera c = camera();
+        return actor && std::abs(actor->x - c.x) <= reach && std::abs(actor->z - c.z) <= reach;
+    }
+    void faceCamera() {
+        Camera c = camera();
+        actor->facing = (directionTo(c.x - actor->x, c.z - actor->z) + 4) & 7;
+    }
+    bool hasAnimation(int state) const {
+        return frameNumber(actorType(), animationForState(state), 0, 0) != 0;
+    }
+    void setFoeState(int st) { if (hasAnimation(st)) actor->setState(st); else actor->setState(actor->stance); }
+    void runMonsterScript(const std::vector<Script>& sc, size_t field, const char* what) {
+        int n = world.monsterField(locNumber, field);
+        if (!n) return;
+        ScriptResult r = runScript(sc, n, world);
+        if (r.matched) apply(r, what);
+        else handleRequests();
+    }
+    // Requests left by scripts: opcodes 59 (attack), 46 (die), 23 / 24 (come / go), life.
+    void handleRequests() {
+        if (bool want = world.monsterActive(locNumber) && world.monsterType(locNumber); want != bool(actor)) {
+            std::string keep = message;
+            loadActor();
+            if (message.empty()) message = keep;
+        }
+        if (world.requestAttack) {
+            world.requestAttack = false;
+            if (actor && !actor->dead()) { actor->engaged = true; faceCamera(); setFoeState(8); }
+        }
+        if (world.requestKill) {
+            world.requestKill = false;
+            if (actor && !actor->dead()) {
+                Foe f = Foe::of(world, locNumber);
+                f.life = 0;
+                f.store(world, locNumber);
+                actor->engaged = false;
+                actor->setState(12);
+            }
+        }
+        if (world.life <= 0) { world.life = 0; playerDead = true; }
+    }
+    // One tick of the character: animation, its blows and its next move.
+    void actorTick() {
+        if (!actor || playerDead) return;
+        const Bytes& rec = actorType();
+        Actor& a = *actor;
+        bool wrapped = a.tick(rec, paths);
+        if (a.state == 13) return;
+        if (a.state == 12) {  // dying (0x12dc8): then lies dead and its CONDDEAD script runs
+            if (wrapped) {
+                a.setState(13);
+                a.facing = camera().facing;
+                say(foeName() + " is dead");
+                runMonsterScript(world.deadScripts, 0x29, "death script");
+            }
+            return;
+        }
+        if (a.state >= 8 && a.state <= 10 && !a.blowDone &&
+            a.counter == attackFrame(rec, animationForState(a.state))) {  // 0x12d08: combat events 1..3
+            a.blowDone = true;
+            if (foeWithin(kFoeReach)) foeStrikes();
+        }
+        bool oneShot = (a.state >= 8 && a.state <= 11) || a.state == 14 || a.state == 19;
+        if (wrapped && oneShot) a.setState(a.stance);
+        if (a.engaged && wrapped && a.state == a.stance && a.freeWalk == 0) fightMove();
+    }
+    // 0x1397c: a fighting character rolls random(20) each time it is ready:
+    // 0..3 attack (states 8..11), 4..10 step 150 units in direction r - 4, else wait.
+    // Closing in from further than its reach is approximated by stepping towards the player.
+    void fightMove() {
+        Actor& a = *actor;
+        Camera c = camera();
+        if (!foeWithin(kFoeReach)) {
+            int d = directionTo(c.x - a.x, c.z - a.z);
+            a.setState(d);
+            a.facing = (d + 4) & 7;
+            a.freeWalk = 150;
+            return;
+        }
+        int r = rng.next(20);
+        if (r < 4) { faceCamera(); setFoeState(8 + r); }
+        else if (r < 11) { a.setState(r - 4); a.facing = (r - 4 + 4) & 7; a.freeWalk = 150; }
+    }
+    // The character's blow (events 1..3, 0x1f975): roll, damage, then its CONDTAPE script.
+    void foeStrikes() {
+        Foe f = Foe::of(world, locNumber);
+        if (!foeHits(rng, world, f)) { say(foeName() + " misses you"); return; }
+        int d = foeDamage(rng, world, f, locNumber);
+        world.life -= d;
+        hurtFlash = 6;
+        say(foeName() + " hits you: -" + std::to_string(d));
+        runMonsterScript(world.tapeScripts, 0x23, "CONDTAPE script");
+        if (world.life <= 0) { world.life = 0; playerDead = true; }
+    }
+    // The player's weapon reached the character (0x1843a): its CONDHIT script, then
+    // the roll (0x13895): a hit hurts it (state 14) or kills it (state 12), a miss is parried (19).
+    void playerStrikes() {
+        runMonsterScript(world.hitScripts, 0x25, "CONDHIT script");
+        if (!actor || actor->dead()) return;
+        Actor& a = *actor;
+        a.engaged = true;
+        faceCamera();
+        Foe f = Foe::of(world, locNumber);
+        if (playerHits(rng, world, f)) {
+            int d = playerDamage(rng, world);
+            f.life = std::max(0, f.life - d);
+            f.store(world, locNumber);
+            say("you hit " + foeName() + ": -" + std::to_string(d));
+            if (f.life <= 0) { a.engaged = false; a.setState(12); }
+            else setFoeState(14);
+        } else {
+            say(foeName() + " parries");
+            setFoeState(19);
+        }
+    }
+    void swingTick() {
+        if (!swing.active() || !swing.step() || !swing.atHit()) return;
+        placeActor();
+        if (!actor || actor->dead() || !actorDraw.visible) return;
+        const ScreenBox& b = actorDraw.box;
+        int x0 = std::max(b.x, 0), x1 = std::min(b.x + b.w, kW), y0 = std::max(b.y, 0), y1 = std::min(b.y + b.h, kH);
+        if (!(x1 > swing.hx && x0 < swing.hx + swing.hw && y1 > swing.hy && y0 < swing.hy + swing.hh)) return;
+        if (!foeWithin(weaponReach(world))) { say(foeName() + " is out of reach"); return; }
+        playerStrikes();
+    }
+    // Clicking a dead character takes what it carried, one object at a time (0x1a0c7).
+    void searchBody() {
+        Bytes& r = world.monsters[size_t(locNumber - 1)];
+        for (size_t i = 0x1f; i <= 0x22; i++) {
+            if (!r[i]) continue;
+            if (world.held) { say("your hands are full"); return; }
+            int o = r[i];
+            r[i] = 0;
+            world.hold(o);
+            say("took " + world.itemName(o));
+            return;
+        }
+        say("nothing more to take");
+    }
+    void restart() {
+        std::string file = locFile;
+        world = World::load(res);
+        playerDead = false;
+        swing = Swing();
+        loadLocation(file);
+        go(0);
+        say("new game");
+    }
+    void loadWeapon() {
+        if (weaponHnmClass == world.weaponClass) return;
+        weaponHnmClass = world.weaponClass;
+        weaponHnm.reset();
+        if (!armed()) return;
+        std::string name = "AR\\" + world.weaponNames[size_t(world.weaponClass - 1)];
+        if (auto d = res.tryLoad(name)) {
+            try { weaponHnm = std::make_unique<Hnm>(std::move(*d)); } catch (std::exception&) {}
+        }
+    }
+    void drawBar(Screen& s, int x, int value, int max, uint8_t col) const {
+        const int w = 60;
+        int f = max > 0 ? std::clamp(value * w / max, 0, w) : 0;
+        for (int y = 3; y < 7; y++)
+            for (int i = 0; i < w + 2; i++)
+                s.px[size_t(y) * kW + size_t(x + i)] = (i == 0 || i == w + 1 || y == 3 || y == 6) ? 5 : (i - 1 < f ? col : 6);
     }
 
     void arrive(int location, int view) {
@@ -792,7 +994,9 @@ struct Walk : Mode {
             return;
         }
         // Characters move at about 10 engine ticks per second (an estimate).
-        if (actor && tick % 2 == 0) actor->tick(actorType(), paths);
+        if (tick % 2 == 0) actorTick();
+        swingTick();
+        if (hurtFlash > 0) hurtFlash--;
     }
     double stepsPerSecond() const override { return anim ? anim->stepsPerSecond() : 20.0; }
     double talkAcc = 0;
@@ -803,9 +1007,19 @@ struct Walk : Mode {
         if (talk) { talk->click(x, y); if (talk->done) { talk.reset(); nextAnimation(); } return; }
         if (anim) { finishAnimation(); return; }  // click skips
         if (showInventory) { satchelClick(x, y); return; }
+        if (playerDead) return;
         placeActor();
-        if (actorDraw.hit(x, y)) { message.clear(); clickCharacter(); return; }
-        if (auto h = hotspotAt(x, y)) follow(*h);
+        bool onActor = actorDraw.hit(x, y);
+        if (onActor && actor->state == 13) { searchBody(); return; }
+        if (onActor && actor->state == 12) return;
+        const Hotspot* h = hotspotAt(x, y);
+        // With a weapon in hand, clicking the character or empty space swings it (0x194c0).
+        if (armed() && !swing.active() && (onActor || !h) && Swing::start(world, x, y, swing)) {
+            message.clear();
+            return;
+        }
+        if (onActor) { message.clear(); clickCharacter(); return; }
+        if (h) follow(*h);
     }
     void key(SDL_Keycode k) override {
         if (talk) {
@@ -815,6 +1029,10 @@ struct Walk : Mode {
         }
         if (anim) {
             if (k == SDLK_SPACE || k == SDLK_RETURN) finishAnimation();
+            return;
+        }
+        if (playerDead) {
+            if (k == SDLK_RETURN) restart();
             return;
         }
         int want = k == SDLK_LEFT ? kTurnLeft : k == SDLK_RIGHT ? kTurnRight : k == SDLK_UP ? kForward
@@ -838,6 +1056,31 @@ struct Walk : Mode {
         if (actorHnm) s.pal.merge(actorHnm->palette());   // colours 16..63
         drawActor(s.px);
         drawPlaced(s.px);
+        loadWeapon();
+        if (weaponHnm && swing.active() && swing.frame() >= 1 && size_t(swing.frame()) <= weaponHnm->frameCount()) {
+            // Frame numbering of the AR\ animations is not confirmed (needs a sample file).
+            try {
+                Image f = weaponHnm->frame(size_t(swing.frame() - 1));
+                s.pal.merge(weaponHnm->palette());
+                if (f.w) s.blit(f.pixels.data(), f.x, f.y, f.w, f.h, true);
+            } catch (std::exception&) {}
+        }
+        // Life bars while fighting: yours on the left, the character's on the right.
+        if (actor && (actor->engaged || actor->state == 12 || hurtFlash > 0 || world.life < world.maxLife)) {
+            s.pal.put(3, 50, 6, 6);
+            s.pal.put(4, 10, 45, 10);
+            s.pal.put(5, 0, 0, 0);
+            s.pal.put(6, 20, 20, 20);
+            drawBar(s, 4, world.life, world.maxLife, 3);
+            if (actor->engaged || actor->state == 12) {
+                Foe f = Foe::of(world, locNumber);
+                drawBar(s, kW - 66, f.life, world.monsters[size_t(locNumber - 1)][0x12], 4);
+            }
+        }
+        if (playerDead) {
+            font.draw(s, "You are dead. Enter starts a new game, Esc quits.", 90);
+            return;
+        }
         if (showHotspots)
             if (auto nn = navNode()) {
                 s.pal.put(1, 63, 63, 0);
@@ -980,7 +1223,10 @@ struct Walk : Mode {
         if (int type = world.monsterType(locNumber); type && size_t(type) <= world.monsterTypes.size())
             t += "  [" + world.monsterTypes[size_t(type - 1)].substr(0, 4) +
                  (actorDraw.visible ? " ahead, depth " + std::to_string(actorDraw.depth) : " not in view") + "; T talks]";
-        if (actorDraw.hit(mx, my)) t += "  [talk to the character]";
+        t += "  life " + std::to_string(world.life) + "/" + std::to_string(world.maxLife);
+        if (armed()) t += "  weapon " + std::to_string(world.weaponClass);
+        if (actorDraw.hit(mx, my))
+            t += actor && actor->state == 13 ? "  [search the body]" : armed() ? "  [attack]" : "  [talk to the character]";
         else if (auto h = hotspotAt(mx, my)) t += "  [" + describe(*h) + "]";
         if (!message.empty()) t += "  " + message;
         return t;
@@ -1088,7 +1334,7 @@ void usage() {
                  "              [--click X,Y]... [--key NAME]... COMMAND [NAME]\n"
                  "              [--save DRAGON.Sn]\n"
                  "commands: list [TEXT] | play NAME | loc NAME | walk [NAME] | talk C [L] | spr NAME | sound NAME |\n"
-                 "          save FILE | run COND.xxx N | actors LOC.KFG\n");
+                 "          save FILE | run COND.xxx N | actors LOC.KFG | fight LOC.KFG [--weapon N]\n");
 }
 
 }  // namespace
@@ -1098,8 +1344,9 @@ int main(int argc, char** argv) {
     int scale = 3, after = 0;
     std::string shot, cmd, arg, arg2, savePath;
     int holdObject = 0;
-    struct Input { bool isKey; int x, y; std::string key; };
-    std::vector<Input> inputs;  // --click / --key, applied in order (headless)
+    int weaponOption = -1;
+    struct Input { bool isKey; int x, y; std::string key; int wait = 0; };
+    std::vector<Input> inputs;  // --click / --key / --wait, applied in order (headless)
     try {
         for (int i = 1; i < argc; i++) {
             std::string a = argv[i];
@@ -1113,6 +1360,7 @@ int main(int argc, char** argv) {
             else if (a == "--shot") shot = value();
             else if (a == "--save") savePath = value();
             else if (a == "--hold") holdObject = std::atoi(value().c_str());
+            else if (a == "--weapon") weaponOption = std::atoi(value().c_str());
             else if (a == "--after") after = std::max(0, std::atoi(value().c_str()));
             else if (a == "--click") {
                 int x = 0, y = 0;
@@ -1120,6 +1368,8 @@ int main(int argc, char** argv) {
                 inputs.push_back({false, x, y, {}});
             } else if (a == "--key") {
                 inputs.push_back({true, 0, 0, value()});
+            } else if (a == "--wait") {
+                inputs.push_back({false, 0, 0, {}, std::max(0, std::atoi(value().c_str()))});
             }
             else if (cmd.empty()) cmd = a;
             else if (arg.empty()) arg = a;
@@ -1153,6 +1403,44 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < save->inventory.size(); i++)
             if (save->inventory[i]) std::printf(" [%zu] %s", i + 1, w.itemName(save->inventory[i]).c_str());
         std::printf("\n%zu objects, %zu globals\n", save->objects.size(), save->globals.size());
+        return 0;
+    }
+    if (cmd == "fight") {
+        // Blow-by-blow fight with the location's character, using the game's dice
+        // (same report as tools/combat.py).
+        World w = World::load(res);
+        if (save) w.applySave(*save);
+        if (weaponOption >= 0) w.weaponClass = weaponOption;
+        int ln = w.locationNumber(Resources::normalize(arg));
+        if (!w.monsterType(ln)) { std::printf("nobody to fight in %s\n", arg.c_str()); return 0; }
+        Foe f = Foe::of(w, ln);
+        Rng rng;
+        int wc = w.weaponClass;
+        bool hasW = wc >= 1 && size_t(wc) <= w.weapons.size();
+        std::printf("player life %d/%d skill %d weapon %d (damage %d, reach %d); %s life %d skill %d\n", w.life,
+                    w.maxLife, w.skill, wc, hasW ? w.weapons[size_t(wc - 1)][1] : 0, hasW ? w.weapons[size_t(wc - 1)][3] : 0,
+                    w.monsterTypes[size_t(w.monsterType(ln) - 1)].c_str(), f.life, f.skill);
+        for (int round = 1; round <= 30; round++) {
+            std::printf("round %d:", round);
+            if (playerHits(rng, w, f)) {
+                int d = playerDamage(rng, w);
+                f.life = std::max(0, f.life - d);
+                std::printf(" you hit -%d (foe %d)", d, f.life);
+            } else {
+                std::printf(" you miss");
+            }
+            if (f.life <= 0) { std::printf("; the foe dies\n"); break; }
+            if (foeHits(rng, w, f)) {
+                int d = foeDamage(rng, w, f, ln);
+                w.life -= d;
+                std::printf(", foe hits -%d (life %d)", d, w.life);
+            } else {
+                std::printf(", foe misses");
+            }
+            if (w.life <= 0) { std::printf("; you die\n"); break; }
+            std::printf("\n");
+        }
+        std::printf("rng seed %u, maximum life %d, experience %d\n", rng.seed, w.maxLife, w.experience);
         return 0;
     }
     if (cmd == "actors") {
@@ -1290,7 +1578,11 @@ int main(int argc, char** argv) {
             if (Hnm4::detect(data)) mode = std::make_unique<PlayHnm4>(std::move(data), name, res, mixer.get());
             else mode = std::make_unique<PlayOld>(std::move(data), name);
         } else if (cmd == "loc") mode = std::make_unique<LocView>(std::move(data), name);
-        else if (cmd == "walk") mode = std::make_unique<Walk>(res, name, mixer.get(), save.get());
+        else if (cmd == "walk") {
+            auto w = std::make_unique<Walk>(res, name, mixer.get(), save.get());
+            if (weaponOption >= 0) w->world.weaponClass = weaponOption;   // test: a weapon in hand
+            mode = std::move(w);
+        }
         else if (cmd == "talk") {
             static World tw;  // outlives the mode
             tw = World::load(res);
@@ -1316,6 +1608,7 @@ int main(int argc, char** argv) {
     if (headless) {
         try {
             for (auto& in : inputs) {
+                if (in.wait) { for (int i = 0; i < in.wait; i++) mode->step(); continue; }
                 if (!in.isKey) { mode->click(in.x, in.y); continue; }
                 SDL_Keycode k = SDL_GetKeyFromName(in.key.c_str());
                 if (k == SDLK_UNKNOWN) throw std::runtime_error("unknown key name: " + in.key);

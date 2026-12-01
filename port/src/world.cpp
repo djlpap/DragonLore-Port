@@ -60,7 +60,13 @@ World World::load(const Resources& res) {
         unsigned nv = s.u16(p);
         p += 2;
         for (unsigned i = 0; i < nv; i++, p += 13) w.voices.push_back(name13(s, p));     // voices
-        p += 2 + 113 * size_t(s.u16(p));                                                 // 113-byte table
+        unsigned nw = s.u16(p);                                                          // weapons
+        p += 2;
+        for (unsigned i = 0; i < nw; i++, p += 113) {
+            Span r = s.sub(p, 113);
+            w.weaponRecords.emplace_back(r.p, r.p + r.n);
+            w.weaponNames.push_back(name13(s, p));
+        }
         unsigned nh = s.u16(p);
         p += 2;
         for (unsigned i = 0; i < nh; i++, p += 41) {                                     // heads
@@ -89,6 +95,17 @@ World World::load(const Resources& res) {
     scripts("COND.VID", w.videoScripts);
     scripts("COND.OBJ", w.objectScripts);
     scripts("CONDCLIC.MON", w.clickScripts);
+    scripts("CONDTAPE.MON", w.tapeScripts);
+    scripts("CONDHIT.MON", w.hitScripts);
+    scripts("CONDDEAD.MON", w.deadScripts);
+    if (auto b = res.tryLoad("VARIABLE.ARM")) {  // loader 0x24285: u16 n, n x 4 u16
+        Span s(*b);
+        unsigned n = s.u16(0);
+        for (unsigned i = 0; i < n; i++) {
+            Span r = s.sub(2 + 8 * size_t(i), 8);
+            w.weapons.push_back({r.u16(0), r.u16(2), r.u16(4), r.u16(6)});
+        }
+    }
     if (auto b = res.tryLoad("VARIABLE.MON")) {  // loader 0x2414a: 45 bytes each, padded to 131
         Span s(*b);
         unsigned n = s.u16(0);
@@ -196,6 +213,10 @@ void World::applySave(const SaveGame& save) {
     view = save.view();
     life = rd16(&save.vars[0x23]);
     maxLife = rd16(&save.vars[0x25]);
+    skill = rd16(&save.vars[0x2b]);
+    experience = rd16(&save.vars[0x2d]);
+    shieldObject = save.vars[0x54];
+    armourObject = save.vars[0x5d];
     balance = rd16(&save.vars[0x33]);
     held = save.vars[0] ? rd16(&save.vars[0x4b]) : 0;  // 0x1cafa2 holding flag, 0x1cafed object
 }
@@ -282,6 +303,20 @@ namespace dl {
 
 int World::monsterType(int l) const {
     return l >= 1 && size_t(l) <= monsters.size() ? monsters[size_t(l - 1)][0] : 0;
+}
+
+int World::monsterField(int l, size_t off) const {
+    return l >= 1 && size_t(l) <= monsters.size() ? rd16(&monsters[size_t(l - 1)][off]) : 0;
+}
+
+bool World::monsterActive(int l) const {
+    return monsterType(l) != 0 && (monsterField(l, 0x2b) & 1) == 0;
+}
+
+void World::setMonsterActive(int l, bool on) {
+    if (l < 1 || size_t(l) > monsters.size()) return;
+    uint8_t& f = monsters[size_t(l - 1)][0x2b];
+    f = on ? uint8_t(f & ~1) : uint8_t(f | 1);
 }
 
 int World::monsterClickScript(int l) const {

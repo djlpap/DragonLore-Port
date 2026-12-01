@@ -115,7 +115,11 @@ std::string describeOp(const ScriptOp& o, bool action) {
     case 17: return action ? "turn VID " + a(1) + " of location " + a(0) + " off" : "VID " + a(1) + " of location " + a(0) + " on";
     case 18: return action ? "turn VID " + a(1) + " of location " + a(0) + " on" : "VID " + a(1) + " of location " + a(0) + " off";
     case 19: return action ? "set flag 0x1ca440" : "always";
-    case 24: return action ? "end combat?" : "not in combat?";
+    case 23: return action ? "the character here comes back" : "never";
+    case 24: return action ? "the character here leaves" : "the character here is away";
+    case 28: return "hurt the player (life - 50)";
+    case 46: return "the character here dies";
+    case 59: return "the character here attacks";
     case 25: return (action ? "put back object " : "in place: object ") + a(0);
     case 30: return "skip the default action";
     case 31: return "do the default action";
@@ -177,7 +181,8 @@ bool test(const ScriptOp& c, World& w, bool& known) {
     case 17: { auto r = videoRecord(w, arg(c, 0), arg(c, 1)); return r && (*r)[0] == 1; }
     case 18: { auto r = videoRecord(w, arg(c, 0), arg(c, 1)); return r && (*r)[0] == 0; }
     case 19: return true;
-    case 24: return !w.inCombat;
+    case 23: return false;                              // 0x1534e
+    case 24: return !w.monsterActive(w.location);        // 0x15395
     case 27: return w.monsterType(w.location) == arg(c, 0);
     case 45: return w.held == arg(c, 0) && w.monsterType(w.location) == arg(c, 1);
     case 25: return w.objectState(arg(c, 0)) == 3;
@@ -282,7 +287,12 @@ bool act(const ScriptOp& a, World& w, ScriptResult& r, bool& skipNext) {
     case 49: w.balance = std::max(0, w.balance - int(arg(a, 0))); return true;
     case 50: w.balance = std::min(256, w.balance + int(arg(a, 0))); return true;
     case 57: w.life = std::min(w.maxLife, w.life + int(int16_t(arg(a, 0)))); return true;
-    case 58: w.life = 0; return true;
+    case 58: w.life = 0; return true;                    // 0x14815; the game loop handles death
+    case 23: w.setMonsterActive(w.location, true); return true;   // 0x15350
+    case 24: w.setMonsterActive(w.location, false); return true;  // 0x15301
+    case 28: w.life -= 50; return true;                  // 0x152c2 (also plays a hurt sound)
+    case 46: w.requestKill = true; return true;          // 0x15004: combat event 7
+    case 59: w.requestAttack = true; return true;        // 0x14806
     case 61: r.log.push_back("message " + std::to_string(arg(a, 0))); return true;
     case 62: skipNext = true; return true;
     default: return false;

@@ -81,7 +81,10 @@ These are the animated dragon cursors (look, talk, take, use, sword and so on) a
   `u16 n` (124, one per location), n × 45 bytes; in memory and in saves each record is padded with
   zeros to 131 bytes. +0x00 u8 character type (1-based `TMP.GAM` monster type, e.g. 8 =
   `FARM0001.HNM`; 0 = nobody), +0x0f u16 click script (`CONDCLIC.MON`), +0x1e u8 number of carried
-  objects, +0x1f..+0x22 carried objects, +0x29 u16 another script (probably `CONDDEAD.MON`),
+  objects, +0x1f..+0x22 carried objects (the first is also its weapon in a fight), +0x23 u16
+  `CONDTAPE.MON` script (it hit the player), +0x25 u16 `CONDHIT.MON` script (the player hit it),
+  +0x29 u16 `CONDDEAD.MON` script (it died), +0x11..+0x1d u8 stats (copied to `0x1ca5f9`..: +0x11
+  life, +0x12 maximum life, +0x13 skill, +0x15 resistance to magic ?, the rest ❌),
   +0x2b u16 flags (bit 0 cleared when combat starts). The farmer is in `CAB1` (54), carrying
   objects 31 and 41 that his script hands over. Position fields (`0x13168`): +0x02 u8 path
   (1..5, KFG block g0), +0x03 u8 point on it, +0x04 u8 facing, +0x09 s16 x, +0x0b s16 height
@@ -142,11 +145,11 @@ Opcodes. "a, b, c" are the arguments; locations are `TMP.GAM` numbers, objects a
 | 19 | always | set flag `0x1ca440` ? |
 | 20 | – | talk to character a (dialogue block a) |
 | 21 | – | say line a |
-| 23 / 24 | never / not in combat ? | start / end combat ? |
+| 23 / 24 | never / the character here is away | the character here comes back / leaves (record +0x2b bit 0) |
 | 25 | object a in its place (state 3) | put object a back in its place |
 | 26 | – | a monster gives object a to the satchel |
 | 27 | the monster here is a | set the monster here |
-| 28 | – | hurt: animation + random, life − 50 ? |
+| 28 | – | hurt the player: life − 50 (plus a hurt sound) |
 | 29 | – | set flag `0x1ca433` (death or ending?) |
 | 30 / 31 | – | skip / do the default action (flag `0x1ca441`) |
 | 32 | object a in the satchel | add object a to the satchel |
@@ -159,7 +162,7 @@ Opcodes. "a, b, c" are the arguments; locations are `TMP.GAM` numbers, objects a
 | 42 / 43 | – | special trips to locations 41 / 123 |
 | 44 | – | use the tables of location b |
 | 45 | holding object a and the monster here is b | give object a to the monster (state 5) |
-| 46 | – | variable +0x21 = 7 ? |
+| 46 | – | the character here dies (combat event 7) |
 | 47 | holding something and global a < b | – |
 | 48 | holding an equippable object | – |
 | 49 / 50 | – | balance? − a / + a (0..256) |
@@ -167,7 +170,7 @@ Opcodes. "a, b, c" are the arguments; locations are `TMP.GAM` numbers, objects a
 | 52 / 53 | balance? < a / > a | – |
 | 56 | object a not in its place | – |
 | 57 / 58 | – | life + a (up to the maximum) / life = 0 |
-| 59 | – | ? (text) |
+| 59 | – | the character here attacks (unless dead) |
 | 60 | not at location a and not at view b | – |
 | 61 | – | show message a |
 | 62 | – | skip the next rule |
@@ -176,6 +179,46 @@ Variables used by scripts (offsets in the save's 144-byte block): life +0x23, ma
 +0x25, the 0..256 "balance?" meter +0x33 (starts at 128; giving the farmer his bowl adds 10, so it
 looks like the Wisdom/Force balance Chen Lai talks about), object on the cursor +0x4b (with the holding flag
 at +0x00).
+
+## Combat ✅ rules / 🟡 the character's moves / ❌ weapon animations
+Python reference `tools/combat.py`, port `port/src/combat.*`; `dlview fight LOC.KFG` and `combat.py`
+print the same blow-by-blow report.
+
+- **Dice** (`0x137dd`): random(n) returns 0..n inclusive. A 16-bit seed (25656 at start, never
+  reseeded) steps as seed = seed × 0xCBD1 + 1; the value is (low byte of the product's high word)
+  × 256 + (high byte of the new seed), masked to n's bit width and redrawn while it is > n.
+- **Does a blow land** (`0x1fa47` player, `0x1f9d5` character): the attacker's life + skill, plus a
+  roll of random(256) (minus the roll if the sum is already > 256), must be > 256; then it must be
+  ≥ the defender's life + skill plus (or minus, above 256) another roll. The player's numbers are
+  variables +0x23 and +0x2b, the character's record +0x11 and +0x13.
+- **Damage**: the player's blow (`0x1fb68`) does `VARIABLE.ARM[weapon class].damage +
+  random(skill / 5)` and raises maximum life and +0x2d by 1 (up to 255); with no weapon class it
+  does nothing. The character's blow (`0x1fb1d`) does the damage of the weapon class of its first
+  carried object (details +0x1c flag, +0x1f class), else 20 (255 in location 46), + random(its skill
+  / 5), less the armour (+0x5d) and shield (+0x54) protection; never below 0. Life reaching 0 ends
+  the game (main-loop mode 7).
+- **`VARIABLE.ARM`** (loader `0x24285`): `u16 n` (33), n × {u16 kind ?, u16 damage, u16 ?, u16 reach}
+  by weapon class; reach (2000 or 3000) is compared with the character's x and z distance from the camera.
+- **Weapon records** (`TMP.GAM`, 113 bytes, by class, `0x1b302f`): `char name[13]` (`AR\` animation),
+  at +0xd four swing zones {u16 first frame, u16 frames, s16 x, y, w, h}: a click inside a zone starts
+  that swing (`0x183b7`); at +0x3d four {u16 hit frame, s16 x, y, w, h}: on the frame where frame + 2
+  = hit frame, the swing hits a character whose screen box overlaps that rectangle (`0x1843a`).
+  The swing plays frames first + 1 .. first + frames (`0x17d25`). Clicking with a weapon in hand
+  swings it (`0x194c0`).
+- **Combat events** (variable +0x21, handlers at `0x1c422d`, run by `0x1f90a`): 1..3 the character's
+  attack animations 2..4 strike, on the frame given by the u16 at monster type +0x5f + 4 × (anim − 1)
+  (`0x12d08`): roll, damage, then its `CONDTAPE.MON` script; 5 the player's blow lands (damage);
+  7 the character's life is set to 0 (opcode 46); 8 nothing (opcode 28 has already taken 50).
+- **The character's side**: when the player's swing reaches it, its `CONDHIT.MON` script runs, it
+  starts fighting (`0x13b2c`), and the roll decides between state 14 (hurt, animation 8) and 19
+  (parry, animation 13). At life 0 it plays state 12 (animation 6), then lies in state 13
+  (animation 7, one frame per direction) and its `CONDDEAD.MON` script runs (`0x12dc8`). While
+  fighting, each time it is ready it rolls random(20) (`0x1397c`): 0..3 attack (states 8..11), 4..10
+  step 150 units in direction r − 4 (`0x13c8a`), otherwise wait. The port approximates how it closes
+  in from further than 800 units (monster type +0xd).
+- Clicking a dead character puts what it carried on the cursor, one object at a time (`0x1a0c7`).
+- Right-clicking opens the satchel screen (main-loop modes 2..6, `0x19a74`); clicking a dead
+  character opens it with the character's objects. The port uses I and a click instead.
 
 ## Dialogue ✅ text, voices and lip-sync / 🟡 the rest
 `DRAGENG.BIN` (also `DRAGFRA`, `DRAGGER`, `DRAGSPA`; chosen by the language setting at `0x1f7e6`).
@@ -217,7 +260,7 @@ of the `VARIABLE.*` tables, in this order (offsets for the 27,377-byte saves see
 | 8301 | 680 | `VARIABLE.VID` | 3-byte records |
 | 8981 | 1218 | `VARIABLE.POR` | doors, 6-byte records |
 | 10199 | 2 + 131 × 124 | `VARIABLE.MON` (expanded) | ❌ |
-| 26445 | 2 + 8n | `VARIABLE.ARM` | ❌ |
+| 26445 | 2 + 8n | `VARIABLE.ARM` | weapons, see "Combat" ✅ |
 | 26711 | 80 | `VARIABLE.MAN` | 10 × 8 bytes, no count ❌ |
 | 26791 | 2 + 2 × 124 | `VARIABLE.INV` | ❌ |
 | 27041 | 2 + 2n | globals | `u16 n` (42) words; `VARIABLE.VAR` holds their names |
@@ -227,11 +270,20 @@ Variables (offset in the 144-byte block = address − `0x1cafa2`):
 
 | Offset | Type | Meaning |
 |---|---|---|
+| 0x21 | u16 | pending combat event (see "Combat") |
+| 0x23 | u16 | life |
+| 0x25 | u16 | maximum life (+1 for each blow that lands, up to 255) |
+| 0x27, 0x29 | u16 | probably mana and its maximum (64 at the start) ❌ |
+| 0x2b | u16 | fighting skill (64 at the start) |
+| 0x2d | u16 | experience ? (+1 for each blow that lands) |
+| 0x33 | u16 | the 0..256 balance meter |
 | 0x35 | u16 | current location (1-based, `TMP.GAM` order) |
 | 0x3B | u16 | current view (1-based) |
 | 0x41 | u32 | weapon class, copied from the object's details +0x1f when equipping (`0x1a409`) |
 | 0x51 | u8 | equipped object number (0 = none) |
 | 0x52 | u16 | weapon value, copied from the object's details +0x1d (probably damage) |
+| 0x54 | u8 | shield object (details +0x17 flag, +0x1a u16 protection) |
+| 0x5d | u8 | armour object (details +0x12 flag, +0x15 u16 protection) |
 | 0x4F | u16 | changes whenever something is taken (15 → 7 for the sword, 15 → 0 for the bone); meaning unknown |
 | 0x01, 0x13, 0x17 | | also changed when taking and equipping the Curved Sword; meaning unknown |
 
@@ -460,7 +512,7 @@ DRAGON1 has 1,648 files and DRAGON2 has 1,513. 1,282 names are on both; the 225 
     under "Characters in a view"), then per type
     (`0x22fd4`): `u16 c` + c words, and 18 lists of `u8 k`, k × {u8 ?, s8 m, |m| × 3 bytes}.
   - `u16` (1,147) × 13-byte voice names (`VOXAF01.VOC`; dialogue voice numbers are 1-based).
-  - `u16` (33) × 113-byte records ❌.
+  - `u16` (33) × 113-byte weapon records, by weapon class (see "Combat").
   - `u16` (29) × 41-byte talking heads: `LP\` file name, 4 bytes ?, then at +0x11 six
     (u16 first frame, u16 frames) pairs for the lip-sync.
   - `u16` (9) × 23-byte records ❌, then about 11 KB more that the loader reads ❌.

@@ -44,8 +44,10 @@ struct World {
     int location = 0, view = 0;           // where the player is (1-based)
     int savedLocation = 0, savedView = 0; // opcodes 33 / 34
     int held = 0;                         // object on the cursor (0 = none)
-    int life = 0, maxLife = 0, balance = 0;   // variables +0x23, +0x25, +0x33 (balance 0..256, starts at 128)
-    bool inCombat = false;
+    // Variables +0x23 life, +0x25 maximum life, +0x2b skill, +0x2d experience (?), +0x33 balance
+    // (0..256, starts at 128). A new game starts with 64 in each (the saves made at the start).
+    int life = 64, maxLife = 64, skill = 64, experience = 64, balance = 128;
+    int shieldObject = 0, armourObject = 0;   // +0x54, +0x5d: objects worn (see combat.h)
     int speaker = 0;                      // dialogue character (opcode 20)
     // Characters ("monsters"), one record per location (VARIABLE.MON: 45 bytes
     // in the file, 131 in memory / saves). +0 type (TMP.GAM monster type, 0 =
@@ -57,7 +59,23 @@ struct World {
     // at +0x11 u16 first frame and u16 frame count per animation (see actors.h).
     std::vector<Bytes> monsterTypeRecords;
     std::vector<std::vector<ScriptRule>> clickScripts;  // CONDCLIC.MON
+    // CONDTAPE.MON (the character hit the player; record +0x23), CONDHIT.MON (the
+    // player hit the character; +0x25), CONDDEAD.MON (the character died; +0x29).
+    std::vector<std::vector<ScriptRule>> tapeScripts, hitScripts, deadScripts;
     int monsterType(int location) const;
+    int monsterField(int location, size_t offset) const;   // u16, 0 if none
+    // Record +0x2b bit 0 set: the character is not there (opcodes 23 / 24).
+    bool monsterActive(int location) const;
+    void setMonsterActive(int location, bool on);
+    // VARIABLE.ARM, by weapon class (1-based): u16 kind ?, u16 damage, u16 ?, u16 reach.
+    std::vector<std::array<int, 4>> weapons;
+    // TMP.GAM 113-byte weapon records, by weapon class: the AR\ animation and the
+    // swing zones (see combat.h).
+    std::vector<Bytes> weaponRecords;
+    std::vector<std::string> weaponNames;   // "DAGE0001.HNM" (in AR\\)
+    // Combat requests from scripts, picked up by the game loop (see combat.h).
+    bool requestAttack = false;   // opcode 59: the character here attacks
+    bool requestKill = false;     // opcode 46: the character here dies
     int monsterClickScript(int location) const;
 
     // Scripts by kind (COND.POR, .BLK, .VID, .OBJ); see script.h.

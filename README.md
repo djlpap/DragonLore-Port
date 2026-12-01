@@ -34,11 +34,14 @@ Done:
 - Characters in the scenes: their positions and paths (KFG block g0), the camera
   projection and scaling, animation frames from `MO\*.HNM`, hiding behind nearer
   furniture, and clicking a character to run its `CONDCLIC.MON` script (e.g. to talk).
+- Combat: the game's dice, hit chances, weapon and armour damage, weapon swings, the
+  `CONDHIT`/`CONDTAPE`/`CONDDEAD.MON` scripts, characters hurt, parrying, dying and searched,
+  and the player's death.
 - `dlview`, which plays videos, lets you walk around a location, and browses sprites and sounds.
 
 Next:
-- Combat (`CONDHIT`/`CONDDEAD`/`CONDTAPE.MON`, weapons and life), the exact timing and
-  walking of characters along longer paths, the remaining opcodes and state tables.
+- The weapon animations (`AR\*.HNM`), spells (`VARIABLE.MAN`), the satchel screen as the game
+  draws it, the exact timing and movement of characters, the remaining opcodes and state tables.
 
 ## How the decoders are checked
 

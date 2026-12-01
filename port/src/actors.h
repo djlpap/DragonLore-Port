@@ -74,12 +74,24 @@ struct Actor {
     int path = 0, point = 0;  // 1-based
     int state = 21;
     int counter = 0;        // frame within the animation
+    int stance = 21;        // state to return to after an attack, a blow or a step
+    int freeWalk = 0;       // > 0: walking off the path (a step in a fight) for this distance
+    bool engaged = false;   // fighting the player (0x1cb01e = 1)
+    bool blowDone = false;  // the current attack animation has struck
+    bool dead() const { return state == 12 || state == 13; }
     // Start position from the VARIABLE.MON / save record (0x13168, 0x132de).
+    // A character whose life (+0x11) is 0 lies dead (state 13).
     static Actor fromRecord(const Bytes& rec, const LocationPaths& paths);
     // One engine tick: advance the animation, walk towards the next point.
-    void tick(const Bytes& typeRecord, const LocationPaths& paths);
+    // Returns true when the animation has just finished a cycle.
+    bool tick(const Bytes& typeRecord, const LocationPaths& paths);
+    // Starts a state's animation from its first frame.
+    void setState(int s) { state = s; counter = 0; blowDone = false; }
     int frame(const Bytes& typeRecord, int cameraFacing) const;
 };
+
+// Walking direction (state 0..7) closest to the vector (dx, dz).
+int directionTo(int dx, int dz);
 
 // A frame drawn into a view, clipped to the screen.
 struct ActorDraw {

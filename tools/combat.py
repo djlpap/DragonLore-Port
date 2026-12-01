@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Combat dice, hit chances and damage of TALES.EXE. Reference for
+port/src/combat.cpp; prints the same blow-by-blow report as `dlview fight`.
+
+usage: combat.py DATA_DIR LOCATION_NUMBER [--weapon N] [--save DRAGON.Sn]
+DATA_DIR holds VARIABLE.MON, VARIABLE.ARM, VARIABLE.OBJ and TMP.GAM."""
+import os, struct, sys
+import world
+
+
+class Rng:
+    """0x137dd: random(n) is 0..n inclusive. seed = seed * 0xCBD1 + 1 (16 bits),
+    starting at 25656 and never reseeded."""
+    def __init__(self, seed=25656):
+        self.seed = seed
+
+    def next(self, n):
+        if n <= 0:
+            return 0
+        cx, ax = 0xFFFF, n
+        while True:
+            cx = (cx << 1) & 0xFFFF
+            ax >>= 1
+            if not ax:
+                break
+        mask = ~cx & 0xFFFF
+        while True:
+            prod = self.seed * 0xCBD1
+            self.seed = (prod + 1) & 0xFFFF
+            v = ((((prod >> 16) & 0xFF) << 8) | (self.seed >> 8)) & mask
+            if v <= n:
+                return v
+
+
+def contest(rng, attacker, defender):
+    """0x1fa47 / 0x1f9d5: attacker's life + skill must pass 256 after one roll,
+    then beat the defender's after another."""
+    a, roll = attacker, rng.next(256)
+    if a > 256:
+        a -= roll
+        if a <= 256:
+            return False
+    else:
+        a += roll
+        if a <= 256:
+            return False
+    roll = rng.next(256)
+    d = defender - roll if defender > 256 else defender + roll
+    return a - d >= 0
+
+
+class Game:
+    def __init__(self, data, save=None):
+        rd = lambda n: open(os.path.join(data, n), 'rb').read()
+        mon = rd('VARIABLE.MON')
+        self.monsters = [bytearray(mon[2 + 45 * i:2 + 45 * i + 45]) for i in range(struct.unpack_from('<H', mon, 0)[0])]
+        arm = rd('VARIABLE.ARM')
+        self.weapons = [struct.unpack_from('<4H', arm, 2 + 8 * i) for i in range(struct.unpack_from('<H', arm, 0)[0])]
+        obj = rd('VARIABLE.OBJ')
+        n = struct.unpack_from('<H', obj, 0)[0]
+        self.details = [obj[2 + 11 * n + 41 * i:2 + 11 * n + 41 * i + 41] for i in range(n)]
+        self.world = world.parse(rd('TMP.GAM'))
+        self.life = self.max_life = self.skill = self.experience = 64
+        self.weapon_class = 0
+        self.shield = self.armour = 0
+        if save:
+            v = save[24:24 + 144]
+            u = lambda o: struct.unpack_from('<H', v, o)[0]
+            self.life, self.max_life, self.skill, self.experience = u(0x23), u(0x25), u(0x2b), u(0x2d)
+            self.weapon_class = struct.unpack_from('<I', v, 0x41)[0]
+            self.shield, self.armour = v[0x54], v[0x5d]
+            # the save's character records (131 bytes each) replace VARIABLE.MON
+            m = save[self.mon_offset(save):]
+            cnt = struct.unpack_from('<H', m, 0)[0]
+            self.monsters = [bytearray(m[2 + 131 * i:2 + 131 * i + 131]) for i in range(cnt)]
+
+    @staticmethod
+    def mon_offset(save):
+        """Offset of the MON section in a save (see tools/save.py)."""
+        import save as sv
+        return sv.parse(save)['mon'][0]
+
+    def weapon_damage(self, cls):
+        return self.weapons[cls - 1][1] if 1 <= cls <= len(self.weapons) else 0
+
+    def detail(self, obj):
+        return self.details[obj - 1] if 1 <= obj <= len(self.details) else None
+
+    def player_damage(self, rng):
+        """0x1fb68."""
+        base = self.weapon_damage(self.weapon_class)
+        if base == 0:
+            return 0
+        d = base + rng.next(self.skill // 5)
+        if self.max_life < 255:
+            self.max_life += 1
+        if self.experience < 255:
+            self.experience += 1
+        return max(d, 0)
+
+    def foe_damage(self, rng, foe_skill, location):
+        """0x1fb1d."""
+        base = 255 if location == 46 else 20
+        d = self.detail(self.monsters[location - 1][0x1f])
+        if d and d[0x1c]:
+            base = self.weapon_damage(struct.unpack_from('<H', d, 0x1f)[0])
+        armour = 0
+        d = self.detail(self.armour)
+        if d and d[0x12]:
+            armour += struct.unpack_from('<H', d, 0x15)[0]
+        d = self.detail(self.shield)
+        if d and d[0x17]:
+            armour += struct.unpack_from('<H', d, 0x1a)[0]
+        return max(base + rng.next(foe_skill // 5) - armour, 0)
+
+
+def fight(g, location):
+    rec = g.monsters[location - 1]
+    if not rec[0]:
+        return ['nobody to fight here']
+    foe_life, foe_skill = rec[0x11], rec[0x13]
+    rng = Rng()
+    wc = g.weapon_class
+    has = 1 <= wc <= len(g.weapons)
+    out = [f'player life {g.life}/{g.max_life} skill {g.skill} weapon {wc} '
+           f'(damage {g.weapons[wc - 1][1] if has else 0}, reach {g.weapons[wc - 1][3] if has else 0}); '
+           f"{world.name13(g.world['monster_types'][rec[0] - 1], 0)} life {foe_life} skill {foe_skill}"]
+    for rnd in range(1, 31):
+        line = f'round {rnd}:'
+        if contest(rng, g.life + g.skill, foe_life + foe_skill):
+            d = g.player_damage(rng)
+            foe_life = max(0, foe_life - d)
+            line += f' you hit -{d} (foe {foe_life})'
+        else:
+            line += ' you miss'
+        if foe_life <= 0:
+            out.append(line + '; the foe dies')
+            break
+        if contest(rng, foe_life + foe_skill, g.life + g.skill):
+            d = g.foe_damage(rng, foe_skill, location)
+            g.life -= d
+            line += f', foe hits -{d} (life {g.life})'
+        else:
+            line += ', foe misses'
+        if g.life <= 0:
+            out.append(line + '; you die')
+            break
+        out.append(line)
+    out.append(f'rng seed {rng.seed}, maximum life {g.max_life}, experience {g.experience}')
+    return out
+
+
+if __name__ == '__main__':
+    args = sys.argv[1:]
+    weapon = save = None
+    if '--weapon' in args:
+        i = args.index('--weapon'); weapon = int(args[i + 1]); del args[i:i + 2]
+    if '--save' in args:
+        i = args.index('--save'); save = open(args[i + 1], 'rb').read(); del args[i:i + 2]
+    g = Game(args[0], save)
+    if weapon is not None:
+        g.weapon_class = weapon
+    print('\n'.join(fight(g, int(args[1]))))

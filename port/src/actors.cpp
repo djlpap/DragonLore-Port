@@ -129,6 +129,8 @@ Actor Actor::fromRecord(const Bytes& r, const LocationPaths& paths) {
         a.state = pt.state;
         a.facing = (pt.state + 4) & 7;
     }
+    if (a.state >= 8) a.stance = a.state;
+    if (r[0x11] == 0) a.state = 13;   // killed earlier
     return a;
 }
 
@@ -136,22 +138,31 @@ Actor Actor::fromRecord(const Bytes& r, const LocationPaths& paths) {
 static const int kWalkDx[8] = {0, 1, 1, 1, 0, -1, -1, -1};
 static const int kWalkDz[8] = {1, 1, 0, -1, -1, -1, 0, 1};
 
-void Actor::tick(const Bytes& rec, const LocationPaths& paths) {
+bool Actor::tick(const Bytes& rec, const LocationPaths& paths) {
     int anim = animationForState(state), count = 0;
     frameNumber(rec, anim, 0, 0, &count);
-    if (++counter >= count) counter = 0;   // 0x13496
-    if (state < 0 || state >= 8 || path < 1 || path > 5) return;
+    bool wrapped = false;
+    if (++counter >= count) { counter = 0; wrapped = true; }   // 0x13496
+    if (state < 0 || state >= 8) return wrapped;
+    int sp = walkSpeed(rec);
+    if (freeWalk > 0) {
+        x += kWalkDx[state] * sp;
+        z += kWalkDz[state] * sp;
+        freeWalk -= sp;
+        if (freeWalk <= 0) { freeWalk = 0; setState(stance); }
+        return wrapped;
+    }
+    if (path < 1 || path > 5) return wrapped;
     const auto& pts = paths.paths[path - 1];
-    if (pts.empty()) return;
+    if (pts.empty()) return wrapped;
     // Walk towards the next point (the last one leads back to the first, 0x132de).
     const PathPoint& next = pts[size_t(point) < pts.size() ? size_t(point) : 0];
     int tx = paths.toEngine(next.x), tz = paths.toEngine(next.z);
-    int sp = walkSpeed(rec);
     int dx = kWalkDx[state], dz = kWalkDz[state];
     x += dx * sp;
     z += dz * sp;
     bool done = (dx == 0 || (dx > 0 ? x >= tx : x <= tx)) && (dz == 0 || (dz > 0 ? z >= tz : z <= tz));
-    if (!done) return;
+    if (!done) return wrapped;
     point = size_t(point) < pts.size() ? point + 1 : 1;
     const PathPoint& pt = pts[size_t(point - 1)];
     x = tx;
@@ -159,6 +170,13 @@ void Actor::tick(const Bytes& rec, const LocationPaths& paths) {
     state = pt.state;
     facing = (pt.state + 4) & 7;
     counter = 0;
+    return wrapped;
+}
+
+int directionTo(int dx, int dz) {
+    if (dx == 0 && dz == 0) return 0;
+    double a = std::atan2(double(dx), double(dz)) / (3.14159265358979323846 / 4);
+    return int(std::lround(a)) & 7;
 }
 
 int Actor::frame(const Bytes& rec, int cameraFacing) const {

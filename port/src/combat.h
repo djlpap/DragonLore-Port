@@ -1,0 +1,64 @@
+// Combat: the dice, hit chances and damage of TALES.EXE, and weapon swings.
+// Python reference: tools/combat.py (`dlview fight` and `combat.py` print the same rolls).
+#pragma once
+#include "bytes.h"
+#include "world.h"
+
+namespace dl {
+
+// 0x137dd: random(n) returns 0..n inclusive. 16-bit LCG seed = seed * 0xCBD1 + 1
+// (seed 25656 at start, never reseeded); the value is (high byte of the low word of
+// the 32-bit product's high half : high byte of the new seed), masked to n's bit
+// width and redrawn while > n.
+struct Rng {
+    uint16_t seed = 25656;
+    int next(int n);
+};
+
+// The character of the current location as a fighter: record +0x11 life (also
+// its strength in the rolls), +0x13 skill. Both are bytes; life is written back.
+struct Foe {
+    int life = 0, skill = 0;
+    static Foe of(const World& w, int location);
+    void store(World& w, int location) const;
+};
+
+// 0x1fa47: does the player's blow land? (skill + life against the foe's, with two rolls)
+bool playerHits(Rng& r, const World& w, const Foe& f);
+// 0x1f9d5: does the character's blow land?
+bool foeHits(Rng& r, const World& w, const Foe& f);
+// 0x1fb68: damage of the player's blow: weapon damage (VARIABLE.ARM +2 for the
+// weapon class) + random(skill / 5). Raises maximum life and experience by 1 (up to 255).
+int playerDamage(Rng& r, World& w);
+// 0x1fb1d: damage of the character's blow: the damage of the weapon it carries
+// (first carried object, record +0x1f; 20 if none, 255 in location 46) + random(skill / 5),
+// less the player's armour (+0x5d object, details +0x12 flag / +0x15 value) and shield
+// (+0x54 object, details +0x17 flag / +0x1a value). Never negative.
+int foeDamage(Rng& r, const World& w, const Foe& f, int location);
+
+// Frame (counter value) at which each of the character's attack animations 2..4
+// lands its blow: u16 at TMP.GAM monster type +0x5f + 4 * (anim - 1) (0x12d25).
+int attackFrame(const Bytes& typeRecord, int anim);
+constexpr int kFoeReach = 800;   // monster type +0xd in every type seen (0x15d84)
+
+// A weapon swing (0x18385, 0x17d25, 0x1843a). TMP.GAM weapon record (by class):
+// char name[13] (AR\\ animation), then at +0xd four zones {u16 first frame, u16 frames,
+// s16 x, y, w, h}: where on screen the click was picks the swing; then at +0x3d four
+// {u16 hit frame, s16 x, y, w, h}: the swing hits whatever overlaps that rectangle
+// when the frame number + 2 equals the hit frame.
+struct Swing {
+    int zone = 0;          // 1..4, 0 = no swing
+    int first = 0, frames = 0, counter = 0;
+    int hitFrame = 0, hx = 0, hy = 0, hw = 0, hh = 0;
+    bool active() const { return zone != 0; }
+    int frame() const { return first + counter; }   // frame of the AR\\ animation
+    bool atHit() const { return hitFrame != 0 && frame() + 2 == hitFrame; }
+    // Starts the swing for a click at (x, y); false if the weapon has no swing there.
+    static bool start(const World& w, int x, int y, Swing& out);
+    // Next frame; false when the swing is over.
+    bool step();
+};
+// The weapon's reach (VARIABLE.ARM +6, engine units) for the hit test, 0 if none.
+int weaponReach(const World& w);
+
+}  // namespace dl

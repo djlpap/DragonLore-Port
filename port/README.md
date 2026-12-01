@@ -63,11 +63,15 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
                 (with --save, against that save; --hold OBJECT puts an object on the cursor)
   actors LOC.KFG   print where the location's character stands and how it is drawn in
                 each view (the same report as ../tools/actors.py)
+  fight LOC.KFG    fight the location's character blow by blow with the game's dice
+                (the same report as ../tools/combat.py); --weapon N sets the weapon class
   spr NAME      browse a sprite bank (.SPR) or CURSOR.BIN
   sound NAME    play a .VOC/.MUS file or the clips in a .SND bank
   --shot FILE.bmp --after N   no window: run N steps, save a screenshot, exit
   --click X,Y   with --shot: click at X,Y (320x200 screen) first; may be repeated
   --key NAME    with --shot: press a key first (SDL key name, e.g. Right, PageDown)
+  --wait N      with --shot: run N steps between clicks and keys
+  --weapon N    with walk or fight: put weapon class N in the player's hand
   --save FILE   use a save game's position and state (walk, run)
   --hold N      with run: put object N on the cursor first
 ```
@@ -95,7 +99,17 @@ PgUp/PgDn step through the views in file order. Moving between locations needs
 The location's character (for example the farmer outside the cabin in `CAB1`) is
 drawn with its animation, scaled for distance and hidden behind nearer furniture.
 Clicking it runs its click script, which usually starts a conversation; T does the
-same from anywhere in the location. Characters need `MO\*.HNM`, `TMP.GAM`,
+same from anywhere in the location.
+
+With a weapon in hand (equip one with E), clicking the character or empty space swings
+it; where you click picks the swing, as in the game. A blow that reaches the character
+runs its hit script and the game's dice decide whether it is hurt or parries; once
+attacked it fights back, and its blows take your life. Life bars appear at the top (yours
+on the left). A character whose life runs out dies, its death script runs (the farmer's
+opens a door and costs balance), and clicking the body takes what it carried. If your
+life runs out, Enter starts a new game. Combat messages are also printed on the console.
+The weapon swing animations (`AR\*.HNM`) are drawn if available, but their frame
+numbering is not confirmed yet. Characters need `MO\*.HNM`, `TMP.GAM`,
 `VARIABLE.MON` and `TRIG`. Characters that follow longer paths walk along them, but
 the timing (about 10 steps a second) is an estimate. Taking an object puts it on the cursor, as in the game. In the satchel, click a slot
 to put the held object there or to pick an object up; E equips the held object if it
