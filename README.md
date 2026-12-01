@@ -22,11 +22,11 @@ Done:
 - Decoding the old Cryo HNM video and its two compression schemes, the HNM4 cutscene
   format, the KFG location views with their foreground overlays, sprite banks, the font,
   VOC/MUS audio, sound banks, GLD sound cues and PLS lip-sync.
-- Navigation inside a location: the view graph, hotspots and cursors.
+- Navigation: the view graph, hotspots and cursors, moving between locations,
+  doors (`VARIABLE.POR`) and transition animations.
 - `dlview`, which plays videos, lets you walk around a location, and browses sprites and sounds.
 
 Next:
-- Moving between locations (confirming the arrival view).
 - The script and state tables (`VARIABLE.*`, `COND*`), saves, dialogue trees and combat.
 
 ## How the decoders are checked

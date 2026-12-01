@@ -60,6 +60,7 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   sound NAME    play a .VOC/.MUS file or the clips in a .SND bank
   --shot FILE.bmp --after N   no window: run N steps, save a screenshot, exit
   --click X,Y   with --shot: click at X,Y (320x200 screen) first; may be repeated
+  --key NAME    with --shot: press a key first (SDL key name, e.g. Right, PageDown)
 ```
 Names are case-insensitive and can use `\` or `/`, e.g. `A4/VACHE01.HNM`.
 As in the game, archives are searched first, then loose-file folders.
@@ -76,9 +77,12 @@ views, sprite pages or sound clips. In `loc`, O toggles the furniture overlays. 
 old-format videos, T toggles transparency and A toggles accumulating frames.
 
 In `walk`, the mouse shows the game's animated cursor for the hotspot under it and a
-click follows it. The arrow keys turn and step, H outlines the hotspots, and
-PgUp/PgDn step through the views in file order. Leaving a location needs `TMP.GAM`
-(for the location names) and the destination `.KFG`.
+click follows it; the window title says what the hotspot does. The arrow keys turn
+and step, H outlines the hotspots (red = inactive), and PgUp/PgDn step through the
+views in file order. Moving between locations needs `TMP.GAM` and the destination
+`.KFG`; doors need `VARIABLE.POR`. Moves with an animation play it (click or Space
+skips). Doors use their state at the start of a new game. Objects, people and other
+scripted hotspots are listed but do nothing yet.
 
 ## Checking the decoders
 

@@ -38,6 +38,9 @@ Engine code: header parsing at `0x23d34`, decompressor dispatch at `0x24bfb`.
 The LZ77 codec Cryo also used in *Dune*.
 The 6-byte header is a 24-bit output size, a 16-bit packed size, and a checksum byte.
 Control bits are read LSB-first from 16-bit words.
+A few location overlays refer back to bytes before the start of the output (they read as 0:
+the encoder's window was zero-filled) and decode to slightly more than the header size. The
+engine ignores the size and uses width × height bytes; the decoders do the same.
 
 ### RLE/LZ codec (`0x24cd8`) ✅
 Header: `u16 out_size, u16 lit_size, u8 flags, u8 unused`.
@@ -109,16 +112,29 @@ u16 n (= number of nodes), n x u16 offset (relative to the block)
 entry: char name[13] ("obrg0002.HNF"), u16 hotspot_count,
        s16 x, s16 z (camera position), u16 angle (0 so far), u8 facing (0..7, 45 degree steps),
        hotspot_count x 18-byte hotspot:
-         u16 x, u16 y, u16 w, u16 h   screen rectangle
-         u8  cursor                   see the cursor table below
-         u8  target                   node number (1-based), or 101 = leave the location
-         u8  extra[8]                 for 101: u16 location (1-based, TMP.GAM order), u16 ?,
-                                      s16 x, s16 z (entry position in the new location)
+         +0  u16 x, u16 y, u16 w, u16 h   screen rectangle
+         +8  u8  action / cursor          see the cursor table below
+         +9  u8  p9
+         +10 u8  p10
+         +11 u8  p11
+         +12 u8  p12
+         +13 u8  p13
+         +14 4 bytes of leftover junk (often x86 code from Cryo's tools)
 ```
-The tavern has 3 positions with 8 views each. Turning uses 32-pixel strips at the left
-and right edges, stepping forward a centre rectangle, and stepping back a strip at the
-bottom. Which view you arrive at in a new location is not confirmed yet; the port picks
-the view at the entry position with the same facing.
+The engine (`0x18ae1`) tries five hotspot kinds in this order, each in its own loop
+over the view's hotspots; the first hotspot under the mouse wins:
+
+| Order | Pattern | Kind | Meaning |
+|---|---|---|---|
+| 1 | p10 = FF | video | `VARIABLE.VID` entry p11 (table `0x1c3ee3`, handler `0x146d5`) ❌ |
+| 2 | p9 = 0 and p10 = 0 | object | `VARIABLE.OBJ` object p11 (table `0x1c3ed7`) ❌ |
+| 3 | p9 = FF | block | `VARIABLE.BLK` entry p11 (table `0x1c3edf`); only active while its state byte is non-zero ❌ |
+| 4 | p12 = FF, p10 = p11 = 0 | door | `VARIABLE.POR` door p9 (table `0x1c3ee7`): if the door's state is 0, go to its view/location/animation (handler `0x1980e`); a closed door shows the default cursor |
+| 5 | p11 = p12 = 0 | move | go to view p9 in location p10 (0 = this one), playing animation p13 first if non-zero (handler `0x1979b`) |
+
+Animation numbers are 1-based indexes into the `TMP.GAM` animation list (`A4\*.HNM`, played with
+its `.GLD` sound cues). In the tavern (`OBRG`, location 64) the door is a move to `CARU`
+(location 63) view 101, and `CARU` view 100 leads back to `OBRG` view 7.
 
 ### Cursors ✅
 Hotspot cursor numbers index the pointer table at `0x1c4583`. Each entry points to
@@ -203,6 +219,13 @@ DRAGON1 has 1,648 files and DRAGON2 has 1,513. 1,282 names are on both; the 225 
 - `TRIG` ✅: sine/cosine table, 1,025 × (s16 sin, s16 cos) in 1.14 fixed point over a full circle.
 - `*.VOC`: standard Creative Voice files (22,222 Hz 8-bit for the voices).
 - `AMBI.BIN` 🟡: starts with a list of `.MUS` names; probably music per location.
+- `VARIABLE.POR` ✅ (doors) and `VARIABLE.BLK` ✅ (layout only): per-location tables, loaders at `0x23f9a` and `0x245e9`:
+  ```
+  u16 n_locations (124), then per location: u16 k, k x u16 (skipped by the loader), k x record
+  POR record (6 bytes): u8 state (0 = open), u8 ?, u8 ?, u8 view, u8 location, u8 animation
+  BLK record (5 bytes): u8 state (non-zero = hotspot active), 4 bytes ?
+  ```
+  These hold the starting values for a new game; save files hold the live state.
 - `TMP.GAM` 🟡: the world table, loaded at `0x1bc3b`:
   - `u16 a, u16 b, u16 n` (54, 69, 124; a and b look like a CD 1 / CD 2 split), then `n` × 13-byte location
     names (`OBRG.VUE` is location 64; its `.KFG` has the same stem). Location numbers are 1-based.

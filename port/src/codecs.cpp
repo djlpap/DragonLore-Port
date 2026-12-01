@@ -9,11 +9,11 @@ bool hsqHeaderOk(Span s, size_t o) {
     return (sum & 0xFF) == 0xAB;
 }
 
-static void copyBack(Bytes& out, long dist, int n) {
+static void copyBack(Bytes& out, long dist, int n, bool zeroWindow) {
     // dist is negative: copy byte-by-byte so overlapping runs repeat.
     long src = long(out.size()) + dist;
-    if (src < 0) throw FormatError("back-reference before start of output");
-    for (int i = 0; i < n; i++) out.push_back(out[size_t(src + i)]);
+    if (src < 0 && !zeroWindow) throw FormatError("back-reference before start of output");
+    for (int i = 0; i < n; i++) out.push_back(src + i < 0 ? 0 : out[size_t(src + i)]);
 }
 
 Bytes unhsq(Span s, size_t o) {
@@ -47,9 +47,13 @@ Bytes unhsq(Span s, size_t o) {
             n = (hi << 1 | lo) + 2;
             off = long(s.u8(p++)) - 256;
         }
-        copyBack(out, off, n);
+        // Some data refers to bytes before the start of the output: the
+        // encoder's window was zero-filled (checked against TALES.EXE).
+        copyBack(out, off, n, true);
     }
-    if (out.size() != outSize) throw FormatError("HSQ: unpacked size mismatch");
+    // The engine ignores the header size; a few blobs decode to more than it
+    // says (callers only use width*height bytes).
+    if (out.size() < outSize) throw FormatError("HSQ: output shorter than its header");
     return out;
 }
 
@@ -93,7 +97,7 @@ Bytes unpackRleLz(Span s, size_t o) {
             p += 1;
         }
         second = !second;
-        copyBack(lit, -long(off) - 1, n);
+        copyBack(lit, -long(off) - 1, n, false);
     }
 
     // Stage 2: MSB-first control bits from 16-bit words (sentinel refill),
@@ -179,7 +183,7 @@ void unhlz(Span s, size_t p, Bytes& out) {
             n = hi << 1 | lo;
             off = long(s.u8(p++)) - 256;
         }
-        copyBack(out, off, n + 2);
+        copyBack(out, off, n + 2, false);
     }
 }
 

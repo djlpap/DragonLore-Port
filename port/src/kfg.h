@@ -30,16 +30,35 @@ inline bool cursorMirrored(int c) { return c == kTurnRight; }
 
 struct Hotspot {
     int x = 0, y = 0, w = 0, h = 0;   // screen rectangle
-    int cursor = kDefault;
-    int target = 0;                  // node number (1-based), or kLeaveLocation
-    uint8_t extra[8] = {};
+    int cursor = kDefault;           // byte 8
+    int target = 0;                  // byte 9
+    uint8_t extra[8] = {};           // bytes 10..17; only 10..13 are used, 14..17 are junk
     bool contains(int px, int py) const { return px >= x && px < x + w && py >= y && py < y + h; }
-    // For target == kLeaveLocation:
-    int exitLocation() const { return extra[0] | extra[1] << 8; }  // 1-based, TMP.GAM order
-    int exitX() const { return int16_t(extra[4] | extra[5] << 8); }
-    int exitZ() const { return int16_t(extra[6] | extra[7] << 8); }
+
+    // How the engine treats the hotspot (TALES.EXE 0x18ae1 tries these in order).
+    enum Kind {
+        kVideo,    // byte10 == FF: VARIABLE.VID entry byte11
+        kObject,   // bytes 9-10 == 0: VARIABLE.OBJ object byte11
+        kBlock,    // byte9 == FF: VARIABLE.BLK entry byte11 (active only if its state != 0)
+        kDoor,     // byte12 == FF: VARIABLE.POR door byte9 (usable if its state == 0)
+        kMove,     // bytes 11-12 == 0: view byte9, location byte10, animation byte13
+        kUnknown
+    };
+    Kind kind() const {
+        if (extra[0] == 0xFF) return kVideo;
+        if (target == 0 && extra[0] == 0) return kObject;
+        if (target == 0xFF) return kBlock;
+        if (extra[2] == 0xFF && extra[0] == 0 && extra[1] == 0) return kDoor;
+        if (extra[1] == 0 && extra[2] == 0) return kMove;
+        return kUnknown;
+    }
+    int entry() const { return extra[1]; }        // video / object / block entry (1-based)
+    int moveView() const { return target; }        // 1-based
+    int moveLocation() const { return extra[0]; }  // 1-based, 0 = this location
+    int moveAnimation() const { return extra[3]; } // 1-based TMP.GAM animation, 0 = none
+    int door() const { return target; }            // 1-based
 };
-constexpr int kLeaveLocation = 101;
+const char* hotspotKindName(Hotspot::Kind k);
 
 // One entry of the navigation table (block g1): a camera position and facing.
 struct NavNode {
@@ -69,7 +88,5 @@ private:
     std::vector<NavNode> nav_;
 };
 
-// TMP.GAM: location names in game order (1-based numbers), e.g. "OBRG.VUE".
-std::vector<std::string> readLocationNames(Span s);
 
 }  // namespace dl

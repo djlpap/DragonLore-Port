@@ -1,0 +1,84 @@
+#include "world.h"
+#include <cstring>
+
+namespace dl {
+
+StateTable readStateTable(Span s, size_t recSize) {
+    StateTable t;
+    unsigned n = s.u16(0);
+    size_t p = 2;
+    for (unsigned i = 0; i < n; i++) {
+        unsigned k = s.u16(p);
+        p += 2 + 2 * size_t(k);
+        std::vector<Bytes> recs;
+        for (unsigned j = 0; j < k; j++, p += recSize) {
+            Span r = s.sub(p, recSize);
+            recs.emplace_back(r.p, r.p + r.n);
+        }
+        t.push_back(std::move(recs));
+    }
+    return t;
+}
+
+static std::string name13(Span s, size_t o) {
+    Span e = s.sub(o, 13);
+    return std::string(reinterpret_cast<const char*>(e.p), strnlen(reinterpret_cast<const char*>(e.p), 13));
+}
+
+World World::load(const Resources& res) {
+    World w;
+    if (auto g = res.tryLoad("TMP.GAM")) {
+        // Loader at 0x1bc3b: u16 a, u16 b, u16 n, n names, u16 ?, u16 m, m animation names, ...
+        Span s(*g);
+        unsigned n = s.u16(4);
+        size_t p = 6;
+        for (unsigned i = 0; i < n; i++, p += 13) w.locations.push_back(name13(s, p));
+        unsigned m = s.u16(p + 2);
+        p += 4;
+        for (unsigned i = 0; i < m; i++, p += 13) w.animations.push_back(name13(s, p));
+    }
+    if (auto b = res.tryLoad("VARIABLE.POR")) w.doors = readStateTable(*b, 6);
+    if (auto b = res.tryLoad("VARIABLE.BLK")) w.blocks = readStateTable(*b, 5);
+    return w;
+}
+
+std::string World::locationName(int n) const {
+    return n >= 1 && size_t(n) <= locations.size() ? locations[size_t(n - 1)] : std::string();
+}
+
+std::string World::kfgName(int n) const {
+    std::string v = locationName(n);
+    return v.empty() ? v : v.substr(0, v.find('.')) + ".KFG";
+}
+
+int World::locationNumber(const std::string& file) const {
+    std::string stem = Resources::normalize(file);
+    stem = stem.substr(stem.rfind('\\') + 1);
+    stem = stem.substr(0, stem.find('.'));
+    for (size_t i = 0; i < locations.size(); i++)
+        if (Resources::normalize(locations[i]).substr(0, locations[i].find('.')) == stem) return int(i + 1);
+    return 0;
+}
+
+std::string World::animationFile(int n) const {
+    return n >= 1 && size_t(n) <= animations.size() ? "A4\\" + animations[size_t(n - 1)] : std::string();
+}
+
+const Bytes* World::record(const StateTable& t, int location, int entry) const {
+    if (location < 1 || size_t(location) > t.size()) return nullptr;
+    auto& recs = t[size_t(location - 1)];
+    if (entry < 1 || size_t(entry) > recs.size()) return nullptr;
+    return &recs[size_t(entry - 1)];
+}
+
+bool World::door(int location, int number, Door& out) const {
+    const Bytes* r = record(doors, location, number);
+    if (!r) return false;
+    out.state = (*r)[0];
+    out.view = (*r)[3];
+    out.location = (*r)[4];
+    out.animation = (*r)[5];
+    return true;
+}
+
+}  // namespace dl

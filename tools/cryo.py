@@ -54,9 +54,13 @@ def unhsq(b, o=0):
             off = b[p] - 256; p += 1
         s = len(out) + off
         for i in range(n):
-            out.append(out[s + i])
-    if len(out) != out_size:
-        raise ValueError(f'HSQ size mismatch {len(out)} != {out_size}')
+            # Some data refers to bytes before the start of the output; the
+            # encoder's window was zero-filled (checked against TALES.EXE).
+            out.append(out[s + i] if s + i >= 0 else 0)
+    # The engine ignores the header size; a few blobs decode to more than it
+    # says (the caller only uses width*height bytes).
+    if len(out) < out_size:
+        raise ValueError(f'HSQ output too short: {len(out)} < {out_size}')
     return bytes(out)
 
 
@@ -218,9 +222,9 @@ class Kfg:
     def navigation(self):
         """Navigation table (block g1): one entry per node, in node order.
         Each: dict(name, x, z, angle, facing, hotspots); a hotspot is
-        dict(x, y, w, h, cursor, target, extra). cursor indexes CURSORS;
-        target is a node number (1-based) or 101 = leave the location, with
-        extra = u16 location (1-based, TMP.GAM order), u16 ?, s16 x, s16 z."""
+        dict(x, y, w, h, cursor, target, extra): cursor = byte 8 (indexes
+        CURSORS), target = byte 9, extra = bytes 10..17 (only 10..13 are used;
+        14..17 are leftover junk). See hotspot_kind() for what they mean."""
         o = self.globals[1]
         b = self.d[o + 4:o + 4 + u32(self.d, o)]
         n = u16(b, 0)
@@ -299,6 +303,50 @@ def read_pls(data):
     n x (u8 mouth 1..6, u8 second value 0/2/3, u16 0)."""
     fps, n = u32(data, 0), u32(data, 4)
     return fps, [(data[8 + 4 * k], data[9 + 4 * k]) for k in range(n)]
+
+
+def hotspot_kind(h):
+    """Classify a hotspot as TALES.EXE does (0x18ae1: loops tried in this order).
+    Returns (kind, params):
+      'video'  byte10 == FF: VARIABLE.VID entry byte11 (handler 0x146d5)
+      'object' bytes9-10 == 0: VARIABLE.OBJ object byte11
+      'block'  byte9 == FF: VARIABLE.BLK entry byte11, active only if its state != 0
+      'door'   byte12 == FF and bytes10-11 == 0: VARIABLE.POR door byte9; usable if
+               state == 0, then go to the door record's view/location/animation
+      'move'   bytes11-12 == 0: go to view byte9 in location byte10 (0 = this one),
+               playing animation byte13 (1-based, TMP.GAM animation list) if non-zero"""
+    t, e = h['target'], h['extra']
+    if e[0] == 0xFF:
+        return 'video', dict(entry=e[1])
+    if t == 0 and e[0] == 0:
+        return 'object', dict(object=e[1])
+    if t == 0xFF:
+        return 'block', dict(entry=e[1])
+    if e[2] == 0xFF and e[0] == 0 and e[1] == 0:
+        return 'door', dict(door=t)
+    if e[1] == 0 and e[2] == 0:
+        return 'move', dict(view=t, location=e[0], animation=e[3])
+    return 'unknown', {}
+
+
+def read_state_table(data, rec_size):
+    """VARIABLE.POR (6-byte records), VARIABLE.BLK (5) and similar per-location tables:
+    u16 n_locations, then per location: u16 k, k x u16 (skipped by the loader),
+    k x rec_size-byte records. Returns a list (per location) of lists of records.
+    POR record (doors): state (0 = open), ?, ?, view, location, animation."""
+    n = u16(data, 0); p = 2; out = []
+    for _ in range(n):
+        k = u16(data, p); p += 2 + 2 * k
+        out.append([data[p + rec_size * j:p + rec_size * (j + 1)] for j in range(k)])
+        p += rec_size * k
+    return out
+
+
+def read_world_animations(data):
+    """TMP.GAM animation names (A4\\*.HNM), 1-based as used by hotspots and doors."""
+    n = u16(data, 4); p = 6 + 13 * n + 2
+    m = u16(data, p); p += 2
+    return [data[p + 13 * i:p + 13 * i + 13].split(b'\0')[0].decode('latin1') for i in range(m)]
 
 
 # Hotspot cursor numbers -> cursor animation (TALES.EXE pointer table 0x1c4583).

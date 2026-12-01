@@ -58,14 +58,9 @@ const char* cursorSpriteFile(int c) {
     return c >= 0 && c < kCursorCount ? files[c] : files[kDefault];
 }
 
-std::vector<std::string> readLocationNames(Span s) {
-    std::vector<std::string> r;
-    unsigned n = s.u16(4);
-    for (unsigned i = 0; i < n; i++) {
-        Span e = s.sub(6 + 13 * i, 13);
-        r.emplace_back(reinterpret_cast<const char*>(e.p), strnlen(reinterpret_cast<const char*>(e.p), 13));
-    }
-    return r;
+const char* hotspotKindName(Hotspot::Kind k) {
+    static const char* names[] = {"video", "object", "block", "door", "move", "unknown"};
+    return names[k];
 }
 
 Span Location::globalBlock(int i) const {
