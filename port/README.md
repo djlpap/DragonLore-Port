@@ -90,7 +90,9 @@ PgUp/PgDn step through the views in file order. Moving between locations needs
 `TMP.GAM` and the destination `.KFG`; doors and scripts need the `VARIABLE.*` and
 `COND.*` files.
 
-Taking an object puts it on the cursor, as in the game. In the satchel, click a slot
+Characters are not drawn yet; until they are, T runs the click script of the
+character in the current location (the farmer in `CAB1`), so conversations can be
+tried in place. Taking an object puts it on the cursor, as in the game. In the satchel, click a slot
 to put the held object there or to pick an object up; E equips the held object if it
 is a weapon. Clicking a door, obstacle or other hotspot runs its script, so holding
 the right object opens locked doors and clears obstacles, and conversations play

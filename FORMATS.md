@@ -75,8 +75,15 @@ These are the animated dragon cursors (look, talk, take, use, sword and so on) a
 ## Game logic: state tables and scripts 🟡
 - `VARIABLE.{OBJ,BLK,VID,POR,MON,ARM,MAN,INV,VAR}`: starting state (see the save game section and below).
 - `COND.{POR,BLK,VID,OBJ,ARM,MAN,INV}`: condition/action scripts ✅ format, 🟡 meaning.
-- `COND{CLIC,TAPE,HIT,VEC,DEAD}.MON`: monster scripts in the same format ✅; which monster
-  field selects them and when they run ❌ (CLIC is clicking a character, e.g. the farmer).
+- `COND{CLIC,TAPE,HIT,VEC,DEAD}.MON`: monster scripts in the same format ✅. `CONDCLIC.MON` runs
+  when you click a character; the script number is the character record's u16 at +0x0f.
+- `VARIABLE.MON` ✅ layout / 🟡 fields: characters ("monsters"), loader `0x2414a`:
+  `u16 n` (124, one per location), n × 45 bytes; in memory and in saves each record is padded with
+  zeros to 131 bytes. +0x00 u8 character type (1-based `TMP.GAM` monster type, e.g. 8 =
+  `FARM0001.HNM`; 0 = nobody), +0x0f u16 click script (`CONDCLIC.MON`), +0x1e u8 number of carried
+  objects, +0x1f..+0x22 carried objects, +0x29 u16 another script (probably `CONDDEAD.MON`),
+  +0x2b u16 flags (bit 0 cleared when combat starts). The farmer is in `CAB1` (54), carrying
+  objects 31 and 41 that his script hands over. Position and drawing ❌.
 
 ### Scripts (`COND.*`) ✅
 Interpreter in TALES.EXE: rules `0x1473b`, conditions `0x14799`, actions `0x147b1`.
@@ -152,9 +159,9 @@ Opcodes. "a, b, c" are the arguments; locations are `TMP.GAM` numbers, objects a
 | 46 | – | variable +0x21 = 7 ? |
 | 47 | holding something and global a < b | – |
 | 48 | holding an equippable object | – |
-| 49 / 50 | – | violence? − a / + a (0..256) |
+| 49 / 50 | – | balance? − a / + a (0..256) |
 | 51, 54, 55 | – | ? (state updates) |
-| 52 / 53 | violence? < a / > a | – |
+| 52 / 53 | balance? < a / > a | – |
 | 56 | object a not in its place | – |
 | 57 / 58 | – | life + a (up to the maximum) / life = 0 |
 | 59 | – | ? (text) |
@@ -163,7 +170,8 @@ Opcodes. "a, b, c" are the arguments; locations are `TMP.GAM` numbers, objects a
 | 62 | – | skip the next rule |
 
 Variables used by scripts (offsets in the save's 144-byte block): life +0x23, maximum life
-+0x25, the 0..256 "violence?" meter +0x33, object on the cursor +0x4b (with the holding flag
++0x25, the 0..256 "balance?" meter +0x33 (starts at 128; giving the farmer his bowl adds 10, so it
+looks like the Wisdom/Force balance Chen Lai talks about), object on the cursor +0x4b (with the holding flag
 at +0x00).
 
 ## Dialogue ✅ text, voices and lip-sync / 🟡 the rest

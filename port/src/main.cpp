@@ -19,7 +19,8 @@
 //
 // Keys: Esc quit, Space pause, Left/Right previous/next (frame, node, sprite page),
 //       O toggle overlays (loc), T toggle transparency, A toggle accumulate (old HNM).
-//       walk: arrows turn / step, H shows hotspots, I shows the satchel,
+//       walk: arrows turn / step, H shows hotspots, I shows the satchel, T talks to
+//       the character in the location (until characters are drawn),
 //       PgUp/PgDn step through views.
 #include "hnm.h"
 #include "kfg.h"
@@ -757,6 +758,17 @@ struct Walk : Mode {
         if (k == SDLK_h) showHotspots = !showHotspots;
         if (k == SDLK_i) showInventory = !showInventory;
         if (k == SDLK_e && world.held) message = world.equipHeld();
+        if (k == SDLK_t) {  // stand-in until characters are drawn: talk to the character here
+            int type = world.monsterType(locNumber);
+            int sc = world.monsterClickScript(locNumber);
+            if (!type) message = "nobody here";
+            else if (!sc) message = "no click script for " + world.monsterTypes[size_t(type - 1)];
+            else {
+                ScriptResult r = runScript(world.clickScripts, sc, world);
+                if (r.matched) apply(r, "character script");
+                else message = "nothing happens";
+            }
+        }
         if (k == SDLK_PAGEDOWN) go((node + 1) % loc->nodeCount());
         if (k == SDLK_PAGEUP) go((node + loc->nodeCount() - 1) % loc->nodeCount());
     }
@@ -905,6 +917,8 @@ struct Walk : Mode {
         t += "  view " + std::to_string(node + 1) + "/" + std::to_string(loc->nodeCount());
         if (auto nn = navNode()) t += "  facing " + std::to_string(nn->facing);
         if (world.held) t += "  holding " + world.itemName(world.held);
+        if (int type = world.monsterType(locNumber); type && size_t(type) <= world.monsterTypes.size())
+            t += "  [T: talk to " + world.monsterTypes[size_t(type - 1)].substr(0, 4) + "]";
         if (auto h = hotspotAt(mx, my)) t += "  [" + describe(*h) + "]";
         if (!message.empty()) t += "  " + message;
         return t;
@@ -1138,7 +1152,7 @@ int main(int argc, char** argv) {
         if (w.held != before.held) std::printf("  on the cursor: object %d -> %d\n", before.held, w.held);
         if (w.inventory != before.inventory) std::printf("  satchel changed\n");
         if (w.life != before.life) std::printf("  life %d -> %d\n", before.life, w.life);
-        if (w.violence != before.violence) std::printf("  violence? %d -> %d\n", before.violence, w.violence);
+        if (w.balance != before.balance) std::printf("  balance? %d -> %d\n", before.balance, w.balance);
         return 0;
     }
     if (cmd == "list") {

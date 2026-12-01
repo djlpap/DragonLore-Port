@@ -108,6 +108,9 @@ std::string describeOp(const ScriptOp& o, bool action) {
     case 16: return (action ? "set weapon class " : "weapon class == ") + a(0);
     case 15: return "character walks along path " + a(0) + "?";
     case 20: return "talk to character " + a(0);
+    case 26: return "the character here hands over object " + a(0);
+    case 27: return (action ? "set the character here to type " : "the character here is type ") + a(0);
+    case 45: return action ? "give object " + a(0) + " to the character here" : "holding object " + a(0) + " and the character here is type " + a(1);
     case 21: return "say line " + a(0);
     case 17: return action ? "turn VID " + a(1) + " of location " + a(0) + " off" : "VID " + a(1) + " of location " + a(0) + " on";
     case 18: return action ? "turn VID " + a(1) + " of location " + a(0) + " on" : "VID " + a(1) + " of location " + a(0) + " off";
@@ -125,10 +128,10 @@ std::string describeOp(const ScriptOp& o, bool action) {
     case 40: return "destroy the object on the cursor";
     case 47: return "holding something and global " + a(0) + " < " + a(1);
     case 48: return "holding an equippable object";
-    case 49: return "violence? - " + a(0);
-    case 50: return "violence? + " + a(0);
-    case 52: return "violence? < " + a(0);
-    case 53: return "violence? > " + a(0);
+    case 49: return "balance? - " + a(0);
+    case 50: return "balance? + " + a(0);
+    case 52: return "balance? < " + a(0);
+    case 53: return "balance? > " + a(0);
     case 56: return "not in place: object " + a(0);
     case 57: return "life + " + a(0);
     case 58: return "life = 0";
@@ -175,6 +178,8 @@ bool test(const ScriptOp& c, World& w, bool& known) {
     case 18: { auto r = videoRecord(w, arg(c, 0), arg(c, 1)); return r && (*r)[0] == 0; }
     case 19: return true;
     case 24: return !w.inCombat;
+    case 27: return w.monsterType(w.location) == arg(c, 0);
+    case 45: return w.held == arg(c, 0) && w.monsterType(w.location) == arg(c, 1);
     case 25: return w.objectState(arg(c, 0)) == 3;
     case 32: return std::find(w.inventory.begin(), w.inventory.end(), uint8_t(arg(c, 0))) != w.inventory.end();
     case 39: return w.held != 0;
@@ -183,8 +188,8 @@ bool test(const ScriptOp& c, World& w, bool& known) {
         if (!w.held || size_t(w.held) > w.objectDetails.size()) return false;
         return w.objectDetails[size_t(w.held - 1)][0x1c] != 0;
     }
-    case 52: return w.violence < arg(c, 0);
-    case 53: return w.violence > arg(c, 0);
+    case 52: return w.balance < arg(c, 0);
+    case 53: return w.balance > arg(c, 0);
     case 56: return w.objectState(arg(c, 0)) != 3;
     case 60: return !(w.location == arg(c, 0) || (arg(c, 1) != 0 && w.view == arg(c, 1)));  // 0x15856
     default: known = false; return false;
@@ -236,6 +241,32 @@ bool act(const ScriptOp& a, World& w, ScriptResult& r, bool& skipNext) {
     case 17: if (auto rec = videoRecord(w, arg(a, 0), arg(a, 1))) (*rec)[0] = 0; return true;
     case 18: if (auto rec = videoRecord(w, arg(a, 0), arg(a, 1))) (*rec)[0] = 1; return true;
     case 25: setObjectState(w, arg(a, 0), 3); return true;
+    case 26: {  // 0x153ea: the character here hands object a over (into the satchel)
+        int n = arg(a, 0);
+        if (w.location >= 1 && size_t(w.location) <= w.monsters.size()) {
+            Bytes& m = w.monsters[size_t(w.location - 1)];
+            for (int k = 0; k < 4; k++)
+                if (m[0x1f + size_t(k)] == n) { m[0x1f + size_t(k)] = 0; if (m[0x1e]) m[0x1e]--; break; }
+        }
+        setObjectState(w, n, 1);
+        for (auto& slot : w.inventory)
+            if (slot == 0) { slot = uint8_t(n); break; }
+        return true;
+    }
+    case 27:  // 0x153a7: set the character here
+        if (w.location >= 1 && size_t(w.location) <= w.monsters.size()) w.monsters[size_t(w.location - 1)][0] = uint8_t(arg(a, 0));
+        return true;
+    case 45: {  // 0x15082: object a goes to the character here (state 5)
+        int n = arg(a, 0);
+        setObjectState(w, n, 5);
+        if (w.held == n) w.held = 0;
+        if (w.location >= 1 && size_t(w.location) <= w.monsters.size()) {
+            Bytes& m = w.monsters[size_t(w.location - 1)];
+            for (int k = 0; k < 4; k++)
+                if (m[0x1f + size_t(k)] == 0) { m[0x1f + size_t(k)] = uint8_t(n); m[0x1e]++; break; }
+        }
+        return true;
+    }
     case 30: r.skipDefault = true; return true;
     case 31: r.skipDefault = false; return true;
     case 32: {  // 0x15542: into the first free satchel slot, state 1
@@ -248,8 +279,8 @@ bool act(const ScriptOp& a, World& w, ScriptResult& r, bool& skipNext) {
     case 37: r.gotoView = arg(a, 1); return true;
     case 38: return true;  // redraw: the viewer redraws every frame
     case 40: setObjectState(w, w.held, 0); w.held = 0; return true;
-    case 49: w.violence = std::max(0, w.violence - int(arg(a, 0))); return true;
-    case 50: w.violence = std::min(256, w.violence + int(arg(a, 0))); return true;
+    case 49: w.balance = std::max(0, w.balance - int(arg(a, 0))); return true;
+    case 50: w.balance = std::min(256, w.balance + int(arg(a, 0))); return true;
     case 57: w.life = std::min(w.maxLife, w.life + int(int16_t(arg(a, 0)))); return true;
     case 58: w.life = 0; return true;
     case 61: r.log.push_back("message " + std::to_string(arg(a, 0))); return true;

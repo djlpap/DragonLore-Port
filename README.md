@@ -31,11 +31,13 @@ Done:
   and scripts run from doors, obstacles, objects and VID hotspots.
 - Dialogue: the 287 lines with their voice clips, lip-synced talking heads and
   subtitles, started from scripts; `dlview talk` plays any character's lines.
+- The character table (`VARIABLE.MON`) and click scripts: in `walk`, T talks to the
+  character in the location until characters are drawn.
 - `dlview`, which plays videos, lets you walk around a location, and browses sprites and sounds.
 
 Next:
-- Characters in the scenes (the monster tables), so clicking the farmer starts his
-  conversation; combat; the remaining opcodes and state tables.
+- Drawing characters in the scenes (their positions, paths and `MO\*.HNM` animations),
+  so they can be clicked directly; combat; the remaining opcodes and state tables.
 
 ## How the decoders are checked
 

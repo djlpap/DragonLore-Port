@@ -40,7 +40,9 @@ World World::load(const Resources& res) {
         p += 4;
         for (unsigned i = 0; i < m; i++, p += 13) w.animations.push_back(name13(s, p));  // A4\ animations
         unsigned types = s.u16(p);
-        p += 2 + 169 * size_t(types);                                                     // monster types
+        p += 2;
+        for (unsigned i = 0; i < types; i++) w.monsterTypes.push_back(name13(s, p + 169 * size_t(i)));
+        p += 169 * size_t(types);                                                         // monster types
         for (unsigned t = 0; t < types; t++) {                                            // 0x22fd4
             p += 2 + 2 * size_t(s.u16(p));
             for (int list = 0; list < 18; list++) {
@@ -82,6 +84,17 @@ World World::load(const Resources& res) {
     scripts("COND.BLK", w.blockScripts);
     scripts("COND.VID", w.videoScripts);
     scripts("COND.OBJ", w.objectScripts);
+    scripts("CONDCLIC.MON", w.clickScripts);
+    if (auto b = res.tryLoad("VARIABLE.MON")) {  // loader 0x2414a: 45 bytes each, padded to 131
+        Span s(*b);
+        unsigned n = s.u16(0);
+        for (unsigned i = 0; i < n; i++) {
+            Span r = s.sub(2 + 45 * size_t(i), 45);
+            Bytes rec(r.p, r.p + r.n);
+            rec.resize(131, 0);
+            w.monsters.push_back(std::move(rec));
+        }
+    }
     if (auto b = res.tryLoad("VARIABLE.OBJ")) {
         // u16 n, n x 11-byte states, n x 41-byte details, then 1278 bytes not decoded yet.
         Span s(*b);
@@ -169,11 +182,17 @@ void World::applySave(const SaveGame& save) {
     weaponClass = save.weaponClass();
     videos = save.videos;
     globals = save.globals;
+    if (save.mon.size() >= 2) {
+        unsigned n = rd16(save.mon.data());
+        monsters.clear();
+        for (unsigned i = 0; i < n && 2 + 131 * size_t(i + 1) <= save.mon.size(); i++)
+            monsters.emplace_back(save.mon.begin() + 2 + 131 * long(i), save.mon.begin() + 2 + 131 * long(i + 1));
+    }
     location = save.location();
     view = save.view();
     life = rd16(&save.vars[0x23]);
     maxLife = rd16(&save.vars[0x25]);
-    violence = rd16(&save.vars[0x33]);
+    balance = rd16(&save.vars[0x33]);
     held = save.vars[0] ? rd16(&save.vars[0x4b]) : 0;  // 0x1cafa2 holding flag, 0x1cafed object
 }
 
@@ -251,6 +270,18 @@ std::string World::voiceFile(int n, const char* ext) const {
     if (n < 1 || size_t(n) > voices.size()) return "";
     std::string v = voices[size_t(n - 1)];
     return "LE\\" + v.substr(0, v.find('.')) + ext;  // English (L + language letter, 0x165b0)
+}
+
+}  // namespace dl
+
+namespace dl {
+
+int World::monsterType(int l) const {
+    return l >= 1 && size_t(l) <= monsters.size() ? monsters[size_t(l - 1)][0] : 0;
+}
+
+int World::monsterClickScript(int l) const {
+    return l >= 1 && size_t(l) <= monsters.size() ? rd16(&monsters[size_t(l - 1)][0x0f]) : 0;
 }
 
 }  // namespace dl

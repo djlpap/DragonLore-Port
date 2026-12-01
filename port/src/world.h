@@ -44,9 +44,18 @@ struct World {
     int location = 0, view = 0;           // where the player is (1-based)
     int savedLocation = 0, savedView = 0; // opcodes 33 / 34
     int held = 0;                         // object on the cursor (0 = none)
-    int life = 0, maxLife = 0, violence = 0;  // variables +0x23, +0x25, +0x33
+    int life = 0, maxLife = 0, balance = 0;   // variables +0x23, +0x25, +0x33 (balance 0..256, starts at 128)
     bool inCombat = false;
     int speaker = 0;                      // dialogue character (opcode 20)
+    // Characters ("monsters"), one record per location (VARIABLE.MON: 45 bytes
+    // in the file, 131 in memory / saves). +0 type (TMP.GAM monster type, 0 =
+    // none), +0x0f u16 click script (CONDCLIC.MON), +0x1e carried-object count,
+    // +0x1f..+0x22 carried objects, +0x29 u16 script (CONDDEAD.MON?).
+    std::vector<Bytes> monsters;
+    std::vector<std::string> monsterTypes;  // "FARM0001.HNM"
+    std::vector<std::vector<ScriptRule>> clickScripts;  // CONDCLIC.MON
+    int monsterType(int location) const;
+    int monsterClickScript(int location) const;
 
     // Scripts by kind (COND.POR, .BLK, .VID, .OBJ); see script.h.
     std::vector<std::vector<ScriptRule>> doorScripts, blockScripts, videoScripts, objectScripts;
