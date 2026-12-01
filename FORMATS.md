@@ -83,7 +83,7 @@ of the `VARIABLE.*` tables, in this order (offsets for the 27,377-byte saves see
 | Offset | Size | Section | Contents |
 |---|---|---|---|
 | 0 | 4 | header | `u32` file size |
-| 4 | 20 | `0x1c3333` | ❌ (all zero in the samples) |
+| 4 | 20 | inventory (`0x1c3333`) | 20 satchel slots: object number, 0 = empty |
 | 24 | 144 | variables (`0x1cafa2`) | see below |
 | 168 | 2 + 11n | objects | `u16 n` (142), then 11-byte records: u8 state, u8 location, ..., u16 object number at +9 |
 | 1732 | 41n | object details | per object; equip data at +0x1c (see below) |
@@ -106,14 +106,22 @@ Variables (offset in the 144-byte block = address − `0x1cafa2`):
 | 0x41 | u32 | weapon class, copied from the object's details +0x1f when equipping (`0x1a409`) |
 | 0x51 | u8 | equipped object number (0 = none) |
 | 0x52 | u16 | weapon value, copied from the object's details +0x1d (probably damage) |
-| 0x01, 0x13, 0x17, 0x4F | | also changed when picking up and equipping the Curved Sword; meaning unknown |
+| 0x4F | u16 | changes whenever something is taken (15 → 7 for the sword, 15 → 0 for the bone); meaning unknown |
+| 0x01, 0x13, 0x17 | | also changed when taking and equipping the Curved Sword; meaning unknown |
 
 Object details +0x1c: u8 flag (8 = can be equipped), +0x1d u16 value, +0x1f u16 class. For example
 Staff 4/0, Curved Sword 10/3, Double-Headed Axe 7/6, Moon Mace 11/9.
 
-Object state: picking up the Curved Sword at `CAB1` view 27 changed its state from 3 to 2. In the
-start-of-game saves 55 objects already have state 2, so 2 means "no longer lying in its location"
-rather than "carried"; where the inventory itself is stored is not known yet.
+Object states (byte 0 of the 11-byte record), from saves taken before and after picking things up:
+- 3 = lying in its location. Object hotspots are only active in this state (`0x19172`).
+- 1 = in the satchel; exactly the objects listed in the inventory block have state 1.
+  Taking the Bone changed it from 3 to 1 and put object 20 in slot 7.
+- 2 = taken but not in the satchel: taking and equipping the Curved Sword changed it from 3 to 2.
+  55 objects already have state 2 at the start of the game.
+- 0, 4 and 5 also occur; meaning unknown.
+
+`VARIABLE.OBJ` holds the starting values: `u16 n` (142), n × 11-byte states, n × 41-byte details
+(same layouts as in the save), then 1,278 bytes not decoded yet.
 
 Object numbers match the item names in `SMALLENG.BIN` (4 labels, then the items: 1 = A Wooden
 Shield, 2 = A Staff, …, 5 = Curved Sword) and the sprites in `CURSOR.BIN`.

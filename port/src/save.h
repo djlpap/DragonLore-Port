@@ -7,7 +7,7 @@
 namespace dl {
 
 struct SaveGame {
-    Bytes header;                     // 20 bytes (0x1c3333)
+    Bytes inventory;                  // 20 slots (0x1c3333): object numbers, 0 = empty
     Bytes vars;                       // 144 bytes (0x1cafa2), see the offsets below
     std::vector<Bytes> objects;       // 11-byte records: state, location, ..., u16 number at +9
     std::vector<Bytes> objectDetails; // 41-byte records (equip data at +0x1c)

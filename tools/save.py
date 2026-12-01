@@ -22,7 +22,8 @@ def parse(d):
     if u32(d, 0) != len(d):
         raise ValueError(f'size field {u32(d, 0)} != file size {len(d)}')
     p = 4
-    s['header'] = (p, 20); p += 20
+    s['inventory'] = (p, 20)  # 20 slots (0x1c3333): object numbers, 0 = empty
+    s['inventory_slots'] = list(d[p:p + 20]); p += 20
     s['vars'] = (p, 144); p += 144
     n = u16(d, p)
     s['objects'] = (p, 2 + 11 * n)
@@ -91,5 +92,8 @@ if __name__ == '__main__':
     loc = s['location']
     print('location', loc, locs[loc - 1] if locs and 0 < loc <= len(locs) else '', 'view', s['view'])
     w = s['weapon']
+    if items:
+        print('satchel', ', '.join(f'[{i + 1}] {items[n - 1]}' for i, n in enumerate(s['inventory_slots'])
+                                   if n and n <= len(items)))
     print('equipped', w, items[w - 1] if items and 0 < w <= len(items) else '', 'value', s['weapon_value'],
           'class', s['weapon_class'])

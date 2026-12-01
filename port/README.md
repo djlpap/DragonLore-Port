@@ -81,8 +81,10 @@ old-format videos, T toggles transparency and A toggles accumulating frames.
 
 In `walk`, the mouse shows the game's animated cursor for the hotspot under it and a
 click follows it; the window title says what the hotspot does. The arrow keys turn
-and step, H outlines the hotspots (red = inactive), and PgUp/PgDn step through the
-views in file order. Moving between locations needs `TMP.GAM` and the destination
+and step, H outlines the hotspots (red = inactive), I shows the satchel, and
+PgUp/PgDn step through the views in file order. Taking an object is simplified:
+weapons are equipped and other items go to the first free satchel slot (in the
+game the item goes to the cursor and you place it yourself). Moving between locations needs `TMP.GAM` and the destination
 `.KFG`; doors need `VARIABLE.POR`. Moves with an animation play it (click or Space
 skips). Doors use their state at the start of a new game. Objects, people and other
 scripted hotspots are listed but do nothing yet.

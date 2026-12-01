@@ -26,7 +26,7 @@ SaveGame SaveGame::parse(Span s) {
     if (s.u32(0) != s.n) throw FormatError("save: size field does not match the file size");
     SaveGame g;
     size_t p = 4;
-    g.header = take(s, p, 20);
+    g.inventory = take(s, p, 20);
     g.vars = take(s, p, 144);
     unsigned n = s.u16(p);
     p += 2;

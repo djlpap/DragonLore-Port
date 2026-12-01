@@ -1,5 +1,6 @@
 #include "world.h"
 #include "save.h"
+#include <algorithm>
 #include <cstring>
 
 namespace dl {
@@ -40,6 +41,19 @@ World World::load(const Resources& res) {
     }
     if (auto b = res.tryLoad("VARIABLE.POR")) w.doors = readStateTable(*b, 6);
     if (auto b = res.tryLoad("VARIABLE.BLK")) w.blocks = readStateTable(*b, 5);
+    if (auto b = res.tryLoad("VARIABLE.OBJ")) {
+        // u16 n, n x 11-byte states, n x 41-byte details, then 1278 bytes not decoded yet.
+        Span s(*b);
+        unsigned n = s.u16(0);
+        for (unsigned i = 0; i < n; i++) {
+            Span r = s.sub(2 + 11 * size_t(i), 11);
+            w.objects.emplace_back(r.p, r.p + r.n);
+        }
+        for (unsigned i = 0; i < n; i++) {
+            Span r = s.sub(2 + 11 * size_t(n) + 41 * size_t(i), 41);
+            w.objectDetails.emplace_back(r.p, r.p + r.n);
+        }
+    }
     if (auto b = res.tryLoad("SMALLENG.BIN")) {
         // u16 offset of the strings, then u16-length strings: 4 labels, then items.
         Span s(*b);
@@ -106,6 +120,36 @@ std::string World::itemName(int n) const {
 void World::applySave(const SaveGame& save) {
     doors = save.doors;
     blocks = save.blocks;
+    objects = save.objects;
+    objectDetails = save.objectDetails;
+    std::copy(save.inventory.begin(), save.inventory.end(), inventory.begin());
+    weapon = save.weapon();
+    weaponValue = save.weaponValue();
+    weaponClass = save.weaponClass();
+}
+
+int World::objectState(int n) const {
+    return n >= 1 && size_t(n) <= objects.size() ? objects[size_t(n - 1)][0] : -1;
+}
+
+std::string World::take(int n) {
+    if (objectState(n) != 3) return "nothing to take";
+    std::string name = itemName(n);
+    const Bytes* d = size_t(n) <= objectDetails.size() ? &objectDetails[size_t(n - 1)] : nullptr;
+    if (d && (*d)[0x1c] == 8) {  // can be equipped (0x1a409)
+        objects[size_t(n - 1)][0] = 2;
+        weapon = n;
+        weaponValue = rd16(&(*d)[0x1d]);
+        weaponClass = rd16(&(*d)[0x1f]);
+        return "equipped " + name;
+    }
+    for (auto& slot : inventory)
+        if (slot == 0) {
+            slot = uint8_t(n);
+            objects[size_t(n - 1)][0] = 1;
+            return "took " + name;
+        }
+    return "the satchel is full";
 }
 
 }  // namespace dl

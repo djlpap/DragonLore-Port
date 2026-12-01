@@ -1,6 +1,7 @@
 // Game-wide tables: TMP.GAM (location and animation names) and the per-location
 // state tables from the VARIABLE.* files (starting values for a new game).
 #pragma once
+#include <array>
 #include "bytes.h"
 #include "resources.h"
 
@@ -26,6 +27,19 @@ struct World {
     StateTable blocks;                    // VARIABLE.BLK, 5-byte records
     std::vector<std::string> items;       // SMALLENG.BIN item names; object numbers are 1-based
 
+    // Objects (VARIABLE.OBJ for a new game, or a save): 11-byte state records
+    // (+0 state: 1 = in the inventory, 2 = taken but not in it (e.g. equipped),
+    // 3 = lying in its location; +1 location) and 41-byte details (+0x1c equip
+    // flag 8, +0x1d u16 value, +0x1f u16 class).
+    std::vector<Bytes> objects, objectDetails;
+    std::array<uint8_t, 20> inventory{};  // object numbers, 0 = empty slot
+    int weapon = 0, weaponValue = 0, weaponClass = 0;
+
+    int objectState(int n) const;        // -1 if unknown
+    // Simplified "take": weapons are equipped, other items go to the first free
+    // inventory slot (in the game the item goes to the cursor and the player
+    // places it). Returns a message.
+    std::string take(int n);
     // Loads whatever of TMP.GAM / VARIABLE.POR / VARIABLE.BLK is available.
     static World load(const Resources& res);
 

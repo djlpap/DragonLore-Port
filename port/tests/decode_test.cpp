@@ -64,6 +64,8 @@ int main(int argc, char** argv) {
                 SaveGame g = SaveGame::parse(data);
                 std::printf("%s save loc %d view %d weapon %d %d %d objects %zu globals %zu", name.c_str(), g.location(),
                             g.view(), g.weapon(), g.weaponValue(), g.weaponClass(), g.objects.size(), g.globals.size());
+                std::printf(" inv");
+                for (uint8_t x : g.inventory) std::printf(" %d", x);
                 for (auto& o : g.objects) std::printf(" %d", o[0]);
                 std::printf("\n");
             } else if (ext == "VOC" || ext == "MUS") {

@@ -16,7 +16,8 @@
 //
 // Keys: Esc quit, Space pause, Left/Right previous/next (frame, node, sprite page),
 //       O toggle overlays (loc), T toggle transparency, A toggle accumulate (old HNM).
-//       walk: arrows turn / step, H shows hotspots, PgUp/PgDn step through views.
+//       walk: arrows turn / step, H shows hotspots, I shows the satchel,
+//       PgUp/PgDn step through views.
 #include "hnm.h"
 #include "kfg.h"
 #include "resources.h"
@@ -290,6 +291,8 @@ struct Walk : Mode {
     std::string message;
     std::vector<std::unique_ptr<SpriteBank>> cursors;  // by cursor number (may be null)
     size_t tick = 0;
+    bool showInventory = false;
+    std::vector<SpriteBank> icons;  // CURSOR.BIN: icon for object n is bank n - 1
 
     // Transition animation played before arriving somewhere.
     struct Pending { int location; int view; };
@@ -304,6 +307,9 @@ struct Walk : Mode {
                 try { bank = std::make_unique<SpriteBank>(Span(*b)); } catch (std::exception&) {}
             }
             cursors.push_back(std::move(bank));
+        }
+        if (auto b = res.tryLoad("CURSOR.BIN")) {
+            try { icons = SpriteBank::loadCollection(*b); } catch (std::exception&) {}
         }
         if (save) {
             world.applySave(*save);
@@ -370,6 +376,11 @@ struct Walk : Mode {
     }
     // Whether the engine would offer this hotspot, given the starting state.
     bool active(const Hotspot& h) const {
+        if (h.kind() == Hotspot::kObject) {
+            // 0x19172: only while the object lies in its location (state 3).
+            int st = world.objectState(h.entry());
+            return st < 0 || st == 3;
+        }
         if (h.kind() == Hotspot::kBlock) {
             const Bytes* r = world.record(world.blocks, locNumber, h.entry());
             return r && (*r)[0] != 0;
@@ -424,7 +435,8 @@ struct Walk : Mode {
         }
         case Hotspot::kObject: {
             std::string item = world.itemName(h.entry());
-            t += "object " + std::to_string(h.entry()) + (item.empty() ? "" : " (" + item + ")") + " (needs scripts)";
+            t += "object " + std::to_string(h.entry()) + (item.empty() ? "" : " (" + item + ")");
+            if (h.cursor != kTake) t += " (needs scripts)";
             break;
         }
         default:
@@ -445,6 +457,10 @@ struct Walk : Mode {
             else travel(d.location, d.view, d.animation);
             break;
         }
+        case Hotspot::kObject:
+            if (h.cursor == kTake && world.objectState(h.entry()) == 3) message = world.take(h.entry());
+            else message = describe(h);
+            break;
         default:
             message = describe(h);
         }
@@ -479,6 +495,7 @@ struct Walk : Mode {
             if (auto h = moveWithCursor(want)) follow(*h);
         }
         if (k == SDLK_h) showHotspots = !showHotspots;
+        if (k == SDLK_i) showInventory = !showInventory;
         if (k == SDLK_PAGEDOWN) go((node + 1) % loc->nodeCount());
         if (k == SDLK_PAGEUP) go((node + loc->nodeCount() - 1) % loc->nodeCount());
     }
@@ -501,9 +518,10 @@ struct Walk : Mode {
                             if (x >= 0 && x < kW && y >= 0 && y < kH) s.px[size_t(y) * kW + x] = col;
                 }
             }
+        if (showInventory) { drawInventory(s); return; }
         // Cursor: the hotspot's animated sprite, drawn with its 16 colours in
         // palette slots 80..95 (unused by location views).
-        const Hotspot* h = hotspotAt(mx, my);
+        const Hotspot* h = showInventory ? nullptr : hotspotAt(mx, my);
         int c = h ? cursorFor(*h) : kDefault;
         if (c < 0 || c >= kCursorCount || !cursors[size_t(c)]) c = kDefault;
         if (!cursors[size_t(c)] || cursors[size_t(c)]->size() == 0) return;
@@ -525,8 +543,66 @@ struct Walk : Mode {
             }
         s.blit(px.data(), mx - sp.w / 2, my - sp.h / 2, sp.w, sp.h, true);
     }
+    // Satchel screen: 20 slots in a 5 x 4 grid, replacing the view. Each slot
+    // gets 12 palette entries (16 + 12 * slot); an icon's colours beyond its 12
+    // most used map to the nearest of those.
+    void drawInventory(Screen& s) const {
+        const int cw = 62, ch = 46, x0 = (kW - 5 * cw) / 2, y0 = (kH - 4 * ch) / 2;
+        s.pal = Palette();
+        s.pal.put(1, 6, 5, 4);     // background
+        s.pal.put(2, 30, 24, 14);  // slot frames
+        std::fill(s.px.begin(), s.px.end(), uint8_t(1));
+        for (int i = 0; i < 20; i++) {
+            int cx = x0 + (i % 5) * cw, cy = y0 + (i / 5) * ch;
+            for (int x = cx; x < cx + cw; x++) { s.px[size_t(cy) * kW + x] = 2; s.px[size_t(cy + ch - 1) * kW + x] = 2; }
+            for (int y = cy; y < cy + ch; y++) { s.px[size_t(y) * kW + cx] = 2; s.px[size_t(y) * kW + cx + cw - 1] = 2; }
+            int n = world.inventory[size_t(i)];
+            if (n < 1 || size_t(n) > icons.size() || icons[size_t(n - 1)].size() == 0) continue;
+            const SpriteBank& bank = icons[size_t(n - 1)];
+            const Sprite& sp = bank[0];
+            const Palette& ip = bank.palette();
+            int count[256] = {};
+            for (uint8_t v : sp.pixels) if (v) count[v]++;
+            std::vector<int> used;
+            for (int c = 1; c < 256; c++) if (count[c]) used.push_back(c);
+            std::sort(used.begin(), used.end(), [&](int l, int r) { return count[l] > count[r]; });
+            size_t keep = std::min<size_t>(used.size(), 12);
+            int base = 16 + 12 * i;
+            for (size_t k = 0; k < keep; k++) {
+                const uint8_t* rgb = &ip.rgb[size_t(used[k]) * 3];
+                s.pal.put(base + int(k), rgb[0] >> 2, rgb[1] >> 2, rgb[2] >> 2);
+            }
+            uint8_t map[256] = {};
+            for (size_t u = 0; u < used.size(); u++) {
+                const uint8_t* a = &ip.rgb[size_t(used[u]) * 3];
+                size_t pick = 0;
+                long bestd = -1;
+                for (size_t k = 0; k < keep; k++) {
+                    const uint8_t* b = &ip.rgb[size_t(used[k]) * 3];
+                    long d = 0;
+                    for (int c = 0; c < 3; c++) d += long(a[c] - b[c]) * (a[c] - b[c]);
+                    if (bestd < 0 || d < bestd) { bestd = d; pick = k; }
+                }
+                map[used[u]] = uint8_t(base + int(pick));
+            }
+            int w = std::min(sp.w, cw - 4), hh = std::min(sp.h, ch - 4);
+            int sx = (sp.w - w) / 2, sy = (sp.h - hh) / 2;  // crop large icons around the centre
+            Bytes clip(size_t(w) * hh);
+            for (int y = 0; y < hh; y++)
+                for (int x = 0; x < w; x++) clip[size_t(y) * w + x] = map[sp.pixels[size_t(y + sy) * sp.w + x + sx]];
+            s.blit(clip.data(), cx + (cw - w) / 2, cy + (ch - hh) / 2, w, hh, true);
+        }
+    }
+
     std::string title() const override {
         if (anim) return anim->title() + "  (click or Space skips)";
+        if (showInventory) {
+            std::string t = "satchel:";
+            for (int i = 0; i < 20; i++)
+                if (world.inventory[size_t(i)]) t += " [" + std::to_string(i + 1) + "] " + world.itemName(world.inventory[size_t(i)]);
+            if (world.weapon) t += "  | equipped: " + world.itemName(world.weapon);
+            return t + "  (I closes)";
+        }
         std::string t = locFile;
         if (locNumber) t += " (#" + std::to_string(locNumber) + ")";
         t += "  view " + std::to_string(node + 1) + "/" + std::to_string(loc->nodeCount());
@@ -695,7 +771,10 @@ int main(int argc, char** argv) {
         std::printf("location %d %s, view %d\n", save->location(), w.locationName(save->location()).c_str(), save->view());
         std::printf("equipped %d %s (value %d, class %d)\n", save->weapon(), w.itemName(save->weapon()).c_str(),
                     save->weaponValue(), save->weaponClass());
-        std::printf("%zu objects, %zu globals\n", save->objects.size(), save->globals.size());
+        std::printf("satchel:");
+        for (size_t i = 0; i < save->inventory.size(); i++)
+            if (save->inventory[i]) std::printf(" [%zu] %s", i + 1, w.itemName(save->inventory[i]).c_str());
+        std::printf("\n%zu objects, %zu globals\n", save->objects.size(), save->globals.size());
         return 0;
     }
     if (cmd == "list") {
