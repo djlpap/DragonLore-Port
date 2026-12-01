@@ -330,10 +330,32 @@ struct Walk : Mode {
         locFile = Resources::normalize(file);
         locNumber = world.locationNumber(locFile);
     }
+    std::map<int, PlacedSprite> objectSprites;
+    std::map<int, std::vector<PlacedSprite>> obstacleSprites;
     void go(size_t n) {
         if (n >= loc->nodeCount()) n = 0;
         node = n;
         cur = loc->view(node);
+        objectSprites = loc->objectSprites(node);
+        obstacleSprites = loc->obstacleSprites(node);
+    }
+    // Objects and obstacles drawn over the view, as the engine does (0x1b5dc, 0x1b643).
+    void drawPlaced(Bytes& scr) const {
+        auto nn = navNode();
+        if (!nn) return;
+        for (auto& h : nn->hotspots) {
+            if (h.kind() == Hotspot::kObject && world.objectState(h.entry()) == 3) {
+                auto it = objectSprites.find(h.entry());
+                if (it != objectSprites.end()) View::draw(scr, it->second);
+            } else if (h.kind() == Hotspot::kBlock && active(h)) {
+                auto it = obstacleSprites.find(h.entry());
+                const Bytes* r = world.record(world.blocks, locNumber, h.entry());
+                if (it == obstacleSprites.end() || it->second.empty() || !r) continue;
+                size_t f = (*r)[4];  // 0x1ba34: 1-based; 0 or out of range = frame 1
+                if (f == 0 || f > it->second.size()) f = 1;
+                if (it->second[f - 1].w) View::draw(scr, it->second[f - 1]);
+            }
+        }
     }
     // Moves to `view` (1-based) in `location` (0 = here), after `animation` if any.
     void travel(int location, int view, int animation) {
@@ -504,6 +526,7 @@ struct Walk : Mode {
         s.pal = Palette();
         s.pal.merge(cur.palette);
         s.px = cur.composite();
+        drawPlaced(s.px);
         if (showHotspots)
             if (auto nn = navNode()) {
                 s.pal.put(1, 63, 63, 0);

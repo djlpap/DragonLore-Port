@@ -48,6 +48,14 @@ int main(int argc, char** argv) {
             } else if (ext == "KFG") {
                 Location loc(data);
                 for (size_t i = 0; i < loc.nodeCount(); i++) std::printf("%s %zu %08x\n", name.c_str(), i, fnv(loc.view(i).composite()));
+                for (size_t i = 0; i < loc.nodeCount(); i++) {
+                    for (auto& [id, sp] : loc.objectSprites(i))
+                        std::printf("%s %zu obj %d %d %d %d %d %08x\n", name.c_str(), i, id, sp.x, sp.y, sp.w, sp.h, fnv(sp.pixels));
+                    for (auto& [id, frames] : loc.obstacleSprites(i))
+                        for (size_t f = 0; f < frames.size(); f++)
+                            std::printf("%s %zu blk %d %zu %d %d %d %d %08x\n", name.c_str(), i, id, f, frames[f].x, frames[f].y,
+                                        frames[f].w, frames[f].h, fnv(frames[f].pixels));
+                }
                 for (auto& n : loc.navigation()) {
                     std::printf("%s nav %s %d %d %d %d", name.c_str(), n.name.c_str(), n.x, n.z, n.angle, n.facing);
                     for (auto& h : n.hotspots) {

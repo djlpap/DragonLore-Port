@@ -84,7 +84,8 @@ click follows it; the window title says what the hotspot does. The arrow keys tu
 and step, H outlines the hotspots (red = inactive), I shows the satchel, and
 PgUp/PgDn step through the views in file order. Taking an object is simplified:
 weapons are equipped and other items go to the first free satchel slot (in the
-game the item goes to the cursor and you place it yourself). Moving between locations needs `TMP.GAM` and the destination
+game the item goes to the cursor and you place it yourself). Objects lying in a view
+and obstacles such as spider webs are drawn while they are present. Moving between locations needs `TMP.GAM` and the destination
 `.KFG`; doors need `VARIABLE.POR`. Moves with an animation play it (click or Space
 skips). Doors use their state at the start of a new game. Objects, people and other
 scripted hotspots are listed but do nothing yet.

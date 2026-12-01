@@ -26,11 +26,11 @@ Done:
   doors (`VARIABLE.POR`) and transition animations.
 - Save games: the full layout, with the location, view, satchel, object states and
   equipped weapon decoded; `dlview walk --save` starts from a save.
-- Taking objects and the satchel (simplified).
+- Objects and obstacles drawn in views; taking objects and the satchel (simplified).
 - `dlview`, which plays videos, lets you walk around a location, and browses sprites and sounds.
 
 Next:
-- Objects drawn in views, using and combining items, the remaining state tables and the `COND*`
+- Using items and clearing obstacles, the remaining state tables and the `COND*`
   scripts, dialogue trees and combat.
 
 ## How the decoders are checked

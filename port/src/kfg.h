@@ -1,6 +1,7 @@
 // Locations (*.KFG): a set of pre-rendered viewpoints ("nodes").
 #pragma once
 #include "bytes.h"
+#include <map>
 
 namespace dl {
 
@@ -10,12 +11,21 @@ struct Overlay {
     Bytes pixels;    // 0 = transparent
 };
 
+// A sprite placed in a view: objects lying there (node field +8) and obstacle
+// frames (node field +12). 0 = transparent.
+struct PlacedSprite {
+    int x = 0, y = 0, w = 0, h = 0;
+    Bytes pixels;
+};
+
 struct View {
     Palette palette;        // entries 96..255
     Bytes background;       // 320x200
     std::vector<Overlay> overlays;
     // Background with all overlays drawn in depth order.
     Bytes composite() const;
+    // Draws a sprite on top (objects and obstacles go over the overlays).
+    static void draw(Bytes& screen, const PlacedSprite& s);
 };
 
 // Hotspot cursor numbers (TALES.EXE pointer table 0x1c4583).
@@ -39,7 +49,7 @@ struct Hotspot {
     enum Kind {
         kVideo,    // byte10 == FF: VARIABLE.VID entry byte11
         kObject,   // bytes 9-10 == 0: VARIABLE.OBJ object byte11
-        kBlock,    // byte9 == FF: VARIABLE.BLK entry byte11 (active only if its state != 0)
+        kBlock,    // byte9 == FF: obstacle, VARIABLE.BLK entry byte11 (active only if its state != 0)
         kDoor,     // byte12 == FF: VARIABLE.POR door byte9 (usable if its state == 0)
         kMove,     // bytes 11-12 == 0: view byte9, location byte10, animation byte13
         kUnknown
@@ -75,6 +85,12 @@ public:
     size_t nodeCount() const { return nodes_.size(); }
     View view(size_t node) const;  // node is 0-based
     const std::vector<NavNode>& navigation() const { return nav_; }
+    // Objects lying in the view, by object number (drawn while the object's
+    // state is 3; TALES.EXE 0x1b5dc / 0x1b9f1).
+    std::map<int, PlacedSprite> objectSprites(size_t node) const;
+    // Obstacle frames by VARIABLE.BLK entry (drawn while the entry is active,
+    // frame = BLK record byte 4; 0x1b643 / 0x1ba34). A frame may be empty (w == 0).
+    std::map<int, std::vector<PlacedSprite>> obstacleSprites(size_t node) const;
 
     // Raw global blocks (still being decoded): g0 = probably the node graph,
     // g1 = per-node parameters, g2 = 8000-byte map.

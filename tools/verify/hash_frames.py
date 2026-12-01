@@ -47,6 +47,15 @@ for path in sys.argv[1:]:
                         v = o['pixels'][r * o['w'] + c]; x = o['x'] + c
                         if v and 0 <= x < 320: scr[y * 320 + x] = v
             print(f'{name} {n} {fnv(scr):08x}')
+        for i in range(len(k.nodes)):
+            for oid, sp in sorted(k.object_sprites(i).items()):
+                print(f"{name} {i} obj {oid} {sp['x']} {sp['y']} {sp['w']} {sp['h']} {fnv(sp['pixels']):08x}")
+            for bid, frames in sorted(k.block_sprites(i).items()):
+                for f, sp in enumerate(frames):
+                    if sp is None:
+                        print(f"{name} {i} blk {bid} {f} 0 0 0 0 {fnv(b''):08x}")
+                    else:
+                        print(f"{name} {i} blk {bid} {f} {sp['x']} {sp['y']} {sp['w']} {sp['h']} {fnv(sp['pixels']):08x}")
         for n in k.navigation():
             hs = ''.join(f" [{h['x']} {h['y']} {h['w']} {h['h']} {h['cursor']} {h['target']} {h['extra'].hex()}]"
                          for h in n['hotspots'])

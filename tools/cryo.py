@@ -242,6 +242,41 @@ class Kfg:
                               hotspots=hs))
         return nodes
 
+    def object_sprites(self, n):
+        """Objects lying in view n (node field +8, drawn by 0x1b9f1 when the
+        object's state is 3): {object number: dict(x, y, w, h, pixels)}.
+        List: u16 count, count x {u16 id, u32 file offset, u16 size}, data.
+        Data: u16 size, u16 x, u8 y, u8 -, u16 w, u8 h, u8 -, w*h raw pixels."""
+        d = self.d; o = self.nodes[n][2]; out = {}
+        for i in range(u16(d, o)):
+            e = o + 2 + 8 * i
+            p = u32(d, e + 2)
+            w, h = u16(d, p + 6), d[p + 8]
+            out[u16(d, e)] = dict(x=u16(d, p + 2), y=d[p + 4], w=w, h=h, pixels=d[p + 10:p + 10 + w * h])
+        return out
+
+    def block_sprites(self, n):
+        """Characters/scenery for BLK hotspots in view n (node field +12, drawn
+        by 0x1ba34 while the VARIABLE.BLK entry is active):
+        {entry: [frame, ...]} with frame = dict(x, y, w, h, pixels) or None.
+        Data: u16 count, count x {u16 offset, u16 ?}; frame at offset:
+        u16 size, u16 x, u8 y, u8 -, u16 w, u8 h, u8 -, packed image (HSQ or RLE/LZ).
+        The frame drawn is BLK record byte 4 (1-based; 0 or too large = frame 1)."""
+        d = self.d; o = self.nodes[n][3]; out = {}
+        for i in range(u16(d, o)):
+            e = o + 2 + 8 * i
+            b = u32(d, e + 2)
+            frames = []
+            for f in range(u16(d, b)):
+                p = b + u16(d, b + 2 + 4 * f)
+                w, h = u16(d, p + 6), d[p + 8]
+                if not w or not h:
+                    frames.append(None); continue
+                px = unhsq(d, p + 10) if hsq_header_ok(d, p + 10) else unpack_rle_lz(d, p + 10)
+                frames.append(dict(x=u16(d, p + 2), y=d[p + 4], w=w, h=h, pixels=px[:w * h]))
+            out[u16(d, e)] = frames
+        return out
+
     def view(self, n):
         """Returns (palette{96..255}, background 320x200 bytes, overlays).
         overlays: list of dict(x, y, w, h, depth, pixels). Colour 0 = transparent."""

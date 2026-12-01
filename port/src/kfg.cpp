@@ -59,7 +59,7 @@ const char* cursorSpriteFile(int c) {
 }
 
 const char* hotspotKindName(Hotspot::Kind k) {
-    static const char* names[] = {"video", "object", "block", "door", "move", "unknown"};
+    static const char* names[] = {"video", "object", "obstacle", "door", "move", "unknown"};
     return names[k];
 }
 
@@ -96,6 +96,74 @@ View Location::view(size_t node) const {
     std::stable_sort(v.overlays.begin(), v.overlays.end(),
                      [](const Overlay& l, const Overlay& r) { return l.depth < r.depth; });
     return v;
+}
+
+std::map<int, PlacedSprite> Location::objectSprites(size_t node) const {
+    // u16 count, count x {u16 id, u32 file offset, u16 size}; data: u16 size,
+    // u16 x, u8 y, u8 -, u16 w, u8 h, u8 -, w*h raw pixels.
+    Span s(d_);
+    size_t o = nodes_.at(node).list1;
+    std::map<int, PlacedSprite> out;
+    unsigned n = s.u16(o);
+    for (unsigned i = 0; i < n; i++) {
+        size_t e = o + 2 + 8 * size_t(i);
+        size_t p = s.u32(e + 2);
+        PlacedSprite sp;
+        sp.x = s.u16(p + 2);
+        sp.y = s.u8(p + 4);
+        sp.w = s.u16(p + 6);
+        sp.h = s.u8(p + 8);
+        Span px = s.sub(p + 10, size_t(sp.w) * sp.h);
+        sp.pixels.assign(px.p, px.p + px.n);
+        out[s.u16(e)] = std::move(sp);
+    }
+    return out;
+}
+
+std::map<int, std::vector<PlacedSprite>> Location::obstacleSprites(size_t node) const {
+    // u16 count, count x {u16 id, u32 file offset, u16 size}; data: u16 frames,
+    // frames x {u16 offset, u16 ?}; frame: u16 size, u16 x, u8 y, u8 -, u16 w,
+    // u8 h, u8 -, packed image.
+    Span s(d_);
+    size_t o = nodes_.at(node).list2;
+    std::map<int, std::vector<PlacedSprite>> out;
+    unsigned n = s.u16(o);
+    for (unsigned i = 0; i < n; i++) {
+        size_t e = o + 2 + 8 * size_t(i);
+        size_t b = s.u32(e + 2);
+        std::vector<PlacedSprite> frames;
+        unsigned fc = s.u16(b);
+        for (unsigned f = 0; f < fc; f++) {
+            size_t p = b + s.u16(b + 2 + 4 * size_t(f));
+            PlacedSprite sp;
+            sp.w = s.u16(p + 6);
+            sp.h = s.u8(p + 8);
+            if (sp.w && sp.h) {
+                sp.x = s.u16(p + 2);
+                sp.y = s.u8(p + 4);
+                sp.pixels = decodePacked(s, p + 10);
+                if (sp.pixels.size() < size_t(sp.w) * sp.h) throw FormatError("obstacle frame too small");
+                sp.pixels.resize(size_t(sp.w) * sp.h);
+            } else {
+                sp.w = sp.h = 0;
+            }
+            frames.push_back(std::move(sp));
+        }
+        out[s.u16(e)] = std::move(frames);
+    }
+    return out;
+}
+
+void View::draw(Bytes& scr, const PlacedSprite& o) {
+    for (int r = 0; r < o.h; r++) {
+        int y = o.y + r;
+        if (y < 0 || y >= 200) continue;
+        for (int c = 0; c < o.w; c++) {
+            int x = o.x + c;
+            uint8_t px = o.pixels[size_t(r) * o.w + c];
+            if (px && x >= 0 && x < 320) scr[size_t(y) * 320 + x] = px;
+        }
+    }
 }
 
 Bytes View::composite() const {

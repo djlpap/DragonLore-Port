@@ -139,7 +139,14 @@ u16 header_size, then u32 table (offsets are absolute in the file):
   +0 view block      u32 size + data (loaded at 0x997f0, read at 0x24b1a)
   +4 actor block     12-byte header {u16 size, 3-char name, ..., u16 size2, 3-char name}
                      + data for a character at this node (e.g. GEAN)           🟡
-  +8, +12 lists      u16 n, n x {u16 id, u32 (runtime pointer), u16 size}, then data ❌
+  +8  objects        u16 n, n x {u16 object number, u32 file offset, u16 size}, then data:
+                     u16 size, u16 x, u8 y, u8 -, u16 w, u8 h, u8 -, w*h raw pixels (0 = transparent)
+                     drawn while the object's state is 3 (0x1b5dc, 0x1b9f1)               ✅
+  +12 obstacles      u16 n, n x {u16 VARIABLE.BLK entry, u32 file offset, u16 size}, then data:
+                     u16 frames, frames x {u16 offset, u16 ?}; frame: u16 size, u16 x, u8 y,
+                     u8 -, u16 w, u8 h, u8 -, packed image (HSQ or RLE/LZ) at +10
+                     drawn while the BLK entry is active; frame = BLK record byte 4 (1-based,
+                     0 or too large = 1) (0x1b643, 0x1ba34)                               ✅
 the table ends at the first entry that is 0 or >= g0
 ```
 View block:
@@ -152,6 +159,8 @@ at T: u16 base_delta, u16 count, count x 16-byte overlay:
       pixels = decompress(view + T + base_delta + data_offset), w*h, 0 = transparent
 ```
 Overlays are the foreground objects (tables, benches, chimney). Draw them in `depth` order so characters can stand between them.
+Draw order: background, overlays, then the objects (+8) and obstacles (+12) on top. For example
+the Curved Sword lies in the cart in `CAB1` view 27 and the Bone in the doghouse in `PAT1` view 42.
 Colours 16–95 come from the interface palette (`0x1ca732`), not from the KFG.
 
 ### Navigation table (block g1) ✅
@@ -176,7 +185,7 @@ over the view's hotspots; the first hotspot under the mouse wins:
 |---|---|---|---|
 | 1 | p10 = FF | video | `VARIABLE.VID` entry p11 (table `0x1c3ee3`, handler `0x146d5`) ❌ |
 | 2 | p9 = 0 and p10 = 0 | object | `VARIABLE.OBJ` object p11 (table `0x1c3ed7`) ❌ |
-| 3 | p9 = FF | block | `VARIABLE.BLK` entry p11 (table `0x1c3edf`); only active while its state byte is non-zero ❌ |
+| 3 | p9 = FF | obstacle | `VARIABLE.BLK` entry p11 (table `0x1c3edf`); only active while its state byte is non-zero. Its sprite comes from the view's +12 list, e.g. the spider webs on the road in `CARU` ❌ (what clicking does) |
 | 4 | p12 = FF, p10 = p11 = 0 | door | `VARIABLE.POR` door p9 (table `0x1c3ee7`): if the door's state is 0, go to its view/location/animation (handler `0x1980e`); a closed door shows the default cursor |
 | 5 | p11 = p12 = 0 | move | go to view p9 in location p10 (0 = this one), playing animation p13 first if non-zero (handler `0x1979b`) |
 
@@ -271,7 +280,7 @@ DRAGON1 has 1,648 files and DRAGON2 has 1,513. 1,282 names are on both; the 225 
   ```
   u16 n_locations (124), then per location: u16 k, k x u16 (skipped by the loader), k x record
   POR record (6 bytes): u8 state (0 = open), u8 ?, u8 ?, u8 view, u8 location, u8 animation
-  BLK record (5 bytes): u8 state (non-zero = hotspot active), 4 bytes ?
+  BLK record (5 bytes): u8 state (non-zero = obstacle present), u8 ?, u8 ?, u8 ?, u8 frame to draw
   ```
   These hold the starting values for a new game; save files hold the live state.
 - `TMP.GAM` 🟡: the world table, loaded at `0x1bc3b`:
