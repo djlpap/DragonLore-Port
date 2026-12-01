@@ -108,8 +108,9 @@ attacked it fights back, and its blows take your life. Life bars appear at the t
 on the left). A character whose life runs out dies, its death script runs (the farmer's
 opens a door and costs balance), and clicking the body takes what it carried. If your
 life runs out, Enter starts a new game. Combat messages are also printed on the console.
-The weapon swing animations (`AR\*.HNM`) are drawn if available, but their frame
-numbering is not confirmed yet. Characters need `MO\*.HNM`, `TMP.GAM`,
+The weapon swing (`AR\*.HNM`) is drawn over the view, and a blow that does damage
+leaves a blood splash where it struck. The mouse cursor is hidden during a swing,
+because the weapon's colours share palette slots with it. Characters need `MO\*.HNM`, `TMP.GAM`,
 `VARIABLE.MON` and `TRIG`. Characters that follow longer paths walk along them, but
 the timing (about 10 steps a second) is an estimate. Taking an object puts it on the cursor, as in the game. In the satchel, click a slot
 to put the held object there or to pick an object up; E equips the held object if it

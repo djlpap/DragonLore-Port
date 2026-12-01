@@ -49,6 +49,24 @@ def contest(rng, attacker, defender):
     return a - d >= 0
 
 
+def hit_axis(r, length, b0, b1):
+    """0x18521, one axis: where a swing's hit rectangle (r, length) struck a
+    character box spanning b0..b1 (the game's own rule, not quite the overlap's middle)."""
+    if r - b0 >= 0:
+        if r + length - b1 < 0:
+            return (length >> 1) + r
+        return ((b1 - r) & 0xFFFF) // 2 + r
+    if r + length - b1 < 0:
+        return (length >> 1) + r
+    return ((r + length - b0) & 0xFFFF) // 2 + b0
+
+
+def swing_effect(weapon_record):
+    """The weapon's blood splash: the 5th entry at +0x3d, (first frame, frames), 1-based
+    in the AR\\ animation; drawn centred on the hit point when a blow does damage."""
+    return struct.unpack_from('<HH', weapon_record, 0x3d + 40)
+
+
 class Game:
     def __init__(self, data, save=None):
         rd = lambda n: open(os.path.join(data, n), 'rb').read()

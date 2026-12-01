@@ -667,6 +667,7 @@ struct Walk : Mode {
     // Combat messages go to the title bar and the console.
     void say(const std::string& m) { message = m; std::fprintf(stderr, "combat: %s\n", m.c_str()); }
     Swing swing;
+    Splash splash;
     std::unique_ptr<Hnm> weaponHnm;   // AR\ animation of the weapon in hand, if available
     int weaponHnmClass = -1;
     bool playerDead = false;
@@ -774,9 +775,9 @@ struct Walk : Mode {
     }
     // The player's weapon reached the character (0x1843a): its CONDHIT script, then
     // the roll (0x13895): a hit hurts it (state 14) or kills it (state 12), a miss is parried (19).
-    void playerStrikes() {
+    bool playerStrikes() {
         runMonsterScript(world.hitScripts, 0x25, "CONDHIT script");
-        if (!actor || actor->dead()) return;
+        if (!actor || actor->dead()) return false;
         Actor& a = *actor;
         a.engaged = true;
         faceCamera();
@@ -788,10 +789,11 @@ struct Walk : Mode {
             say("you hit " + foeName() + ": -" + std::to_string(d));
             if (f.life <= 0) { a.engaged = false; a.setState(12); }
             else setFoeState(14);
-        } else {
-            say(foeName() + " parries");
-            setFoeState(19);
+            return d > 0;
         }
+        say(foeName() + " parries");
+        setFoeState(19);
+        return false;
     }
     void swingTick() {
         if (!swing.active() || !swing.step() || !swing.atHit()) return;
@@ -801,7 +803,9 @@ struct Walk : Mode {
         int x0 = std::max(b.x, 0), x1 = std::min(b.x + b.w, kW), y0 = std::max(b.y, 0), y1 = std::min(b.y + b.h, kH);
         if (!(x1 > swing.hx && x0 < swing.hx + swing.hw && y1 > swing.hy && y0 < swing.hy + swing.hh)) return;
         if (!foeWithin(weaponReach(world))) { say(foeName() + " is out of reach"); return; }
-        playerStrikes();
+        int px = 0, py = 0;
+        hitPoint(swing, x0, x1, y0, y1, px, py);
+        if (playerStrikes()) splash = Splash::start(world, px, py);
     }
     // Clicking a dead character takes what it carried, one object at a time (0x1a0c7).
     void searchBody() {
@@ -822,6 +826,7 @@ struct Walk : Mode {
         world = World::load(res);
         playerDead = false;
         swing = Swing();
+        splash = Splash();
         loadLocation(file);
         go(0);
         say("new game");
@@ -995,6 +1000,7 @@ struct Walk : Mode {
         }
         // Characters move at about 10 engine ticks per second (an estimate).
         if (tick % 2 == 0) actorTick();
+        if (splash.active()) splash.step();
         swingTick();
         if (hurtFlash > 0) hurtFlash--;
     }
@@ -1057,13 +1063,21 @@ struct Walk : Mode {
         drawActor(s.px);
         drawPlaced(s.px);
         loadWeapon();
-        if (weaponHnm && swing.active() && swing.frame() >= 1 && size_t(swing.frame()) <= weaponHnm->frameCount()) {
-            // Frame numbering of the AR\ animations is not confirmed (needs a sample file).
-            try {
-                Image f = weaponHnm->frame(size_t(swing.frame() - 1));
-                s.pal.merge(weaponHnm->palette());
-                if (f.w) s.blit(f.pixels.data(), f.x, f.y, f.w, f.h, true);
-            } catch (std::exception&) {}
+        // The weapon (AR\\*.HNM, colours 64..95): the swing, and the blood where a blow
+        // landed, centred on the hit point. Frame numbers are 1-based (index = number - 1).
+        if (weaponHnm) {
+            auto drawWeapon = [&](int number, bool centred, int cx, int cy) {
+                if (number < 1 || size_t(number) > weaponHnm->frameCount()) return;
+                try {
+                    Image f = weaponHnm->frame(size_t(number - 1));
+                    if (!f.w) return;
+                    int x = centred ? cx - f.w / 2 : f.x, y = centred ? cy - f.h / 2 : f.y;
+                    s.blit(f.pixels.data(), x, y, f.w, f.h, true);
+                } catch (std::exception&) {}
+            };
+            s.pal.merge(weaponHnm->palette());
+            if (splash.active()) drawWeapon(splash.frame(), true, splash.x, splash.y);
+            if (swing.active()) drawWeapon(swing.frame(), false, 0, 0);
         }
         // Life bars while fighting: yours on the left, the character's on the right.
         if (actor && (actor->engaged || actor->state == 12 || hurtFlash > 0 || world.life < world.maxLife)) {
@@ -1096,6 +1110,8 @@ struct Walk : Mode {
                 }
             }
         if (showInventory) { drawInventory(s); return; }
+        // The weapon uses colours 64..95, which the cursor would overwrite: no cursor mid-swing.
+        if (weaponHnm && (swing.active() || splash.active())) return;
         // Cursor: the hotspot's animated sprite, drawn with its 16 colours in
         // palette slots 80..95 (unused by location views).
         if (world.held && size_t(world.held) <= icons.size() && icons[size_t(world.held - 1)].size()) {

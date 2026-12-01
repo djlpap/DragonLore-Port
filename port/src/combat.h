@@ -58,6 +58,19 @@ struct Swing {
     // Next frame; false when the swing is over.
     bool step();
 };
+// 0x18521: where a swing struck a character whose (clipped) box spans x0..x1, y0..y1:
+// on each axis, a point between the hit rectangle and the box, as the game computes it.
+void hitPoint(const Swing& s, int x0, int x1, int y0, int y1, int& hx, int& hy);
+// The weapon's hit effect (blood), from the 5th entry at weapon record +0x3d:
+// {u16 first frame, u16 frames}, 1-based (DAGE: 121, 8). Played, centred on the hit point
+// (0x17f12), when a blow does damage (0x13901 / 0x18422).
+struct Splash {
+    int first = 0, frames = 0, counter = 0, x = 0, y = 0;
+    bool active() const { return frames != 0; }
+    int frame() const { return first + counter; }   // 1-based
+    static Splash start(const World& w, int x, int y);
+    void step() { if (++counter >= frames) *this = Splash(); }
+};
 // The weapon's reach (VARIABLE.ARM +6, engine units) for the hit test, 0 if none.
 int weaponReach(const World& w);
 

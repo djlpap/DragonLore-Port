@@ -180,7 +180,7 @@ Variables used by scripts (offsets in the save's 144-byte block): life +0x23, ma
 looks like the Wisdom/Force balance Chen Lai talks about), object on the cursor +0x4b (with the holding flag
 at +0x00).
 
-## Combat ✅ rules / 🟡 the character's moves / ❌ weapon animations
+## Combat ✅ rules and weapon animations / 🟡 the character's moves
 Python reference `tools/combat.py`, port `port/src/combat.*`; `dlview fight LOC.KFG` and `combat.py`
 print the same blow-by-blow report.
 
@@ -203,8 +203,17 @@ print the same blow-by-blow report.
   at +0xd four swing zones {u16 first frame, u16 frames, s16 x, y, w, h}: a click inside a zone starts
   that swing (`0x183b7`); at +0x3d four {u16 hit frame, s16 x, y, w, h}: on the frame where frame + 2
   = hit frame, the swing hits a character whose screen box overlaps that rectangle (`0x1843a`).
-  The swing plays frames first + 1 .. first + frames (`0x17d25`). Clicking with a weapon in hand
-  swings it (`0x194c0`).
+  The swing plays frames first + 1 .. first + frames (`0x17d25`), 1-based in `AR\<name>`
+  (index = number − 1; frame 1 is empty), each drawn at its own x, y with colour 0 transparent.
+  Clicking with a weapon in hand swings it (`0x194c0`). The 5th entry at +0x3d is the hit effect,
+  {u16 first frame, u16 frames} (DAGE: 121, 8; EPEE: 121, 7; a blood splash): when a blow does damage
+  (`0x13901`) it plays centred (`0x17f12`) on the hit point, which on each axis is (`0x18521`):
+  rectangle inside the box → its middle; rectangle starting inside the box and running past it →
+  midway from its start to the box's end; starting before the box and ending inside → its middle;
+  covering the box → midway from the box's start to the rectangle's end.
+- **`AR\*.HNM`**: old-style HNM with a palette for colours 64..95; 30 frames per swing zone
+  (DAGE, EPEE: 4 zones, frames 1..120, then the splash frames; MAIN, the bare hand: 4 zones of
+  20, 20, 20 and 19 frames, then a 7-frame splash from 81).
 - **Combat events** (variable +0x21, handlers at `0x1c422d`, run by `0x1f90a`): 1..3 the character's
   attack animations 2..4 strike, on the frame given by the u16 at monster type +0x5f + 4 × (anim − 1)
   (`0x12d08`): roll, damage, then its `CONDTAPE.MON` script; 5 the player's blow lands (damage);

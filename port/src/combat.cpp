@@ -113,6 +113,33 @@ bool Swing::step() {
     return true;
 }
 
+static int hitAxis(int r, int len, int b0, int b1) {
+    if (r - b0 >= 0) {
+        if (r + len - b1 < 0) return (len >> 1) + r;
+        return int(uint16_t(b1 - r) >> 1) + r;
+    }
+    if (r + len - b1 < 0) return (len >> 1) + r;
+    return int(uint16_t(r + len - b0) >> 1) + b0;
+}
+
+void hitPoint(const Swing& s, int x0, int x1, int y0, int y1, int& hx, int& hy) {
+    hx = hitAxis(s.hx, s.hw, x0, x1);
+    hy = hitAxis(s.hy, s.hh, y0, y1);
+}
+
+Splash Splash::start(const World& w, int x, int y) {
+    Splash sp;
+    int c = w.weaponClass;
+    if (c < 1 || size_t(c) > w.weaponRecords.size()) return sp;
+    Span e = Span(w.weaponRecords[size_t(c - 1)]).sub(0x3d + 40, 4);
+    if (e.u16(0) == 0 || e.u16(2) == 0) return sp;
+    sp.first = e.u16(0);
+    sp.frames = e.u16(2);
+    sp.x = x;
+    sp.y = y;
+    return sp;
+}
+
 int weaponReach(const World& w) {
     int c = w.weaponClass;
     return c >= 1 && size_t(c) <= w.weapons.size() ? w.weapons[size_t(c - 1)][3] : 0;
