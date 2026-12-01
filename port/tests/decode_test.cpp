@@ -1,0 +1,62 @@
+// Prints an FNV-1a hash of every decoded image in the given files, in the same
+// format as tools/verify/hash_frames.py, so the C++ port can be checked against
+// the Python reference decoders (which are checked against TALES.EXE).
+// usage: decode_test FILE...
+#include "hnm.h"
+#include "kfg.h"
+#include "sprite.h"
+#include "sound.h"
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+
+using namespace dl;
+
+static uint32_t fnv(const Bytes& b) {
+    uint32_t h = 2166136261u;
+    for (uint8_t c : b) { h ^= c; h *= 16777619u; }
+    return h;
+}
+
+static std::string upperExt(const std::string& path) {
+    auto dot = path.rfind('.');
+    std::string e = dot == std::string::npos ? "" : path.substr(dot + 1);
+    for (char& c : e) c = char(toupper(static_cast<unsigned char>(c)));
+    return e;
+}
+
+int main(int argc, char** argv) {
+    int failures = 0;
+    for (int a = 1; a < argc; a++) {
+        std::string path = argv[a];
+        std::ifstream in(path, std::ios::binary);
+        Bytes data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::string name = path.substr(path.find_last_of("/\\") + 1);
+        std::string ext = upperExt(path);
+        try {
+            if ((ext == "HNM" || ext == "LIP") && Hnm4::detect(data)) {
+                Hnm4 v(data);
+                for (uint32_t i = 0; v.next(); i++) std::printf("%s %u %08x\n", name.c_str(), i, fnv(v.image()));
+            } else if (ext == "HNM" || ext == "LIP") {
+                Hnm h(data);
+                for (size_t i = 0; i < h.frameCount(); i++) {
+                    Image im = h.frame(i);
+                    std::printf("%s %zu %d %d %d %d %08x\n", name.c_str(), i, im.x, im.y, im.w, im.h, fnv(im.pixels));
+                }
+            } else if (ext == "KFG") {
+                Location loc(data);
+                for (size_t i = 0; i < loc.nodeCount(); i++) std::printf("%s %zu %08x\n", name.c_str(), i, fnv(loc.view(i).composite()));
+            } else if (ext == "SPR") {
+                SpriteBank b(data);
+                for (size_t i = 0; i < b.size(); i++) std::printf("%s %zu %08x\n", name.c_str(), i, fnv(b[i].pixels));
+            } else if (ext == "VOC" || ext == "MUS") {
+                Pcm p = decodeVoc(data);
+                std::printf("%s 0 %d %zu %08x\n", name.c_str(), p.rate, p.samples.size(), fnv(p.samples));
+            }
+        } catch (std::exception& e) {
+            std::printf("%s ERROR %s\n", name.c_str(), e.what());
+            failures++;
+        }
+    }
+    return failures ? 1 : 0;
+}

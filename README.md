@@ -1,1 +1,48 @@
 # DragonLore-Port
+
+A port of **Dragon Lore: The Legend Begins** (Cryo Interactive, 1994) to modern systems
+in C++ and SDL2, built by reverse-engineering the original DOS executable `TALES.EXE`.
+
+No game data is included. The port reads the files from your own copy of the game: the
+CD archives `DRAGON1` / `DRAGON2`, or loose files extracted from them.
+
+## Contents
+
+| Path | What it is |
+|---|---|
+| [`FORMATS.md`](FORMATS.md) | The game's file formats, with code addresses in `TALES.EXE` |
+| [`port/`](port/README.md) | C++/SDL2 port: file access, all decoders, and the `dlview` data viewer |
+| `tools/` | Python reference decoders and research tools |
+| `tools/verify/` | Checks: the original decompressor run under an emulator, and C++-vs-Python output hashes |
+
+## Status
+
+Done:
+- Reading the CD archives, with the same fallback to loose files on disk as the game.
+- Decoding the old Cryo HNM video and its two compression schemes, the HNM4 cutscene
+  format, the KFG location views with their foreground overlays, sprite banks, the font,
+  VOC/MUS audio, sound banks, GLD sound cues and PLS lip-sync.
+- `dlview`, which plays videos, steps through location views and browses sprites and sounds.
+
+Next:
+- How location views connect (navigation).
+- The script and state tables (`VARIABLE.*`, `COND*`), saves, dialogue trees and combat.
+
+## How the decoders are checked
+
+1. `tools/le_load.py` loads `TALES.EXE` into memory, and `tools/verify/emu_decomp.py` runs
+   the game's own decompressor under the Unicorn emulator, comparing every frame
+   byte-for-byte with the Python decoder.
+2. `port/tests/decode_test` and `tools/verify/hash_frames.py` hash every decoded frame,
+   view, sprite and sound. The C++ and Python outputs must be identical.
+
+The HNM4 decoder is checked visually only, because its code relies on segment registers
+that the emulator setup doesn't reproduce.
+
+## Python tools
+
+Need Python 3 with Pillow; the emulator check also needs `unicorn`.
+```bash
+python3 tools/archive.py DRAGON1 list
+python3 tools/extract.py GAME_DIR OUT_DIR
+```

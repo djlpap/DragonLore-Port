@@ -1,0 +1,16 @@
+port/build/
+__pycache__/
+*.pyc
+# Never commit game data
+*.HNM
+*.KFG
+*.SPR
+*.VOC
+*.MUS
+*.SND
+*.LIP
+*.GLD
+*.PLS
+DRAGON1
+DRAGON2
+*.EXE

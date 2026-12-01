@@ -1,0 +1,177 @@
+# Dragon Lore (Cryo, 1994): file formats
+
+Engine: `TALES.EXE` is a Watcom C plus hand-written 386 assembly program that runs under DOS/4GW (LE format).
+Object 1 (code) is loaded at `0x10000`, and object 2 (data and BSS) at `0x30000`.
+`tools/le_load.py` builds a flat memory image with all relocations applied, so the addresses below match it.
+
+All values are little-endian. Status: ✅ = decoder written and verified, 🟡 = partly understood, ❌ = not yet known.
+
+## Palette block (shared by HNM, SPR and probably KFG) ✅
+```
+repeat:
+  u8 first_index, u8 count (0 = 256)
+  count × (u8 r, u8 g, u8 b)        6-bit VGA values (0..63)
+until first_index == 0xFF && count == 0xFF
+optional 0xFF pad byte to reach an even offset
+```
+A file only carries part of the palette. The missing entries come from the palette currently on screen.
+
+## HNM animation (`*.HNM`) ✅
+```
+u16  header_size
+     palette block
+u32  frame_offset[]   (relative to header_size; runs to header_size; last entry = end-of-file marker)
+frame:
+  u16 frame_size (includes this field)
+  u16 width | flags<<9     bit 0x400 (flags&2): full screen, no x/y prefix
+  u8  height
+  u8  mode                 0xFE: blit opaque to the screen; any other value goes to a back buffer, blitted with colour 0 transparent
+  payload (6-byte header + data):
+    if sum(header bytes) & 0xFF == 0xAB  -> HSQ  (cryo.unhsq)
+    else                                 -> RLE/LZ (cryo.unpack_rle_lz)
+  decoded = [u16 x, u16 y] (unless full screen) + width*height pixels
+```
+A frame of size 0×0 (`06 00 00 02 00 fe`) is an empty placeholder.
+Engine code: header parsing at `0x23d34`, decompressor dispatch at `0x24bfb`.
+
+### HSQ codec (`0x24c1d`) ✅
+The LZ77 codec Cryo also used in *Dune*.
+The 6-byte header is a 24-bit output size, a 16-bit packed size, and a checksum byte.
+Control bits are read LSB-first from 16-bit words.
+
+### RLE/LZ codec (`0x24cd8`) ✅
+Header: `u16 out_size, u16 lit_size, u8 flags, u8 unused`.
+- flags `0x04`: no x/y prefix.
+- flags `0x40`: add `0x80` to non-zero literals. The original does this by patching the immediates at `0x24f17` and `0x24f45` through DPMI alias selectors.
+- flags `0x80`: use run-code table B.
+
+Stage 1 (`0x24ee8`) unpacks `lit_size` literal bytes. Each token is either a 7-bit literal, or a back-reference whose length and offset LSB are packed into a shared nibble byte.
+
+Stage 2 reads control bits MSB-first from 16-bit words with a sentinel bit:
+- `0` copies one literal.
+- `1` reads a value `v`, then a run code:
+  - table A: `0`→2, `10`→3, `110`→4, `111`→end check, then a long run
+  - table B: `0`→long run, `10`→2, `110`→3, `111`→end check, then 4
+
+Long-run lengths use a pending-nibble scheme. See `cryo.unpack_rle_lz`.
+
+**Verification:** `tools/verify/emu_decomp.py` runs the original routine under Unicorn.
+All 494 frames in the sample files match the Python output byte-for-byte.
+
+## Sprite bank (`SP\*.SPR`, `MN\*.SPR`) ✅
+```
+u16 header_size, palette block, u16 offset[] (relative to header_size, count = offset[0]/2)
+sprite: u16 width, u8 height, u8 0xFF, width*height raw pixels (0 = transparent)
+```
+These are the animated dragon cursors (look, talk, take, use, sword and so on) and the menu runes.
+
+## Text
+- `SMALLxxx.BIN` 🟡: a table of `(u16 string_offset, u16 x, u16 y, u16 0)` followed by `u16 length` + text strings. It holds UI labels such as LIFE, MANA, WISDOM and VIOLENCE, and item names.
+- `DRAGxxx.BIN` 🟡: dialogue. It starts with `u16 ?, u16 n_strings`, then `n` × (`u16 length` + text), then bytecode (most likely a conversation tree). The structure after that is not decoded yet.
+
+## Game logic ❌
+- `VARIABLE.{OBJ,BLK,VID,POR,MON,ARM,MAN,INV,VAR}`: initial state tables.
+- `COND.*`, `COND{CLIC,TAPE,HIT,VEC,DEAD}.MON`: probably condition and event scripts made of 16-bit words.
+
+The save files `DRAGON.S1`–`S4` (27,377 bytes, header `u16 file size`) look like a dump of this state.
+
+## Location (`*.KFG`, e.g. `OBRG.KFG` = the tavern) ✅ views / 🟡 the rest
+A KFG file holds one location as a set of pre-rendered viewpoints ("nodes").
+The game builds the name by patching the `CAB1.KFG` template at `0x1c095`.
+```
+u16 header_size, then u32 table (offsets are absolute in the file):
+  [0] g0: u32 size + data (351 B in OBRG; probably the node graph / exits)   ❌
+  [1] g1: u32 size + data, loaded at 0x30414; u16 per-node offsets, then
+          per-node parameters (+0xF: s16, s16, u16, u8 = camera/position)      🟡
+  [2] g2: u32 size + data (8000 bytes of 0xFF in OBRG; a map?)                ❌
+  [3] 0
+  then 4 x u32 per node (node N at index 4+4*(N-1)):
+  +0 view block      u32 size + data (loaded at 0x997f0, read at 0x24b1a)
+  +4 actor block     12-byte header {u16 size, 3-char name, ..., u16 size2, 3-char name}
+                     + data for a character at this node (e.g. GEAN)           🟡
+  +8, +12 lists      u16 n, n x {u16 id, u32 (runtime pointer), u16 size}, then data ❌
+the table ends at the first entry that is 0 or >= g0
+```
+View block:
+```
+u16 overlay_table_offset (T)
+u8  palette[160*3]      6-bit colours for indices 96..255
+    background          compressed (HSQ or RLE/LZ, same codecs as HNM): 320x200
+at T: u16 base_delta, u16 count, count x 16-byte overlay:
+      u16 x, u8 y, u8 -, u16 w, u8 h, u8 -, u16 depth, u16 -, u16 data_offset, u16 -
+      pixels = decompress(view + T + base_delta + data_offset), w*h, 0 = transparent
+```
+Overlays are the foreground objects (tables, benches, chimney). Draw them in `depth` order so characters can stand between them.
+Colours 16–95 come from the interface palette (`0x1ca732`), not from the KFG.
+
+## CD archives `DRAGON1` / `DRAGON2` ✅ (index checked against the real DRAGON1)
+```
+u16 count (2621: a fixed table filling the first 64 KB; used slots first, then all-zero ones)
+count x 25-byte entry { char name[16] (may include "SD\"), u32 size, u32 offset, u8 0 }
+file data from 0x10000, each file aligned to 16 bytes
+```
+DRAGON1: 1,648 files (1,635 unique names; the duplicates are `xxxxxxxx.xxx*` placeholders). The last file ends 2 bytes before the end of the archive.
+The names match the user's earlier extracted listing exactly.
+Lookup at `0x1f07b` is case-insensitive. A missing name falls back to a loose file on disk, so the installed `SD\` folder overrides the CD.
+Reader: `tools/archive.py`.
+
+## HNM4 video (`A4\*.HNM`: cutscenes and location animations) ✅ (checked visually, not under the emulator)
+Code: chunk dispatch `0x218e7`, `IZ` `0x21df1`, `IU` `0x21a8c` / `0x21d32`. Decoder: `tools/hnm4.py`.
+```
+64-byte header: "HNM4", u8 0, u8 1, u8 0, u8 8 (bpp), u16 w, u16 h, u32 file_size, u32 n_frames,
+                ..., "-Copyright CRYO-" at 0x30
+frame: u32 size (low 24 bits), then chunks: u32 size (low 24 bits), char tag[2], u16 flags, data
+  PL  palette block (same format as everywhere else)
+  IZ  keyframe: skip 4 bytes, then LZ like HSQ but control bits are read MSB-first from u32 words;
+      afterwards copy the frame into the "previous" buffer too
+  IU  change frame. If flags&1 == 0 (the variant seen so far):
+      3-byte commands c = b0|b1<<8|b2<<16, count = c&31
+      count>0: op = (c>>5)&15, off = (c>>9)&0x7FFF, src = pos + 2*off - 0x8000
+               op&1 read from the previous buffer, op&2 shift one row (top=src[s-2w+1], bottom=src[s]),
+               op&4 copy backwards, op&8 swap top/bottom; count pixel pairs
+      count=0: b0<0x20 two literal pixels; ==0x20 skip b1 pairs; <0x60 skip u16 pairs;
+               ==0x60 fill b1 pairs with b2; >0x60 end
+      flags&1 == 1: a separate row-strip variant (implemented, but no sample has used it yet)
+  IB  raw image (converted to the buffer layout)
+```
+The frame buffer stores each pair of rows interleaved (`buf[2x]` = row y, `buf[2x+1]` = row y+1).
+Two buffers alternate by frame parity (`0x1ca859`).
+
+## Sound cues (`A4\*.GLD`) ✅
+Plays sound effects alongside the HNM4 animation of the same name (parser at `0x11d99`, `cryo.read_gld`).
+```
+["FAB1".."FAB3"] u32 frames, u16 rate (ticks per frame = 200 / rate)
+FABn: 4 bytes; FAB2+: 4 bytes; FAB3: u32
+48 NUL-terminated file names (empty slot = one 0 byte)
+4 tracks: u32 n, n x {u16 frame, u8 sound 1..48, u8 volume 0..127}
+```
+
+## Characters, voices and lip-sync ✅
+- `MO\*.HNM`: old-style HNM, full-body character animation (e.g. FARM, 356 frames).
+- `LP\*.LIP`: old-style HNM, close-up talking-head frames (e.g. DADY, 45 frames).
+- `LE\*.VOC`: voice line. The matching `LE\*.PLS` is `u32 fps (15), u32 n, n x {u8 mouth 1..6, u8 ?, u16 0}`.
+  The frame count matches the VOC length exactly. How the mouth value maps to a LIP frame is still ❌.
+- `SD\*.SND`: character sound bank, `u16 n, n x {u32 offset, u32 size}`, each entry a complete VOC file.
+
+## Folders on the CD
+| Folder | Contents |
+|---|---|
+| root `*.KFG` | locations (pre-rendered viewpoints) |
+| `A4\*.HNM` + `*.GLD` | HNM4 location animations and cutscenes, plus their sound cue tracks |
+| `AM\*.HNM` | spell and level effects |
+| `AR\*.HNM` | weapons and armour (combat views) |
+| `MO\*.HNM` | characters and monsters |
+| `LE\*.VOC` + `*.PLS` | voice lines + lip-sync timing |
+| `LP\*.LIP` | talking-head frames |
+| `SD\*.VOC`, `*.MUS`, `*.SND` | sound effects, music (`.MUS` is plain VOC audio, not MIDI), and character sound banks |
+
+DRAGON1 has 1,648 files and DRAGON2 has 1,513. 1,282 names are on both; the 225 names only on CD 2 are mostly the later locations and their A4 animations.
+
+## Other
+- `CURSOR.BIN` ✅: `u16 count` followed by `count` × (u32 offset, u32 size). Each entry is a complete SPR bank (142 in total).
+- `FONT.SPR` ✅: an SPR bank of 139 glyphs, 12 px tall, 3 colours.
+- `TRIG` ✅: sine/cosine table, 1,025 × (s16 sin, s16 cos) in 1.14 fixed point over a full circle.
+- `*.VOC`: standard Creative Voice files (22,222 Hz 8-bit for the voices).
+- `AMBI.BIN` 🟡: starts with a list of `.MUS` names; probably music per location.
+- `TMP.GAM` 🟡: u16 54, 69, 124, then 13-byte location names (`BASR.VUE`, …); probably world or save template data.
+- Not decoded yet: `xxxxxxxx.xxx*`.

@@ -1,0 +1,490 @@
+// dlview: viewer for Dragon Lore game data, the first step of the SDL2 port.
+//
+//   dlview [--archive DRAGON1]... [--data DIR]... [--scale N] COMMAND NAME
+//   commands:
+//     list [TEXT]   list files (optionally only names containing TEXT)
+//     play NAME     play a video (.HNM old or HNM4, .LIP); HNM4 plays its .GLD sound cues
+//     loc NAME      browse the viewpoints of a location (.KFG)
+//     spr NAME      browse a sprite bank (.SPR, or CURSOR.BIN)
+//     sound NAME    play a .VOC / .MUS file or every sound in a .SND bank
+//   --shot FILE.bmp --after N   render N steps without a window, save a screenshot, exit
+//
+// Keys: Esc quit, Space pause, Left/Right previous/next (frame, node, sprite page),
+//       O toggle overlays (loc), T toggle transparency, A toggle accumulate (old HNM).
+#include "hnm.h"
+#include "kfg.h"
+#include "resources.h"
+#include "sound.h"
+#include "sprite.h"
+
+#include <SDL.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <string>
+
+using namespace dl;
+
+namespace {
+
+constexpr int kW = 320, kH = 200;
+
+// 320x200 indexed screen plus palette.
+struct Screen {
+    Bytes px = Bytes(kW * kH, 0);
+    Palette pal;
+    void clear() { std::fill(px.begin(), px.end(), 0); }
+    void blit(const uint8_t* src, int x, int y, int w, int h, bool transparent) {
+        for (int r = 0; r < h; r++) {
+            int yy = y + r;
+            if (yy < 0 || yy >= kH) continue;
+            for (int c = 0; c < w; c++) {
+                int xx = x + c;
+                uint8_t v = src[size_t(r) * w + c];
+                if (xx < 0 || xx >= kW || (transparent && v == 0)) continue;
+                px[size_t(yy) * kW + xx] = v;
+            }
+        }
+    }
+    void toArgb(uint32_t* out) const {
+        for (int i = 0; i < kW * kH; i++) {
+            const uint8_t* c = &pal.rgb[px[size_t(i)] * 3];
+            out[i] = 0xFF000000u | uint32_t(c[0]) << 16 | uint32_t(c[1]) << 8 | c[2];
+        }
+    }
+};
+
+// ------------------------------------------------------------------ audio
+// A few voices of unsigned 8-bit mono, mixed to signed 16-bit at the device rate.
+class Mixer {
+public:
+    bool open() {
+        SDL_AudioSpec want{}, have{};
+        want.freq = 22050;
+        want.format = AUDIO_S16SYS;
+        want.channels = 1;
+        want.samples = 1024;
+        want.callback = &Mixer::callback;
+        want.userdata = this;
+        dev_ = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
+        if (!dev_) return false;
+        rate_ = have.freq;
+        SDL_PauseAudioDevice(dev_, 0);
+        return true;
+    }
+    ~Mixer() {
+        if (dev_) SDL_CloseAudioDevice(dev_);
+    }
+    void play(std::shared_ptr<const Pcm> pcm, int volume) {  // volume 0..127
+        if (!dev_ || !pcm || pcm->rate <= 0) return;
+        std::lock_guard<std::mutex> lock(m_);
+        Voice v{std::move(pcm), 0.0, std::clamp(volume, 0, 127)};
+        for (auto& slot : voices_)
+            if (!slot.pcm) { slot = v; return; }
+        voices_[next_++ % voices_.size()] = v;  // steal a voice
+    }
+    bool busy() {
+        std::lock_guard<std::mutex> lock(m_);
+        for (auto& v : voices_)
+            if (v.pcm) return true;
+        return false;
+    }
+
+private:
+    struct Voice {
+        std::shared_ptr<const Pcm> pcm;
+        double pos = 0;
+        int volume = 127;
+    };
+    static void callback(void* user, Uint8* stream, int len) {
+        auto* self = static_cast<Mixer*>(user);
+        auto* out = reinterpret_cast<int16_t*>(stream);
+        int n = len / 2;
+        std::lock_guard<std::mutex> lock(self->m_);
+        for (int i = 0; i < n; i++) {
+            int acc = 0;
+            for (auto& v : self->voices_) {
+                if (!v.pcm) continue;
+                size_t idx = size_t(v.pos);
+                if (idx >= v.pcm->samples.size()) { v.pcm.reset(); continue; }
+                acc += (int(v.pcm->samples[idx]) - 128) * 256 * v.volume / 127;
+                v.pos += double(v.pcm->rate) / self->rate_;
+            }
+            out[i] = int16_t(std::clamp(acc, -32768, 32767));
+        }
+    }
+    SDL_AudioDeviceID dev_ = 0;
+    int rate_ = 22050;
+    std::mutex m_;
+    std::array<Voice, 8> voices_{};
+    size_t next_ = 0;
+};
+
+// ------------------------------------------------------------------ modes
+struct Mode {
+    virtual ~Mode() = default;
+    virtual void step() {}                  // advance one tick of animation
+    virtual double stepsPerSecond() const { return 0; }
+    virtual void key(SDL_Keycode) {}
+    virtual void render(Screen& s) = 0;
+    virtual std::string title() const = 0;
+};
+
+struct PlayOld : Mode {
+    Hnm hnm;
+    std::string name;
+    size_t frame = 0;
+    bool paused = false, transparent = true, accumulate = false;
+    Screen base;  // last full-screen frame
+    explicit PlayOld(Bytes d, std::string n) : hnm(std::move(d)), name(std::move(n)) {}
+    void step() override {
+        if (!paused && hnm.frameCount()) frame = (frame + 1) % hnm.frameCount();
+    }
+    double stepsPerSecond() const override { return 12.0; }
+    void key(SDL_Keycode k) override {
+        size_t n = hnm.frameCount();
+        if (k == SDLK_SPACE) paused = !paused;
+        if (k == SDLK_RIGHT && n) { paused = true; frame = (frame + 1) % n; }
+        if (k == SDLK_LEFT && n) { paused = true; frame = (frame + n - 1) % n; }
+        if (k == SDLK_t) transparent = !transparent;
+        if (k == SDLK_a) accumulate = !accumulate;
+    }
+    void render(Screen& s) override {
+        s.pal = Palette();
+        s.pal.merge(hnm.palette());
+        if (!accumulate) s.px = base.px;
+        if (frame == 0) { s.clear(); base.clear(); }
+        Image im = hnm.frame(frame);
+        if (im.w == 0) return;
+        s.blit(im.pixels.data(), im.x, im.y, im.w, im.h, transparent && !im.fullScreen);
+        if (im.fullScreen || (im.w == kW && im.h == kH)) base.px = s.px;
+    }
+    std::string title() const override {
+        return name + "  frame " + std::to_string(frame) + "/" + std::to_string(hnm.frameCount()) +
+               (transparent ? "  [T]ransparent" : "  [T]opaque") + (accumulate ? "  [A]ccumulate" : "");
+    }
+};
+
+struct PlayHnm4 : Mode {
+    Hnm4 v;
+    std::string name;
+    bool paused = false;
+    CueTrack cues;
+    bool haveCues = false;
+    std::vector<std::shared_ptr<const Pcm>> sounds;  // by cue sound number - 1
+    Mixer* mixer;
+    PlayHnm4(Bytes d, std::string n, const Resources& res, Mixer* m) : v(std::move(d)), name(std::move(n)), mixer(m) {
+        std::string gld = name.substr(0, name.rfind('.')) + ".GLD";
+        if (auto g = res.tryLoad(gld)) {
+            try {
+                cues = readCueTrack(*g);
+                haveCues = true;
+                for (auto& sn : cues.names) {
+                    std::shared_ptr<const Pcm> pcm;
+                    if (!sn.empty())
+                        if (auto b = res.tryLoad("SD\\" + sn)) pcm = std::make_shared<Pcm>(decodeVoc(*b));
+                    sounds.push_back(pcm);
+                }
+            } catch (std::exception& e) {
+                std::fprintf(stderr, "%s: %s\n", gld.c_str(), e.what());
+            }
+        }
+        v.next();
+        fireCues();
+    }
+    void fireCues() {
+        if (!haveCues || !mixer) return;
+        uint32_t f = v.frameIndex() - 1;  // 0-based frame just shown
+        for (auto& t : cues.tracks)
+            for (auto& c : t)
+                if (c.frame == f && c.sound >= 1 && c.sound <= sounds.size())
+                    mixer->play(sounds[c.sound - 1], c.volume);
+    }
+    void step() override {
+        if (paused) return;
+        if (!v.next()) { v.rewind(); v.next(); }
+        fireCues();
+    }
+    // Assumes the engine's 100 Hz timer: 200 / rate ticks per frame.
+    double stepsPerSecond() const override { return haveCues && cues.rate ? cues.rate / 2.0 : 12.5; }
+    void key(SDL_Keycode k) override {
+        if (k == SDLK_SPACE) paused = !paused;
+        if (k == SDLK_RIGHT) { paused = true; if (!v.next()) { v.rewind(); v.next(); } }
+    }
+    void render(Screen& s) override {
+        s.pal = v.palette();
+        for (int y = 0; y < std::min(kH, v.height()); y++)
+            std::memcpy(&s.px[size_t(y) * kW], &v.image()[size_t(y) * v.width()], size_t(std::min(kW, v.width())));
+    }
+    std::string title() const override {
+        return name + "  frame " + std::to_string(v.frameIndex()) + "/" + std::to_string(v.frameCount()) +
+               (haveCues ? "  (with sound cues)" : "");
+    }
+};
+
+struct LocView : Mode {
+    Location loc;
+    std::string name;
+    size_t node = 0;
+    bool overlays = true;
+    View cur;
+    LocView(Bytes d, std::string n) : loc(std::move(d)), name(std::move(n)) {
+        if (!loc.nodeCount()) throw FormatError("location has no views");
+        cur = loc.view(0);
+    }
+    void key(SDL_Keycode k) override {
+        size_t n = loc.nodeCount();
+        if (k == SDLK_RIGHT) node = (node + 1) % n;
+        if (k == SDLK_LEFT) node = (node + n - 1) % n;
+        if (k == SDLK_o) overlays = !overlays;
+        if (k == SDLK_RIGHT || k == SDLK_LEFT) cur = loc.view(node);
+    }
+    void render(Screen& s) override {
+        s.pal = Palette();
+        s.pal.merge(cur.palette);
+        s.px = overlays ? cur.composite() : cur.background;
+    }
+    std::string title() const override {
+        return name + "  view " + std::to_string(node + 1) + "/" + std::to_string(loc.nodeCount()) + "  " +
+               std::to_string(cur.overlays.size()) + " overlays" + (overlays ? "" : " (hidden)");
+    }
+};
+
+struct SprView : Mode {
+    std::vector<SpriteBank> banks;
+    std::string name;
+    size_t page = 0;
+    std::vector<std::pair<size_t, size_t>> items;  // (bank, sprite)
+    SprView(const Bytes& d, std::string n) : name(std::move(n)) {
+        std::string up = Resources::normalize(name);
+        if (up.size() >= 4 && up.substr(up.size() - 4) == ".BIN") banks = SpriteBank::loadCollection(d);
+        else banks.emplace_back(Span(d));
+        for (size_t b = 0; b < banks.size(); b++)
+            for (size_t i = 0; i < banks[b].size(); i++) items.push_back({b, i});
+    }
+    size_t perPage = 1;
+    void key(SDL_Keycode k) override {
+        if (k == SDLK_RIGHT && (page + 1) * perPage < items.size()) page++;
+        if (k == SDLK_LEFT && page) page--;
+    }
+    // Small banks (palette entries 0..15 only, as in CURSOR.BIN) each get their
+    // own 16-colour slot so their palettes don't overwrite one another.
+    static bool smallPalette(const SpriteBank& b) {
+        for (int i = 16; i < 256; i++)
+            if (b.palette().set[size_t(i)]) return false;
+        return true;
+    }
+    void render(Screen& s) override {
+        s.clear();
+        s.pal = Palette();
+        int x = 2, y = 2, rowH = 0, slots = 0;
+        size_t count = 0;
+        std::vector<int> base(banks.size(), -1);
+        Bytes tmp;
+        for (size_t k = page * perPage; k < items.size(); k++) {
+            auto [b, i] = items[k];
+            const Sprite& sp = banks[b][i];
+            if (x + sp.w > kW - 2) { x = 2; y += rowH + 2; rowH = 0; }
+            if (y + sp.h > kH - 2) break;
+            const uint8_t* px = sp.pixels.data();
+            if (banks.size() > 1 && smallPalette(banks[b])) {
+                if (base[b] < 0) {
+                    if (slots == 15) break;  // palette full: rest goes on the next page
+                    base[b] = 16 * ++slots;
+                    for (int c = 1; c < 16; c++)
+                        if (banks[b].palette().set[size_t(c)]) {
+                            const uint8_t* rgb = &banks[b].palette().rgb[size_t(c) * 3];
+                            s.pal.put(base[b] + c, rgb[0] >> 2, rgb[1] >> 2, rgb[2] >> 2);
+                        }
+                }
+                tmp = sp.pixels;
+                for (auto& v : tmp) v = v ? uint8_t(base[b] + (v & 15)) : 0;
+                px = tmp.data();
+            } else {
+                s.pal.merge(banks[b].palette());
+            }
+            s.blit(px, x, y, sp.w, sp.h, true);
+            x += sp.w + 2;
+            rowH = std::max(rowH, sp.h);
+            count++;
+        }
+        s.pal.put(0, 8, 8, 12);  // page background
+        if (page == 0) perPage = std::max<size_t>(count, 1);
+    }
+    std::string title() const override {
+        return name + "  " + std::to_string(items.size()) + " sprites, page " + std::to_string(page + 1);
+    }
+};
+
+struct SoundView : Mode {
+    std::string name;
+    std::vector<std::shared_ptr<const Pcm>> clips;
+    size_t idx = 0;
+    Mixer* mixer;
+    SoundView(const Bytes& d, std::string n, Mixer* m) : name(std::move(n)), mixer(m) {
+        if (d.size() >= 20 && std::memcmp(d.data(), "Creative", 8) == 0) clips.push_back(std::make_shared<Pcm>(decodeVoc(d)));
+        else
+            for (auto& b : readSoundBank(d)) clips.push_back(std::make_shared<Pcm>(decodeVoc(b)));
+        if (mixer && !clips.empty()) mixer->play(clips[0], 127);
+    }
+    void key(SDL_Keycode k) override {
+        if (clips.empty()) return;
+        if (k == SDLK_RIGHT) idx = (idx + 1) % clips.size();
+        if (k == SDLK_LEFT) idx = (idx + clips.size() - 1) % clips.size();
+        if (mixer && (k == SDLK_RIGHT || k == SDLK_LEFT || k == SDLK_SPACE)) mixer->play(clips[idx], 127);
+    }
+    void render(Screen& s) override { s.clear(); }
+    std::string title() const override {
+        if (clips.empty()) return name;
+        const Pcm& p = *clips[idx];
+        char buf[128];
+        std::snprintf(buf, sizeof buf, "  clip %zu/%zu  %d Hz  %.2f s  (Space replays)", idx + 1, clips.size(), p.rate,
+                      double(p.samples.size()) / p.rate);
+        return name + buf;
+    }
+};
+
+void usage() {
+    std::fprintf(stderr,
+                 "usage: dlview [--archive DRAGON1]... [--data DIR]... [--scale N]\n"
+                 "              [--shot FILE.bmp --after N] COMMAND [NAME]\n"
+                 "commands: list [TEXT] | play NAME | loc NAME | spr NAME | sound NAME\n");
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    Resources res;
+    int scale = 3, after = 0;
+    std::string shot, cmd, arg;
+    try {
+        for (int i = 1; i < argc; i++) {
+            std::string a = argv[i];
+            auto value = [&]() -> std::string {
+                if (i + 1 >= argc) throw std::runtime_error("missing value for " + a);
+                return argv[++i];
+            };
+            if (a == "--archive") res.addArchive(value());
+            else if (a == "--data") res.addDirectory(value());
+            else if (a == "--scale") scale = std::max(1, std::atoi(value().c_str()));
+            else if (a == "--shot") shot = value();
+            else if (a == "--after") after = std::max(0, std::atoi(value().c_str()));
+            else if (cmd.empty()) cmd = a;
+            else arg = a;
+        }
+    } catch (std::exception& e) {
+        std::fprintf(stderr, "%s\n", e.what());
+        return 2;
+    }
+    if (cmd.empty()) { usage(); return 2; }
+
+    if (cmd == "list") {
+        std::string filter = Resources::normalize(arg);
+        for (auto& n : res.list())
+            if (filter.empty() || n.find(filter) != std::string::npos) std::printf("%s\n", n.c_str());
+        return 0;
+    }
+    if (arg.empty()) { usage(); return 2; }
+
+    bool headless = !shot.empty();
+    if (headless) SDL_SetHint(SDL_HINT_AUDIODRIVER, "dummy");
+    if (SDL_Init(headless ? 0 : (SDL_INIT_VIDEO | SDL_INIT_AUDIO)) != 0) {
+        std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
+        return 1;
+    }
+    std::unique_ptr<Mixer> mixer;
+    if (!headless) {
+        mixer = std::make_unique<Mixer>();
+        if (!mixer->open()) { std::fprintf(stderr, "no audio: %s\n", SDL_GetError()); mixer.reset(); }
+    }
+
+    std::unique_ptr<Mode> mode;
+    try {
+        Bytes data = res.load(arg);
+        std::string name = Resources::normalize(arg);
+        if (cmd == "play") {
+            if (Hnm4::detect(data)) mode = std::make_unique<PlayHnm4>(std::move(data), name, res, mixer.get());
+            else mode = std::make_unique<PlayOld>(std::move(data), name);
+        } else if (cmd == "loc") mode = std::make_unique<LocView>(std::move(data), name);
+        else if (cmd == "spr") mode = std::make_unique<SprView>(data, name);
+        else if (cmd == "sound") mode = std::make_unique<SoundView>(data, name, mixer.get());
+        else { usage(); return 2; }
+    } catch (std::exception& e) {
+        std::fprintf(stderr, "%s: %s\n", arg.c_str(), e.what());
+        return 1;
+    }
+
+    Screen screen;
+    std::vector<uint32_t> argb(kW * kH);
+
+    if (headless) {
+        try {
+            for (int i = 0; i < after; i++) mode->step();
+            mode->render(screen);
+        } catch (std::exception& e) {
+            std::fprintf(stderr, "%s\n", e.what());
+            return 1;
+        }
+        screen.toArgb(argb.data());
+        SDL_Surface* surf = SDL_CreateRGBSurfaceWithFormatFrom(argb.data(), kW, kH, 32, kW * 4, SDL_PIXELFORMAT_ARGB8888);
+        int rc = SDL_SaveBMP(surf, shot.c_str());
+        SDL_FreeSurface(surf);
+        std::printf("%s\n", mode->title().c_str());
+        SDL_Quit();
+        return rc == 0 ? 0 : 1;
+    }
+
+    SDL_Window* win = SDL_CreateWindow("dlview", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, kW * scale,
+                                       kH * scale * 6 / 5, SDL_WINDOW_RESIZABLE);  // 6/5: original 4:3 aspect
+    SDL_Renderer* ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_PRESENTVSYNC) : nullptr;
+    if (!ren) { std::fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
+    SDL_RenderSetLogicalSize(ren, kW, kH * 6 / 5);
+    SDL_Texture* tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, kW, kH);
+
+    Uint64 freq = SDL_GetPerformanceFrequency(), last = SDL_GetPerformanceCounter();
+    double acc = 0;
+    bool running = true;
+    std::string lastTitle;
+    while (running) {
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+            if (e.type == SDL_QUIT) running = false;
+            if (e.type == SDL_KEYDOWN) {
+                if (e.key.keysym.sym == SDLK_ESCAPE) running = false;
+                try { mode->key(e.key.keysym.sym); }
+                catch (std::exception& ex) { std::fprintf(stderr, "%s\n", ex.what()); }
+            }
+        }
+        Uint64 now = SDL_GetPerformanceCounter();
+        acc += double(now - last) / freq;
+        last = now;
+        double sps = mode->stepsPerSecond();
+        try {
+            if (sps > 0)
+                while (acc >= 1.0 / sps) { mode->step(); acc -= 1.0 / sps; }
+            else acc = 0;
+            mode->render(screen);
+        } catch (std::exception& ex) {
+            std::fprintf(stderr, "%s\n", ex.what());
+            running = false;
+        }
+        std::string t = mode->title();
+        if (t != lastTitle) { SDL_SetWindowTitle(win, t.c_str()); lastTitle = t; }
+        screen.toArgb(argb.data());
+        SDL_UpdateTexture(tex, nullptr, argb.data(), kW * 4);
+        SDL_RenderClear(ren);
+        SDL_RenderCopy(ren, tex, nullptr, nullptr);
+        SDL_RenderPresent(ren);
+        SDL_Delay(1);
+    }
+    SDL_DestroyTexture(tex);
+    SDL_DestroyRenderer(ren);
+    SDL_DestroyWindow(win);
+    mixer.reset();
+    SDL_Quit();
+    return 0;
+}

@@ -1,0 +1,278 @@
+"""Decoders for Cryo (Dragon Lore, 1994) data formats."""
+import struct
+
+def u16(b, o): return struct.unpack_from('<H', b, o)[0]
+def u32(b, o): return struct.unpack_from('<I', b, o)[0]
+
+def read_palette(d, p=2):
+    """Palette chunks: (start, count[0=256], count*RGB 6-bit) ... FF FF.
+    Returns (dict index->(r,g,b) 8-bit, next offset)."""
+    pal = {}
+    while True:
+        s, c = d[p], d[p + 1]; p += 2
+        if s == 0xFF and c == 0xFF:
+            if p & 1 and p < len(d) and d[p] == 0xFF:
+                p += 1  # pad to even offset
+            return pal, p
+        n = c or 256
+        for i in range(n):
+            r, g, b = d[p:p + 3]; p += 3
+            pal[(s + i) & 0xFF] = (r << 2 | r >> 4, g << 2 | g >> 4, b << 2 | b >> 4)
+
+def hsq_header_ok(b, o=0):
+    return len(b) >= o + 6 and sum(b[o:o + 6]) & 0xFF == 0xAB
+
+def unhsq(b, o=0):
+    """Cryo HSQ LZ decompression. b[o:] starts with the 6-byte HSQ header."""
+    out_size = b[o] | b[o + 1] << 8 | b[o + 2] << 16
+    p = o + 6
+    out = bytearray()
+    q = 1  # bit queue with sentinel
+
+    def bit():
+        nonlocal q, p
+        if q == 1:
+            q = (b[p] | b[p + 1] << 8) | 0x10000; p += 2
+        r = q & 1; q >>= 1
+        return r
+
+    while True:
+        if bit():
+            out.append(b[p]); p += 1
+            continue
+        if bit():
+            w = b[p] | b[p + 1] << 8; p += 2
+            n = w & 7
+            off = (w >> 3) - 8192
+            if n == 0:
+                n = b[p]; p += 1
+                if n == 0:
+                    break
+            n += 2
+        else:
+            n = (bit() << 1 | bit()) + 2
+            off = b[p] - 256; p += 1
+        s = len(out) + off
+        for i in range(n):
+            out.append(out[s + i])
+    if len(out) != out_size:
+        raise ValueError(f'HSQ size mismatch {len(out)} != {out_size}')
+    return bytes(out)
+
+
+def _bitreader(b, p):
+    """MSB-first bits from 16-bit LE words, sentinel refill. Shares the byte
+    pointer with inline byte reads (state['p'])."""
+    st = {'p': p, 'q': 0}
+
+    def bit():
+        q = st['q']
+        q = (q << 1) & 0x1FFFF
+        if q & 0xFFFF == 0:      # sentinel shifted out -> refill
+            w = b[st['p']] | b[st['p'] + 1] << 8; st['p'] += 2
+            q = (w << 1) | 1
+        st['q'] = q & 0xFFFF
+        return q >> 16
+    st['q'] = 0x8000  # empty: next bit() refills
+    return st, bit
+
+def unpack_rle_lz(b, o=0):
+    """Second Cryo frame codec (used when the HSQ checksum != 0xAB).
+    Header at b[o]: u16 out_size, u16 lit_size, u8 flags, u8 pad.
+      flags&0x04: no x,y prefix; flags&0x40: literals += 0x80; flags&0x80: run-code variant B.
+    Returns bytes (including 4-byte x,y prefix unless flags&4)."""
+    out_size = u16(b, o); lit_size = u16(b, o + 2); flags = b[o + 4]
+    p = o + 6
+    out = bytearray()
+    if not flags & 4:
+        out += b[p:p + 4]; p += 4
+    base = len(out)
+    # ---- stage 1: literal stream (LZ with shared nibble byte) ----
+    K = 0x80 if flags & 0x40 else 0
+    lit = bytearray(); dl = 0; state = 0
+    while len(lit) < lit_size:
+        c = b[p]
+        if c < 0x80:
+            lit.append(0 if c == 0 else (c + K) & 0xFF); p += 1
+            continue
+        if state == 0:
+            dl = b[p + 1]
+            off = ((c << 1) & 0xFF) + ((dl >> 4) & 1)
+            n = (dl >> 5) + 2; p += 2; state = 1
+        else:
+            off = ((c << 1) & 0xFF) + (dl & 1)
+            n = ((dl & 0xF) >> 1) + 2; p += 1; state = 0
+        s = len(lit) - off - 1
+        for i in range(n):
+            lit.append(lit[s + i])
+    # ---- stage 2: runs + literals driven by control bits ----
+    st, bit = _bitreader(b, p)
+    li = 0; pend = 0; end = base + out_size
+    variant_b = flags & 0x80
+
+    def long_run(v):
+        nonlocal pend
+        if pend > 4:
+            n = pend; pend = 0
+        elif pend == 4:
+            n = b[st['p']] + 0x14; st['p'] += 1; pend = 0
+        else:
+            c = b[st['p']]
+            if c >> 4:
+                n = (c >> 4) + 4; st['p'] += 1
+            else:
+                n = b[st['p'] + 1] + 0x14; st['p'] += 2
+            pend = (c & 0xF) + 4
+        out.extend(bytes([v]) * n)
+
+    while True:
+        if not bit():
+            out.append(lit[li]); li += 1
+            continue
+        v = lit[li] if li < len(lit) else 0; li += 1  # end code reads 1 past
+        if not variant_b:
+            if not bit(): out += bytes([v]) * 2; continue
+            if not bit(): out += bytes([v]) * 3; continue
+            if not bit(): out += bytes([v]) * 4; continue
+            if len(out) >= end: break
+            long_run(v)
+        else:
+            if not bit(): long_run(v); continue
+            if not bit(): out += bytes([v]) * 2; continue
+            if not bit(): out += bytes([v]) * 3; continue
+            if len(out) >= end: break
+            out += bytes([v]) * 4
+    return bytes(out)
+
+class Hnm:
+    """Cryo HNM (Dune-era variant used by Dragon Lore).
+    u16 header_size, palette chunks, u32 frame offsets (relative to header_size).
+    Frame: u16 size, u16 (width | flags<<9), u8 height, u8 mode, payload."""
+    def __init__(self, data):
+        self.d = d = data
+        self.hs = u16(d, 0)
+        self.palette, p = read_palette(d)
+        offs = [u32(d, q) for q in range(p, self.hs, 4)]
+        self.offsets = [o for o in offs if self.hs + o < len(d)]  # last entry = end marker
+
+    def __len__(self): return len(self.offsets)
+
+    def raw_frame(self, i):
+        o = self.hs + self.offsets[i]
+        size = u16(self.d, o)
+        return self.d[o:o + size]
+
+    def frame(self, i):
+        """Returns (x, y, w, h, pixels) or raises NotImplementedError."""
+        f = self.raw_frame(i)
+        wf = u16(f, 2); w = wf & 0x1FF; flags = wf >> 9; h = f[4]; mode = f[5]
+        if w == 0 or h == 0:
+            return 0, 0, 0, 0, b''  # empty placeholder frame
+        u = unhsq(f, 6) if hsq_header_ok(f, 6) else unpack_rle_lz(f, 6)
+        if len(u) >= w * h + 4 and not (wf & 0x400):
+            return u16(u, 0), u16(u, 2), w, h, u[4:4 + w * h]
+        if len(u) >= w * h:
+            return 0, 0, w, h, u[:w * h]
+        raise ValueError(f'frame {i}: {len(u)} bytes for {w}x{h}')
+
+
+class Spr:
+    """Sprite bank (SP\\*.SPR, MN\\*.SPR): u16 header_size, palette chunks,
+    then u16 offset table (relative to header_size); each sprite is
+    u16 width, u8 height, u8 0xFF, width*height raw 8-bit pixels (0 = transparent)."""
+    def __init__(self, data):
+        self.d = d = data
+        self.hs = u16(d, 0)
+        self.palette, _ = read_palette(d)
+        n = u16(d, self.hs) // 2
+        self.offsets = [u16(d, self.hs + 2 * k) for k in range(n)]
+
+    def __len__(self): return len(self.offsets)
+
+    def frame(self, i):
+        q = self.hs + self.offsets[i]
+        w, h = u16(self.d, q), self.d[q + 2]
+        return w, h, self.d[q + 4:q + 4 + w * h]
+
+
+def _decode_any(b, o):
+    return unhsq(b, o) if hsq_header_ok(b, o) else unpack_rle_lz(b, o)
+
+
+class Kfg:
+    """Location file (*.KFG): pre-rendered viewpoints ("nodes").
+    u16 header_size, then u32 table: [g0, g1, g2, g3] + 4 x u32 per node:
+      +0 view block, +4 actor block (12-byte header), +8 / +12 lists (u16 n, n x 8).
+    g0, g1: u32-size-prefixed blocks (node graph / per-node params), g2: 8000-byte map(?)"""
+    def __init__(self, data):
+        self.d = d = data
+        hs = u16(d, 0)
+        t = [u32(d, 2 + 4 * k) for k in range((hs - 2) // 4)]
+        self.globals = t[:4]
+        self.nodes = []
+        for k in range(4, len(t) - 3, 4):
+            if t[k] == 0 or t[k] >= t[0]:
+                break
+            self.nodes.append(t[k:k + 4])
+
+    def view(self, n):
+        """Returns (palette{96..255}, background 320x200 bytes, overlays).
+        overlays: list of dict(x, y, w, h, depth, pixels). Colour 0 = transparent."""
+        a = self.nodes[n][0]
+        buf = self.d[a + 4:a + 4 + u32(self.d, a)]
+        pal = {}
+        for i in range(160):
+            r, g, b = buf[2 + 3 * i:5 + 3 * i]
+            pal[96 + i] = (r << 2 | r >> 4, g << 2 | g >> 4, b << 2 | b >> 4)
+        bg = _decode_any(buf, 482)[:64000]
+        tab = u16(buf, 0)
+        base = tab + u16(buf, tab)
+        ovs = []
+        for k in range(u16(buf, tab + 2)):
+            e = buf[tab + 4 + 16 * k:tab + 20 + 16 * k]
+            w, h = u16(e, 4), e[6]
+            px = _decode_any(buf, base + u16(e, 0xC))[:w * h]
+            ovs.append(dict(x=u16(e, 0), y=e[2], w=w, h=h, depth=u16(e, 8), pixels=px))
+        return pal, bg, ovs
+
+
+def read_gld(data):
+    """Sound cue track for an A4\\*.HNM animation (TALES.EXE 0x11d99).
+    ['FABn'] u32 frames, u16 rate (engine ticks/frame = 200 // rate),
+    FABn: 4 bytes; FAB2+: 4 bytes; FAB3: u32; then 48 NUL-terminated names
+    (max 13 chars, empty = single 0 byte); then 4 tracks:
+    u32 n, n x (u16 frame, u8 sound_number 1..48, u8 volume)."""
+    p = 0
+    ver = 0
+    if data[:3] == b'FAB':
+        ver = data[3] - 0x30; p = 4
+    frames = u32(data, p); rate = u16(data, p + 4); p += 6
+    if ver:
+        p += 4
+        if ver != 1:
+            p += 4
+        if ver == 3:
+            p += 4
+    names = []
+    for _ in range(48):
+        e = data.index(b'\0', p)
+        names.append(data[p:e].decode('ascii')); p = e + 1
+    tracks = []
+    for _ in range(4):
+        n = u32(data, p); p += 4
+        tracks.append([(u16(data, p + 4 * k), data[p + 4 * k + 2], data[p + 4 * k + 3]) for k in range(n)])
+        p += 4 * n
+    return dict(version=ver, frames=frames, rate=rate, names=names, tracks=tracks)
+
+
+def read_bank(data):
+    """SD\\*.SND character sound banks: u16 n, n x (u32 offset, u32 size), each a VOC file."""
+    n = u16(data, 0)
+    return [data[u32(data, 2 + 8 * k):u32(data, 2 + 8 * k) + u32(data, 6 + 8 * k)] for k in range(n)]
+
+
+def read_pls(data):
+    """LE\\*.PLS lip-sync for the matching voice VOC: u32 fps (15), u32 n,
+    n x (u8 mouth 1..6, u8 second value 0/2/3, u16 0)."""
+    fps, n = u32(data, 0), u32(data, 4)
+    return fps, [(data[8 + 4 * k], data[9 + 4 * k]) for k in range(n)]

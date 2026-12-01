@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Reference output for port/tests/decode_test (same format), from the Python decoders.
+usage: hash_frames.py FILE..."""
+import os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+from cryo import Hnm, Kfg, Spr
+from hnm4 import Hnm4
+
+def fnv(b):
+    h = 2166136261
+    for c in b:
+        h = ((h ^ c) * 16777619) & 0xFFFFFFFF
+    return h
+
+def voc(d):
+    p = d[20] | d[21] << 8; rate = 0; out = bytearray()
+    while p < len(d) and d[p]:
+        t = d[p]; n = d[p + 1] | d[p + 2] << 8 | d[p + 3] << 16; b = p + 4
+        if t == 1:
+            rate = 1000000 // (256 - d[b]); out += d[b + 2:b + n]
+        elif t == 2:
+            out += d[b:b + n]
+        p = b + n
+    return rate, bytes(out)
+
+for path in sys.argv[1:]:
+    name = os.path.basename(path); ext = name.rsplit('.', 1)[-1].upper()
+    d = open(path, 'rb').read()
+    if ext in ('HNM', 'LIP') and d[:4] == b'HNM4':
+        for i, (pal, img) in enumerate(Hnm4(d).frames()):
+            print(f'{name} {i} {fnv(img):08x}')
+    elif ext in ('HNM', 'LIP'):
+        h = Hnm(d)
+        for i in range(len(h)):
+            x, y, w, hh, px = h.frame(i)
+            print(f'{name} {i} {x} {y} {w} {hh} {fnv(px):08x}')
+    elif ext == 'KFG':
+        k = Kfg(d)
+        for n in range(len(k.nodes)):
+            pal, bg, ovs = k.view(n); scr = bytearray(bg)
+            for o in sorted(ovs, key=lambda o: o['depth']):
+                for r in range(o['h']):
+                    y = o['y'] + r
+                    if not 0 <= y < 200: continue
+                    for c in range(o['w']):
+                        v = o['pixels'][r * o['w'] + c]; x = o['x'] + c
+                        if v and 0 <= x < 320: scr[y * 320 + x] = v
+            print(f'{name} {n} {fnv(scr):08x}')
+    elif ext == 'SPR':
+        s = Spr(d)
+        for i in range(len(s)):
+            print(f'{name} {i} {fnv(s.frame(i)[2]):08x}')
+    elif ext in ('VOC', 'MUS'):
+        rate, pcm = voc(d)
+        print(f'{name} 0 {rate} {len(pcm)} {fnv(pcm):08x}')
