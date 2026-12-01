@@ -53,6 +53,9 @@ struct World {
     // +0x1f..+0x22 carried objects, +0x29 u16 script (CONDDEAD.MON?).
     std::vector<Bytes> monsters;
     std::vector<std::string> monsterTypes;  // "FARM0001.HNM"
+    // The 169-byte TMP.GAM records: name, u16 +0xd, u16 +0xf walking speed, then
+    // at +0x11 u16 first frame and u16 frame count per animation (see actors.h).
+    std::vector<Bytes> monsterTypeRecords;
     std::vector<std::vector<ScriptRule>> clickScripts;  // CONDCLIC.MON
     int monsterType(int location) const;
     int monsterClickScript(int location) const;

@@ -87,7 +87,7 @@ for path in sys.argv[1:]:
         for n in k.navigation():
             hs = ''.join(f" [{h['x']} {h['y']} {h['w']} {h['h']} {h['cursor']} {h['target']} {h['extra'].hex()}]"
                          for h in n['hotspots'])
-            print(f"{name} nav {n['name']} {n['x']} {n['z']} {n['angle']} {n['facing']}{hs}")
+            print(f"{name} nav {n['name']} {n['x']} {n['z']} {n['height']} {n['facing']}{hs}")
     elif ext == 'SPR':
         s = Spr(d)
         for i in range(len(s)):

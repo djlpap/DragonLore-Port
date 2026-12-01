@@ -221,7 +221,7 @@ class Kfg:
 
     def navigation(self):
         """Navigation table (block g1): one entry per node, in node order.
-        Each: dict(name, x, z, angle, facing, hotspots); a hotspot is
+        Each: dict(name, x, z, height, facing, hotspots); a hotspot is
         dict(x, y, w, h, cursor, target, extra): cursor = byte 8 (indexes
         CURSORS), target = byte 9, extra = bytes 10..17 (only 10..13 are used;
         14..17 are leftover junk). See hotspot_kind() for what they mean."""
@@ -238,7 +238,7 @@ class Kfg:
                 hs.append(dict(x=u16(b, q), y=u16(b, q + 2), w=u16(b, q + 4), h=u16(b, q + 6),
                                cursor=b[q + 8], target=b[q + 9], extra=b[q + 10:q + 18]))
             nodes.append(dict(name=b[p:p + 13].split(b'\0')[0].decode('latin1'),
-                              x=s16(p + 15), z=s16(p + 17), angle=u16(b, p + 19), facing=b[p + 21],
+                              x=s16(p + 15), z=s16(p + 17), height=s16(p + 19), facing=b[p + 21],
                               hotspots=hs))
         return nodes
 

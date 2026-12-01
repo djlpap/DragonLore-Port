@@ -1,0 +1,216 @@
+#include "actors.h"
+#include <cmath>
+#include <cstdlib>
+
+namespace dl {
+
+LocationPaths LocationPaths::read(const Location& loc) {
+    LocationPaths r;
+    Span g = loc.globalBlock(0);
+    if (g.n < 18) return r;
+    unsigned n = g.u16(0);
+    size_t p = 18, sum = 0;
+    for (unsigned i = 0; i < n; i++) sum += g.u16(p + 2 * i);
+    p += 2 * size_t(n) + sum;
+    for (int k = 1; k <= 5; k++) {
+        if (g.u16(p) != unsigned(k)) continue;
+        unsigned c = g.u16(p + 2);
+        for (unsigned i = 0; i < c; i++) {
+            Span e = g.sub(p + 4 + 16 * size_t(i), 16);
+            PathPoint pt;
+            pt.a = e.u16(0);
+            pt.state = e.u16(2);
+            pt.x = int16_t(e.u16(8));
+            pt.z = int16_t(e.u16(10));
+            r.paths[k - 1].push_back(pt);
+        }
+        p += 4 + 16 * size_t(c);
+    }
+    unsigned s = g.u32(p) & 0xFFFF;
+    r.scale = s ? int(s) : 0x4000;
+    return r;
+}
+
+Trig::Trig(const Bytes* file) {
+    for (int i = 0; i < 1024; i++) {
+        if (file && file->size() >= 4096) {
+            sin[i] = int16_t(rd16(file->data() + 4 * i));
+            cos[i] = int16_t(rd16(file->data() + 4 * i + 2));
+        } else {
+            sin[i] = int16_t(std::lround(16384 * std::sin(i * 3.14159265358979323846 / 512)));
+            cos[i] = int16_t(std::lround(16384 * std::cos(i * 3.14159265358979323846 / 512)));
+        }
+    }
+}
+
+Camera cameraFor(const NavNode& n, const LocationPaths& p) {
+    return Camera{p.toEngine(n.x), p.toEngine(n.z), n.height, n.facing & 7};
+}
+
+static int s16wrap(int v) { return int(int16_t(uint16_t(v))); }
+static int hi16(int a, int b) { return (a * b) >> 16; }   // imul, high word
+
+void toCamera(const Trig& t, const Camera& c, int x, int z, int& lateral, int& depth) {
+    int s = t.sin[c.facing * 128], co = t.cos[c.facing * 128];
+    int dx = s16wrap(x - c.x), dz = s16wrap(z - c.z);
+    lateral = hi16(dx, co) - hi16(dz, s);
+    depth = hi16(dx, s) + hi16(dz, co);
+}
+
+ScreenBox project(int lateral, int depth, int height, int cameraHeight, int fx, int fy, int fw, int fh) {
+    ScreenBox b;
+    b.w = fw * kFocal / depth;
+    b.h = fh * kFocal / depth;
+    b.x = (lateral - (160 - fx)) * kFocal / depth + 160;   // C++ division truncates like idiv
+    b.y = (height - (200 - fy - cameraHeight)) * kFocal / depth + 100;
+    return b;
+}
+
+static std::vector<int> scaleTable(int depth, int outN, int srcN, int full) {
+    std::vector<int> out;
+    if (depth >= kFocal) {
+        int zq = kFocal + (depth - kFocal) / 8 * 8;
+        int step = full * kFocal / (full * kFocal / zq);
+        int d = kFocal - 1;
+        for (int i = 0; i < full + (full == 200 ? 1 : 0) && int(out.size()) < outN; i++) {
+            d -= kFocal;
+            if (d <= 0) {
+                d += step;
+                out.push_back(i < srcN ? i : srcN - 1);
+            }
+        }
+    } else {
+        int64_t step = (int64_t(depth) << 16) / kFocal;
+        for (int j = 0; j < outN; j++) {
+            int v = int((j * step) >> 16);
+            out.push_back(v < srcN ? v : srcN - 1);
+        }
+    }
+    return out;
+}
+std::vector<int> scaleColumns(int depth, int outW, int srcW) { return scaleTable(depth, outW, srcW, 320); }
+std::vector<int> scaleRows(int depth, int outH, int srcH) { return scaleTable(depth, outH, srcH, 200); }
+
+int animationForState(int state) {
+    if (state >= 0 && state < 8) return 1;
+    if (state >= 8 && state <= 19) return state - 6;
+    if (state >= 21 && state <= 25) return state - 6;
+    return 0;
+}
+
+bool animationDirectional(int anim) { return anim == 1 || anim == 7 || anim == 14; }
+
+int frameNumber(const Bytes& rec, int anim, int direction, int counter, int* count) {
+    if (anim < 1 || rec.size() < size_t(0x11 + 4 * anim)) return 0;
+    int first = rd16(&rec[size_t(0x11 + 4 * (anim - 1))]);
+    int n = rd16(&rec[size_t(0x13 + 4 * (anim - 1))]);
+    if (count) *count = n;
+    if (first == 0) return 0;
+    return first + (animationDirectional(anim) ? n * (direction & 7) : 0) + counter;
+}
+
+int walkSpeed(const Bytes& rec) { return rec.size() >= 0x11 ? rd16(&rec[0xf]) : 0; }
+
+Actor Actor::fromRecord(const Bytes& r, const LocationPaths& paths) {
+    Actor a;
+    a.type = r[0];
+    a.path = r[2];
+    a.point = r[3] ? r[3] : 1;
+    a.facing = r[4] & 7;
+    a.x = int16_t(rd16(&r[9]));
+    a.height = int16_t(rd16(&r[0xb]));
+    a.z = int16_t(rd16(&r[0xd]));
+    if (a.path >= 1 && a.path <= 5 && !paths.paths[a.path - 1].empty()) {
+        const auto& pts = paths.paths[a.path - 1];
+        if (size_t(a.point) > pts.size()) a.point = 1;
+        const PathPoint& pt = pts[size_t(a.point - 1)];
+        a.x = paths.toEngine(pt.x);
+        a.z = paths.toEngine(pt.z);
+        a.state = pt.state;
+        a.facing = (pt.state + 4) & 7;
+    }
+    return a;
+}
+
+// Walking direction of states 0..7 (handlers 0x128de..0x12c54): x and z signs.
+static const int kWalkDx[8] = {0, 1, 1, 1, 0, -1, -1, -1};
+static const int kWalkDz[8] = {1, 1, 0, -1, -1, -1, 0, 1};
+
+void Actor::tick(const Bytes& rec, const LocationPaths& paths) {
+    int anim = animationForState(state), count = 0;
+    frameNumber(rec, anim, 0, 0, &count);
+    if (++counter >= count) counter = 0;   // 0x13496
+    if (state < 0 || state >= 8 || path < 1 || path > 5) return;
+    const auto& pts = paths.paths[path - 1];
+    if (pts.empty()) return;
+    // Walk towards the next point (the last one leads back to the first, 0x132de).
+    const PathPoint& next = pts[size_t(point) < pts.size() ? size_t(point) : 0];
+    int tx = paths.toEngine(next.x), tz = paths.toEngine(next.z);
+    int sp = walkSpeed(rec);
+    int dx = kWalkDx[state], dz = kWalkDz[state];
+    x += dx * sp;
+    z += dz * sp;
+    bool done = (dx == 0 || (dx > 0 ? x >= tx : x <= tx)) && (dz == 0 || (dz > 0 ? z >= tz : z <= tz));
+    if (!done) return;
+    point = size_t(point) < pts.size() ? point + 1 : 1;
+    const PathPoint& pt = pts[size_t(point - 1)];
+    x = tx;
+    z = tz;
+    state = pt.state;
+    facing = (pt.state + 4) & 7;
+    counter = 0;
+}
+
+int Actor::frame(const Bytes& rec, int cameraFacing) const {
+    return frameNumber(rec, animationForState(state), (facing - cameraFacing) & 7, counter);
+}
+
+ActorDraw drawActor(const Actor& a, const Image& f, const Trig& t, const Camera& cam) {
+    ActorDraw d;
+    int lateral = 0;
+    toCamera(t, cam, a.x, a.z, lateral, d.depth);
+    if (d.depth <= kNear || d.depth > kFar || f.w == 0 || f.h == 0) return d;
+    ScreenBox b = project(lateral, d.depth, a.height, cam.height, f.x, f.y, f.w, f.h);
+    if (b.w <= 0 || b.h <= 0 || b.x >= 320 || b.y >= 200 || b.x + b.w <= 0 || b.y + b.h <= 0) return d;
+    std::vector<int> cols = scaleColumns(d.depth, b.w, f.w), rows = scaleRows(d.depth, b.h, f.h);
+    b.w = int(cols.size());
+    b.h = int(rows.size());
+    d.box = b;
+    d.pixels.assign(size_t(b.w) * size_t(b.h), 0);
+    for (int j = 0; j < b.h; j++)
+        for (int i = 0; i < b.w; i++)
+            d.pixels[size_t(j * b.w + i)] = f.pixels[size_t(rows[size_t(j)] * f.w + cols[size_t(i)])];
+    d.visible = true;
+    return d;
+}
+
+void blitActor(Bytes& screen, const ActorDraw& d) {
+    if (!d.visible) return;
+    for (int j = 0; j < d.box.h; j++) {
+        int y = d.box.y + j;
+        if (y < 0 || y >= 200) continue;
+        for (int i = 0; i < d.box.w; i++) {
+            int x = d.box.x + i;
+            uint8_t c = d.pixels[size_t(j * d.box.w + i)];
+            if (c && x >= 0 && x < 320) screen[size_t(y * 320 + x)] = c;
+        }
+    }
+}
+
+bool overlayInFront(const Overlay& o, const LocationPaths& p, int actorDepth) {
+    return p.toEngine(o.depth) <= actorDepth;
+}
+
+void occlude(ActorDraw& d, const Overlay& o) {
+    if (!d.visible) return;
+    for (int j = 0; j < d.box.h; j++) {
+        int oy = d.box.y + j - o.y;
+        if (oy < 0 || oy >= o.h) continue;
+        for (int i = 0; i < d.box.w; i++) {
+            int ox = d.box.x + i - o.x;
+            if (ox >= 0 && ox < o.w && o.pixels[size_t(oy * o.w + ox)]) d.pixels[size_t(j * d.box.w + i)] = 0;
+        }
+    }
+}
+
+}  // namespace dl

@@ -5,8 +5,8 @@ This port reads the original game data from your own copy: the CD archives
 included here.
 
 So far it contains the engine's file access and every decoder confirmed in
-`../FORMATS.md`, plus `dlview`, a viewer for exploring the data. The game
-logic (scripts, navigation, dialogue, combat) is not ported yet.
+`../FORMATS.md`, plus `dlview`, a viewer for exploring the data. Navigation,
+scripts, dialogue and characters work in `dlview walk`; combat is not ported yet.
 
 ## Build
 
@@ -61,6 +61,8 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   talk C [L]    play character C's lines (or only line L): talking head, voice, subtitle
   run COND.xxx N   run script N of COND.POR/BLK/VID/OBJ and report what it changed
                 (with --save, against that save; --hold OBJECT puts an object on the cursor)
+  actors LOC.KFG   print where the location's character stands and how it is drawn in
+                each view (the same report as ../tools/actors.py)
   spr NAME      browse a sprite bank (.SPR) or CURSOR.BIN
   sound NAME    play a .VOC/.MUS file or the clips in a .SND bank
   --shot FILE.bmp --after N   no window: run N steps, save a screenshot, exit
@@ -90,9 +92,12 @@ PgUp/PgDn step through the views in file order. Moving between locations needs
 `TMP.GAM` and the destination `.KFG`; doors and scripts need the `VARIABLE.*` and
 `COND.*` files.
 
-Characters are not drawn yet; until they are, T runs the click script of the
-character in the current location (the farmer in `CAB1`), so conversations can be
-tried in place. Taking an object puts it on the cursor, as in the game. In the satchel, click a slot
+The location's character (for example the farmer outside the cabin in `CAB1`) is
+drawn with its animation, scaled for distance and hidden behind nearer furniture.
+Clicking it runs its click script, which usually starts a conversation; T does the
+same from anywhere in the location. Characters need `MO\*.HNM`, `TMP.GAM`,
+`VARIABLE.MON` and `TRIG`. Characters that follow longer paths walk along them, but
+the timing (about 10 steps a second) is an estimate. Taking an object puts it on the cursor, as in the game. In the satchel, click a slot
 to put the held object there or to pick an object up; E equips the held object if it
 is a weapon. Clicking a door, obstacle or other hotspot runs its script, so holding
 the right object opens locked doors and clears obstacles, and conversations play

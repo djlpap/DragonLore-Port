@@ -17,7 +17,7 @@ Location::Location(Bytes data) : d_(std::move(data)) {
         nodes_.push_back(Node{t[k], t[k + 1], t[k + 2], t[k + 3]});
     }
     // Navigation table: u16 n, n x u16 offset; entry = char name[13], u16 hotspot
-    // count, s16 x, s16 z, u16 angle, u8 facing, then 18-byte hotspots.
+    // count, s16 x, s16 z, s16 camera height, u8 facing, then 18-byte hotspots.
     Span g = globalBlock(1);
     if (g.n >= 2) {
         unsigned n = g.u16(0);
@@ -29,7 +29,7 @@ Location::Location(Bytes data) : d_(std::move(data)) {
             unsigned hc = g.u16(p + 13);
             nn.x = int16_t(g.u16(p + 15));
             nn.z = int16_t(g.u16(p + 17));
-            nn.angle = g.u16(p + 19);
+            nn.height = int16_t(g.u16(p + 19));
             nn.facing = g.u8(p + 21);
             for (unsigned k = 0; k < hc; k++) {
                 Span e = g.sub(p + 22 + 18 * k, 18);
@@ -166,18 +166,21 @@ void View::draw(Bytes& scr, const PlacedSprite& o) {
     }
 }
 
+void View::drawOverlay(Bytes& scr, const Overlay& o) {
+    for (int r = 0; r < o.h; r++) {
+        int y = o.y + r;
+        if (y < 0 || y >= 200) continue;
+        for (int c = 0; c < o.w; c++) {
+            int x = o.x + c;
+            uint8_t px = o.pixels[size_t(r) * o.w + c];
+            if (px && x >= 0 && x < 320) scr[size_t(y) * 320 + x] = px;
+        }
+    }
+}
+
 Bytes View::composite() const {
     Bytes scr = background;
-    for (auto& o : overlays)
-        for (int r = 0; r < o.h; r++) {
-            int y = o.y + r;
-            if (y < 0 || y >= 200) continue;
-            for (int c = 0; c < o.w; c++) {
-                int x = o.x + c;
-                uint8_t px = o.pixels[size_t(r) * o.w + c];
-                if (px && x >= 0 && x < 320) scr[size_t(y) * 320 + x] = px;
-            }
-        }
+    for (auto& o : overlays) drawOverlay(scr, o);
     return scr;
 }
 

@@ -83,7 +83,10 @@ These are the animated dragon cursors (look, talk, take, use, sword and so on) a
   `FARM0001.HNM`; 0 = nobody), +0x0f u16 click script (`CONDCLIC.MON`), +0x1e u8 number of carried
   objects, +0x1f..+0x22 carried objects, +0x29 u16 another script (probably `CONDDEAD.MON`),
   +0x2b u16 flags (bit 0 cleared when combat starts). The farmer is in `CAB1` (54), carrying
-  objects 31 and 41 that his script hands over. Position and drawing ❌.
+  objects 31 and 41 that his script hands over. Position fields (`0x13168`): +0x02 u8 path
+  (1..5, KFG block g0), +0x03 u8 point on it, +0x04 u8 facing, +0x09 s16 x, +0x0b s16 height
+  above the floor (150 for the farmer), +0x0d s16 z. With a path, x, z and facing come from the
+  path point; see "Characters in a view" below.
 
 ### Scripts (`COND.*`) ✅
 Interpreter in TALES.EXE: rules `0x1473b`, conditions `0x14799`, actions `0x147b1`.
@@ -254,14 +257,16 @@ A KFG file holds one location as a set of pre-rendered viewpoints ("nodes").
 The game builds the name by patching the `CAB1.KFG` template at `0x1c095`.
 ```
 u16 header_size, then u32 table (offsets are absolute in the file):
-  [0] g0: u32 size + data (351 B in OBRG; probably the node graph / exits)   ❌
+  [0] g0: u32 size + data: character paths and the location scale (below)   ✅ paths / ❌ the rest
   [1] g1: u32 size + data, loaded at 0x30414: the navigation table (below)    ✅
   [2] g2: u32 size + data (8000 bytes of 0xFF in OBRG; a map?)                ❌
   [3] 0
   then 4 x u32 per node (node N at index 4+4*(N-1)):
   +0 view block      u32 size + data (loaded at 0x997f0, read at 0x24b1a)
-  +4 actor block     12-byte header {u16 size, 3-char name, ..., u16 size2, 3-char name}
-                     + data for a character at this node (e.g. GEAN)           🟡
+  +4 actor block     12-byte header {u16 size, 4-char name, u16 pad, u16 size2, 4-char name}
+                     + a 256 x 48 colour table for the location's character (e.g. FARM in
+                     CAB1): table[background * 48 + pixel - 16], used only by the engine's
+                     edge-smoothing draw mode (0x1ca431 = 1); the port draws without it   🟡
   +8  objects        u16 n, n x {u16 object number, u32 file offset, u16 size}, then data:
                      u16 size, u16 x, u8 y, u8 -, u16 w, u8 h, u8 -, w*h raw pixels (0 = transparent)
                      drawn while the object's state is 3 (0x1b5dc, 0x1b9f1)               ✅
@@ -286,11 +291,53 @@ Draw order: background, overlays, then the objects (+8) and obstacles (+12) on t
 the Curved Sword lies in the cart in `CAB1` view 27 and the Bone in the doghouse in `PAT1` view 42.
 Colours 16–95 come from the interface palette (`0x1ca732`), not from the KFG.
 
+### Character paths (block g0) ✅
+Loader `0x1c5d5`:
+```
+u16 n, s16 bounds[4], 8 bytes ?, n x u16 size, then the data those sizes cover   ❌
+5 x path, each present only if its u16 number matches (1..5):
+    u16 number, u16 count, count x 16-byte point:
+      u16 a ?, u16 state, u16 map x ?, u16 map y ?, s16 x, s16 z, 4 x 0
+u32 scale (low word; 0 means 0x4000), u8 flag (0x1ca44b)
+```
+Paths are copied to `0x1bb267` (0x322 bytes each, pointers at `0x1b301b`). Positions in the file
+are in location units; the engine multiplies camera and path coordinates (and overlay depths when
+it compares them) by `0x4000 / scale` (CAB1: scale 4006, about x4.1). A character's `state` at a
+point says what it does there: 0..7 walk towards the next point (the last leads back to the first)
+in direction state (x/z steps 0:(0,+) 1:(+,+) 2:(+,0) 3:(+,-) 4:(0,-) 5:(-,-) 6:(-,0) 7:(-,+)), other
+values play an animation (below). The character faces `(state + 4) & 7`.
+
+### Characters in a view ✅ placement / 🟡 movement
+Python reference `tools/actors.py`, port `port/src/actors.cpp`; `dlview actors LOC.KFG` and
+`actors.py` print the same report.
+- **Frames** (`0x134c7`): the 169-byte `TMP.GAM` monster type holds u16 +0x0d ?, u16 +0x0f walking
+  speed, then at +0x11 a (u16 first frame, u16 count) pair per animation 1..38. Frame numbers are
+  1-based in `MO\<type>.HNM` (index = number - 1). Animations 1, 7 and 14 have `count` frames for each
+  of 8 directions: frame = first + count x direction + counter, where direction =
+  (character facing - camera facing) & 7. The counter runs 0..count-1 and wraps (`0x13496`).
+- **State to animation** (dispatch `0x1c415d` on `0x1ca63d`): 0..7 → 1 (walk), 8..19 → state - 6
+  (13 → 7 is the dying/dead pose), 21..25 → state - 6. The farmer stands in state 21: animation
+  15, frames 327..356 in a loop. `MO\*.HNM` palettes fill colours 16..63.
+- **Camera space** (`0x14111`): with s, c = TRIG[facing x 128] (1.14 fixed point), dx = x - camX,
+  dz = z - camZ (16-bit), lateral = (dx·c >> 16) - (dz·s >> 16), depth = (dx·s >> 16) + (dz·c >> 16).
+  Drawn only if 50 < depth ≤ 2420.
+- **Projection** (`0x23739`, focal length f = 220 at `0x1ca7e4`): a frame at (fx, fy) on its
+  320x200 canvas, fw x fh, is drawn at
+  `x = (lateral - (160 - fx))·f / depth + 160`, `y = (height - (200 - fy - camera height))·f / depth + 100`,
+  size `fw·f / depth` x `fh·f / depth` (signed divisions truncate).
+- **Scaling**: for depth ≥ 220 the engine uses column/row tables built at start-up for depths
+  220, 228, 236, … (`0x235c8`): the depth is rounded down to that step, and output column j
+  takes source column table[j] (an accumulator d = 219; for each source column d -= 220, and if
+  d ≤ 0, d += step and the column is emitted, step = 320·220 / (320·220 / depth)). Nearer than
+  220 it steps 16.16 fixed point by depth / 220 (`0x13ff2`). Colour 0 is transparent.
+- **Occlusion** (`0x1861b`): after the character, every overlay whose depth (x 0x4000 / scale) is ≤
+  the character's depth is drawn again over it.
+
 ### Navigation table (block g1) ✅
 ```
 u16 n (= number of nodes), n x u16 offset (relative to the block)
 entry: char name[13] ("obrg0002.HNF"), u16 hotspot_count,
-       s16 x, s16 z (camera position), u16 angle (0 so far), u8 facing (0..7, 45 degree steps),
+       s16 x, s16 z (camera position), s16 camera height (0x1ca84a), u8 facing (0..7, 45 degree steps),
        hotspot_count x 18-byte hotspot:
          +0  u16 x, u16 y, u16 w, u16 h   screen rectangle
          +8  u8  action / cursor          see the cursor table below
@@ -409,7 +456,8 @@ DRAGON1 has 1,648 files and DRAGON2 has 1,513. 1,282 names are on both; the 225 
 - `TMP.GAM` 🟡: the world table, loaded at `0x1bc3b`; parser `tools/world.py`. In order:
   - `u16 a, u16 b, u16 n` (54, 69, 124), then `n` × 13-byte location names (`OBRG.VUE` is 64).
   - `u16 ?, u16 m`, then `m` × 13-byte animation names (`A4\`, 255).
-  - `u16 t` (32) × 169-byte monster types (starting with an `MO\` file name), then per type
+  - `u16 t` (32) × 169-byte monster types (`MO\` file name, then the animation table described
+    under "Characters in a view"), then per type
     (`0x22fd4`): `u16 c` + c words, and 18 lists of `u8 k`, k × {u8 ?, s8 m, |m| × 3 bytes}.
   - `u16` (1,147) × 13-byte voice names (`VOXAF01.VOC`; dialogue voice numbers are 1-based).
   - `u16` (33) × 113-byte records ❌.

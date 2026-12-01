@@ -11,6 +11,7 @@
 //     talk C [L]    play character C's lines (or just line L): talking head, voice, subtitle
 //     run COND.xxx N   run script N (COND.POR/BLK/VID/OBJ) and report what it changed;
 //                   with --save, against that save; --hold OBJECT puts an object on the cursor
+//     actors LOC.KFG  print where the location's character stands in each view
 //     spr NAME      browse a sprite bank (.SPR, or CURSOR.BIN)
 //     sound NAME    play a .VOC / .MUS file or every sound in a .SND bank
 //   --shot FILE.bmp --after N   render N steps without a window, save a screenshot, exit
@@ -22,6 +23,7 @@
 //       walk: arrows turn / step, H shows hotspots, I shows the satchel, T talks to
 //       the character in the location (until characters are drawn),
 //       PgUp/PgDn step through views.
+#include "actors.h"
 #include "hnm.h"
 #include "kfg.h"
 #include "resources.h"
@@ -465,6 +467,63 @@ struct Walk : Mode {
     std::vector<ScriptResult::Event> animQueue;  // animations / speech to play before arriving
     std::unique_ptr<Talk> talk;
 
+    // The character of this location (one per location, VARIABLE.MON), if any.
+    LocationPaths paths;
+    std::optional<Trig> trig;
+    std::optional<Actor> actor;
+    std::unique_ptr<Hnm> actorHnm;
+    ActorDraw actorDraw;   // as last drawn, for clicks
+    void loadActor() {
+        actor.reset();
+        actorHnm.reset();
+        actorDraw = ActorDraw();
+        paths = LocationPaths();
+        try { paths = LocationPaths::read(*loc); } catch (std::exception& e) { message = std::string("paths: ") + e.what(); }
+        int type = world.monsterType(locNumber);
+        if (!type || size_t(type) > world.monsterTypeRecords.size()) return;
+        auto data = res.tryLoad("MO\\" + world.monsterTypes[size_t(type - 1)]);
+        if (!data) { message = "(MO\\" + world.monsterTypes[size_t(type - 1)] + " not available)"; return; }
+        try {
+            actorHnm = std::make_unique<Hnm>(std::move(*data));
+            actor = Actor::fromRecord(world.monsters[size_t(locNumber - 1)], paths);
+        } catch (std::exception& e) {
+            message = world.monsterTypes[size_t(type - 1)] + ": " + e.what();
+            actorHnm.reset();
+        }
+    }
+    const Bytes& actorType() const { return world.monsterTypeRecords[size_t(actor->type - 1)]; }
+    // Clicking the character runs its CONDCLIC.MON script (0x18ae1 checks it first).
+    void clickCharacter() {
+        int type = world.monsterType(locNumber);
+        int sc = world.monsterClickScript(locNumber);
+        if (!type) { message = "nobody here"; return; }
+        if (!sc) { message = "no click script for " + world.monsterTypes[size_t(type - 1)]; return; }
+        ScriptResult r = runScript(world.clickScripts, sc, world);
+        if (r.matched) apply(r, "character script");
+        else message = "nothing happens";
+    }
+    // Where the character is on screen in the current view (actorDraw).
+    void placeActor() {
+        actorDraw = ActorDraw();
+        auto nn = navNode();
+        if (!actor || !actorHnm || !nn || !trig) return;
+        int f = actor->frame(actorType(), nn->facing & 7);
+        if (f < 1 || size_t(f) > actorHnm->frameCount()) return;
+        Image img;
+        try { img = actorHnm->frame(size_t(f - 1)); } catch (std::exception&) { return; }
+        actorDraw = dl::drawActor(*actor, img, *trig, cameraFor(*nn, paths));
+        for (auto& o : cur.overlays)
+            if (overlayInFront(o, paths, actorDraw.depth)) occlude(actorDraw, o);
+    }
+    // Draws the character between the overlays behind it and those in front (0x1861b).
+    void drawActor(Bytes& scr) {
+        placeActor();
+        if (!actorDraw.visible) return;
+        blitActor(scr, actorDraw);
+        for (auto& o : cur.overlays)
+            if (overlayInFront(o, paths, actorDraw.depth)) View::drawOverlay(scr, o);
+    }
+
     Walk(const Resources& r, const std::string& name, Mixer* m, const SaveGame* save = nullptr)
         : res(r), mixer(m), world(World::load(r)) {
         for (int c = 0; c < kCursorCount; c++) {
@@ -477,6 +536,8 @@ struct Walk : Mode {
         if (auto b = res.tryLoad("CURSOR.BIN")) {
             try { icons = SpriteBank::loadCollection(*b); } catch (std::exception&) {}
         }
+        auto t = res.tryLoad("TRIG");
+        trig.emplace(t ? &*t : nullptr);
         if (save) {
             world.applySave(*save);
             std::string kfg = name.empty() ? world.kfgName(save->location()) : name;
@@ -495,6 +556,7 @@ struct Walk : Mode {
         loc = std::make_unique<Location>(res.load(file));
         locFile = Resources::normalize(file);
         locNumber = world.locationNumber(locFile);
+        loadActor();
     }
     std::map<int, PlacedSprite> objectSprites;
     std::map<int, std::vector<PlacedSprite>> obstacleSprites;
@@ -727,7 +789,10 @@ struct Walk : Mode {
         if (anim) {
             anim->step();
             if (anim->finished) finishAnimation();
+            return;
         }
+        // Characters move at about 10 engine ticks per second (an estimate).
+        if (actor && tick % 2 == 0) actor->tick(actorType(), paths);
     }
     double stepsPerSecond() const override { return anim ? anim->stepsPerSecond() : 20.0; }
     double talkAcc = 0;
@@ -738,6 +803,8 @@ struct Walk : Mode {
         if (talk) { talk->click(x, y); if (talk->done) { talk.reset(); nextAnimation(); } return; }
         if (anim) { finishAnimation(); return; }  // click skips
         if (showInventory) { satchelClick(x, y); return; }
+        placeActor();
+        if (actorDraw.hit(x, y)) { message.clear(); clickCharacter(); return; }
         if (auto h = hotspotAt(x, y)) follow(*h);
     }
     void key(SDL_Keycode k) override {
@@ -758,17 +825,7 @@ struct Walk : Mode {
         if (k == SDLK_h) showHotspots = !showHotspots;
         if (k == SDLK_i) showInventory = !showInventory;
         if (k == SDLK_e && world.held) message = world.equipHeld();
-        if (k == SDLK_t) {  // stand-in until characters are drawn: talk to the character here
-            int type = world.monsterType(locNumber);
-            int sc = world.monsterClickScript(locNumber);
-            if (!type) message = "nobody here";
-            else if (!sc) message = "no click script for " + world.monsterTypes[size_t(type - 1)];
-            else {
-                ScriptResult r = runScript(world.clickScripts, sc, world);
-                if (r.matched) apply(r, "character script");
-                else message = "nothing happens";
-            }
-        }
+        if (k == SDLK_t) clickCharacter();  // shortcut: same as clicking the character
         if (k == SDLK_PAGEDOWN) go((node + 1) % loc->nodeCount());
         if (k == SDLK_PAGEUP) go((node + loc->nodeCount() - 1) % loc->nodeCount());
     }
@@ -778,6 +835,8 @@ struct Walk : Mode {
         s.pal = Palette();
         s.pal.merge(cur.palette);
         s.px = cur.composite();
+        if (actorHnm) s.pal.merge(actorHnm->palette());   // colours 16..63
+        drawActor(s.px);
         drawPlaced(s.px);
         if (showHotspots)
             if (auto nn = navNode()) {
@@ -811,6 +870,7 @@ struct Walk : Mode {
         }
         const Hotspot* h = showInventory ? nullptr : hotspotAt(mx, my);
         int c = h ? cursorFor(*h) : kDefault;
+        if (!showInventory && actorDraw.hit(mx, my)) c = kTalk;
         if (c < 0 || c >= kCursorCount || !cursors[size_t(c)]) c = kDefault;
         if (!cursors[size_t(c)] || cursors[size_t(c)]->size() == 0) return;
         const SpriteBank& bank = *cursors[size_t(c)];
@@ -918,8 +978,10 @@ struct Walk : Mode {
         if (auto nn = navNode()) t += "  facing " + std::to_string(nn->facing);
         if (world.held) t += "  holding " + world.itemName(world.held);
         if (int type = world.monsterType(locNumber); type && size_t(type) <= world.monsterTypes.size())
-            t += "  [T: talk to " + world.monsterTypes[size_t(type - 1)].substr(0, 4) + "]";
-        if (auto h = hotspotAt(mx, my)) t += "  [" + describe(*h) + "]";
+            t += "  [" + world.monsterTypes[size_t(type - 1)].substr(0, 4) +
+                 (actorDraw.visible ? " ahead, depth " + std::to_string(actorDraw.depth) : " not in view") + "; T talks]";
+        if (actorDraw.hit(mx, my)) t += "  [talk to the character]";
+        else if (auto h = hotspotAt(mx, my)) t += "  [" + describe(*h) + "]";
         if (!message.empty()) t += "  " + message;
         return t;
     }
@@ -1026,7 +1088,7 @@ void usage() {
                  "              [--click X,Y]... [--key NAME]... COMMAND [NAME]\n"
                  "              [--save DRAGON.Sn]\n"
                  "commands: list [TEXT] | play NAME | loc NAME | walk [NAME] | talk C [L] | spr NAME | sound NAME |\n"
-                 "          save FILE | run COND.xxx N\n");
+                 "          save FILE | run COND.xxx N | actors LOC.KFG\n");
 }
 
 }  // namespace
@@ -1091,6 +1153,51 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < save->inventory.size(); i++)
             if (save->inventory[i]) std::printf(" [%zu] %s", i + 1, w.itemName(save->inventory[i]).c_str());
         std::printf("\n%zu objects, %zu globals\n", save->objects.size(), save->globals.size());
+        return 0;
+    }
+    if (cmd == "actors") {
+        // Where the location's character stands in each view (same report as tools/actors.py).
+        World w = World::load(res);
+        Location loc(res.load(arg));
+        std::string base = Resources::normalize(arg);
+        if (base.find_last_of("\\/") != std::string::npos) base = base.substr(base.find_last_of("\\/") + 1);
+        base = base.substr(0, base.find('.'));
+        int ln = w.locationNumber(Resources::normalize(arg));
+        LocationPaths paths = LocationPaths::read(loc);
+        std::printf("%s: location %d, scale %d, paths [", base.c_str(), ln, paths.scale);
+        for (int k = 0; k < 5; k++) std::printf("%s%zu", k ? ", " : "", paths.paths[k].size());
+        std::printf("]\n");
+        int type = w.monsterType(ln);
+        if (!type || size_t(type) > w.monsterTypeRecords.size()) return 0;
+        auto t = res.tryLoad("TRIG");
+        Trig trig(t ? &*t : nullptr);
+        const Bytes& rec = w.monsterTypeRecords[size_t(type - 1)];
+        Actor a = Actor::fromRecord(w.monsters[size_t(ln - 1)], paths);
+        std::printf(" type %d %s at %d,%d height %d state %d anim %d facing %d\n", type,
+                    w.monsterTypes[size_t(type - 1)].c_str(), a.x, a.z, a.height, a.state,
+                    animationForState(a.state), a.facing);
+        std::unique_ptr<Hnm> hnm;
+        if (auto d = res.tryLoad("MO\\" + w.monsterTypes[size_t(type - 1)])) hnm = std::make_unique<Hnm>(std::move(*d));
+        const auto& nav = loc.navigation();
+        for (size_t n = 0; n < nav.size(); n++) {
+            Camera cam = cameraFor(nav[n], paths);
+            int lat, depth;
+            toCamera(trig, cam, a.x, a.z, lat, depth);
+            if (!(depth > kNear && depth <= kFar)) continue;
+            int fr = a.frame(rec, cam.facing);
+            std::printf("  view %zu: camera (%d, %d, %d, %d) lateral %d depth %d frame %d", n + 1, cam.x, cam.z,
+                        cam.height, cam.facing, lat, depth, fr);
+            if (hnm && fr >= 1 && size_t(fr) <= hnm->frameCount()) {
+                Image f = hnm->frame(size_t(fr - 1));
+                ScreenBox b = project(lat, depth, a.height, cam.height, f.x, f.y, f.w, f.h);
+                auto cols = scaleColumns(depth, b.w, f.w), rows = scaleRows(depth, b.h, f.h);
+                uint32_t h = 0x811c9dc5;
+                for (int r : rows)
+                    for (int c : cols) h = (h ^ f.pixels[size_t(r * f.w + c)]) * 0x01000193u;
+                std::printf(" box (%d, %d, %zu, %zu) %08x", b.x, b.y, cols.size(), rows.size(), h);
+            }
+            std::printf("\n");
+        }
         return 0;
     }
     if (cmd == "run") {

@@ -62,6 +62,7 @@ add_library(dlcore STATIC
   src/save.cpp
   src/script.cpp
   src/dialogue.cpp
+  src/actors.cpp
 )
 target_include_directories(dlcore PUBLIC src)
 if(DL_STATIC AND MSVC)

@@ -31,13 +31,14 @@ Done:
   and scripts run from doors, obstacles, objects and VID hotspots.
 - Dialogue: the 287 lines with their voice clips, lip-synced talking heads and
   subtitles, started from scripts; `dlview talk` plays any character's lines.
-- The character table (`VARIABLE.MON`) and click scripts: in `walk`, T talks to the
-  character in the location until characters are drawn.
+- Characters in the scenes: their positions and paths (KFG block g0), the camera
+  projection and scaling, animation frames from `MO\*.HNM`, hiding behind nearer
+  furniture, and clicking a character to run its `CONDCLIC.MON` script (e.g. to talk).
 - `dlview`, which plays videos, lets you walk around a location, and browses sprites and sounds.
 
 Next:
-- Drawing characters in the scenes (their positions, paths and `MO\*.HNM` animations),
-  so they can be clicked directly; combat; the remaining opcodes and state tables.
+- Combat (`CONDHIT`/`CONDDEAD`/`CONDTAPE.MON`, weapons and life), the exact timing and
+  walking of characters along longer paths, the remaining opcodes and state tables.
 
 ## How the decoders are checked
 

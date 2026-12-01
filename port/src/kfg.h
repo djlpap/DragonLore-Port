@@ -26,6 +26,7 @@ struct View {
     Bytes composite() const;
     // Draws a sprite on top (objects and obstacles go over the overlays).
     static void draw(Bytes& screen, const PlacedSprite& s);
+    static void drawOverlay(Bytes& screen, const Overlay& o);
 };
 
 // Hotspot cursor numbers (TALES.EXE pointer table 0x1c4583).
@@ -73,8 +74,8 @@ const char* hotspotKindName(Hotspot::Kind k);
 // One entry of the navigation table (block g1): a camera position and facing.
 struct NavNode {
     std::string name;   // e.g. "obrg0002.HNF"
-    int x = 0, z = 0;   // position
-    int angle = 0;      // u16, 0 in all views seen so far
+    int x = 0, z = 0;   // position, in location units (see actors.h for the scale)
+    int height = 0;     // camera height, used when projecting characters (0x1ca84a)
     int facing = 0;     // 0..7, 45 degree steps
     std::vector<Hotspot> hotspots;
 };
@@ -92,8 +93,8 @@ public:
     // frame = BLK record byte 4; 0x1b643 / 0x1ba34). A frame may be empty (w == 0).
     std::map<int, std::vector<PlacedSprite>> obstacleSprites(size_t node) const;
 
-    // Raw global blocks (still being decoded): g0 = probably the node graph,
-    // g1 = per-node parameters, g2 = 8000-byte map.
+    // Raw global blocks: g0 = character paths and the location scale (actors.h),
+    // g1 = navigation table, g2 = 8000-byte map (not decoded).
     Span globalBlock(int i) const;
 
 private:

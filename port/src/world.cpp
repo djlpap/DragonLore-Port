@@ -41,7 +41,11 @@ World World::load(const Resources& res) {
         for (unsigned i = 0; i < m; i++, p += 13) w.animations.push_back(name13(s, p));  // A4\ animations
         unsigned types = s.u16(p);
         p += 2;
-        for (unsigned i = 0; i < types; i++) w.monsterTypes.push_back(name13(s, p + 169 * size_t(i)));
+        for (unsigned i = 0; i < types; i++) {
+            w.monsterTypes.push_back(name13(s, p + 169 * size_t(i)));
+            Span r = s.sub(p + 169 * size_t(i), 169);
+            w.monsterTypeRecords.emplace_back(r.p, r.p + r.n);
+        }
         p += 169 * size_t(types);                                                         // monster types
         for (unsigned t = 0; t < types; t++) {                                            // 0x22fd4
             p += 2 + 2 * size_t(s.u16(p));
