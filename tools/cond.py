@@ -62,7 +62,9 @@ def parse_file(d, warnings=None):
     actions=[(op, args)], junk=bytes). If a script is damaged (COND.VID has a
     1024-byte block of junk between scripts 41 and 42), parsing resumes at the
     nearest offset from which the remaining scripts parse exactly to the end of
-    the file; a message is appended to `warnings`."""
+    the file; a message is appended to `warnings`. For COND.VID this gives the
+    same scripts 43-79 as the game's own loader (checked under the emulator);
+    script 42 is never used."""
     n = u16(d, 0); p = 2; scripts = []
     for i in range(n):
         try:

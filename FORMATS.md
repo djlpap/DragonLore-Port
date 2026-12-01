@@ -103,10 +103,11 @@ Which script runs (the script number is a u16 in the record):
 | taking / using an object | object record bytes 7–8 | `COND.OBJ` | `0x143e2`; then the object goes to the cursor unless opcode 30 ran |
 | weapons, monsters, items in the satchel | `ARM`, `MON`, `INV`, `MAN` tables | `COND.ARM`, `.INV`, `.MAN`, `COND*.MON` | `0x1442e`–`0x146aa` ❌ |
 
-`COND.VID` contains a 1 KB block of junk (mostly zeros) between scripts 41 and 42, at offset
-3290. Read literally, the game's loader would misread every script after it, yet `VARIABLE.VID`
-uses scripts up to 79; the parsers skip the block. It is unknown whether the shipped game has
-the same data.
+`COND.VID` (also on the CD, byte for byte) contains a 1 KB block of junk (mostly zeros) between
+scripts 41 and 42, at offset 3290. Running the game's loader (`0x23ebb`) under the emulator shows
+what happens: script 42 becomes one 1024-byte junk rule followed by 3327 zero-length rules (which
+don't advance the read position), and scripts 43–79 load exactly where the parsers resynchronise.
+Script 42 is never used (`VARIABLE.VID` refers to 1–41 and 45–79), so the port behaves the same.
 
 Opcodes. "a, b, c" are the arguments; locations are `TMP.GAM` numbers, objects are item numbers,
 "global" is one of the 42 script variables saved in the save game. `?` = meaning not certain.
