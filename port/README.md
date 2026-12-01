@@ -19,12 +19,34 @@ cmake -S . -B build
 cmake --build build -j
 ```
 
-Windows (Visual Studio with vcpkg):
+Windows with MSYS2 (UCRT64 shell). Builds a single static `dlview.exe` that needs
+no SDL2 or GCC DLLs, so you can copy it anywhere:
+```bash
+pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-SDL2
+cmake -S . -B build -G Ninja
+cmake --build build
+```
+In the MINGW64 shell, use the same packages with `mingw-w64-x86_64-` instead of
+`mingw-w64-ucrt-x86_64-`.
+
+Windows with Visual Studio and vcpkg (not tested yet):
 ```bat
-vcpkg install sdl2:x64-windows
-cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=%VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake
+vcpkg install sdl2:x64-windows-static
+cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=%VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static -DDL_STATIC=ON
 cmake --build build --config Release
 ```
+
+### Static linking (`DL_STATIC`)
+
+| Platform | Default | With `DL_STATIC=ON` |
+|---|---|---|
+| MinGW / MSYS2 | ON | SDL2, libgcc, libstdc++ and winpthread are linked in; only Windows system DLLs remain |
+| Linux / macOS | OFF | SDL2 and the C++ runtime are linked in; the system C library stays shared, because SDL needs it to load audio and video drivers |
+| MSVC | OFF | SDL2 and the C++ runtime (`/MT`) are linked in |
+
+Set it with `-DDL_STATIC=ON` or `-DDL_STATIC=OFF`. Static linking needs the static
+SDL2 library (`SDL2::SDL2-static`); the configure step stops with a message if it
+isn't installed.
 
 ## dlview
 
