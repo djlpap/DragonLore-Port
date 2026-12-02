@@ -385,6 +385,13 @@ per location (124):
   goes there if its details have the slot's flag (weapon +0x1c, shield +0x17, head +0x21, legs
   +0x26, armour +0x12; the `INVE0001.HNM` frame is the u16 after the flag) and the slot is free
   (the weapon swaps); with an empty hand, what is worn there comes back to the cursor.
+- **Dropping the held object on a satchel slot** (`0x1a194`): an empty slot takes it (state 1). On a
+  slot with an object, that object's `COND.OBJ` script runs first, with the held object still on
+  the cursor (`0x1a29e` → `0x143e2`); if a rule ran, nothing else happens. That is how spells are
+  learnt: the Spell Book (43) has script 12, which for each spell page held (92, 93, 130..135)
+  sets its bit in global 15 and removes the page. Otherwise the two swap (the held one goes in,
+  state 1; the other comes to the cursor). Object 108, Fire, never goes into a slot: on an empty
+  one it is simply let go.
 - **The head zone uses the object** (`0x1a5ed`): first the `COND.INV` script of `VARIABLE.INV`
   entry 0 (anywhere: script 5, the Spell Book, a potion of life + 128, ...), else the entry of the
   current location (e.g. RDOG: the bowl for the dog). Unless the script used the object up

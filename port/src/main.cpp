@@ -2217,12 +2217,28 @@ struct Walk : Mode {
     // satchel's scene and your figure, until a click. 0x1a679: an object's name, until a click.
     bool statsScreen = false;
     int satchelText = -1;   // SMALLENG.BIN string shown (World::labels index), -1 none
+    static constexpr int kFire = 108;   // object 108, "Fire": cannot be kept in the satchel
     void satchelClick(int x, int y) {
         if (statsScreen || satchelText >= 0) { statsScreen = false; satchelText = -1; return; }
         if (int i = slotAt(x, y); i >= 0) {
             int there = world.inventory[size_t(i)];
-            if (world.held) {   // put the held object here, taking what was there
+            if (world.held) {   // 0x1a194: put the held object here, taking what was there
                 int h = world.held;
+                if (there) {
+                    // 0x1a29e: first the slot's object's COND.OBJ script, with the held object
+                    // still on the cursor (a spell page on the Spell Book, script 12, teaches the
+                    // spell); if a rule ran, that is all.
+                    ScriptResult r = runScript(world.objectScripts, world.objectScript(there), world);
+                    if (r.matched) {
+                        apply(r, "object script");
+                        if (message.empty() || message == "object script") message = "used " + world.itemName(h) + " on " + world.itemName(there);
+                        return;
+                    }
+                }
+                if (h == kFire) {   // 0x1a1d1 / 0x1a2b8: Fire (108) never goes into a slot
+                    if (!there) world.held = 0;   // an empty slot lets go of it
+                    return;
+                }
                 world.inventory[size_t(i)] = uint8_t(h);
                 world.objects[size_t(h - 1)][0] = 1;
                 world.held = 0;
