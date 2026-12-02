@@ -555,7 +555,10 @@ Collision map (g2, read into `0x1197f0` by `0x22c4e` / `0x1c038`): the location 
 units falls in column |x − minX| / ((maxX − minX) / 320) and row 200 − |z − minZ| / ((maxZ − minZ) / 200)
 (16-bit arithmetic, divisors at least 1; `0x22cb8`, `0x22dcb`), with the bounds from g0. In `CAB1`
 the walkable farmyard is a blob in the lower right with the cabin and other obstacles cut out; `OBRG` is all
-set. Thrown objects use it (below); `0x22d2a` tests the character's moves the same way.
+set. Thrown objects use it (below); `0x22d2a` tests the character's moves the same way. Some locations have
+none (`CAB2`, no character: offset 0); the loader then skips it (`0x1c04d`) and the previous
+location's map stays in memory, used with the new bounds. The port treats such a location as
+open everywhere.
 View block:
 ```
 u16 overlay_table_offset (T)
