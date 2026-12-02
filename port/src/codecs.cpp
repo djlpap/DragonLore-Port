@@ -51,9 +51,10 @@ Bytes unhsq(Span s, size_t o) {
         // encoder's window was zero-filled (checked against TALES.EXE).
         copyBack(out, off, n, true);
     }
-    // The engine ignores the header size; a few blobs decode to more than it
-    // says (callers only use width*height bytes).
-    if (out.size() < outSize) throw FormatError("HSQ: output shorter than its header");
+    // The engine ignores the header size (0x24c1d stops at the end code): a few blobs
+    // decode to more than it says (callers only use width*height bytes), and at least one
+    // view (FEG1 115) to less, leaving the rest of the engine's buffer as it was.
+    (void)outSize;
     return out;
 }
 

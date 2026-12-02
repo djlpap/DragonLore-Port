@@ -21,6 +21,7 @@ struct PlacedSprite {
 struct View {
     Palette palette;        // entries 96..255
     Bytes background;       // 320x200
+    size_t decoded = 64000; // bytes the background decoded to (fewer: the rest is the previous view's)
     std::vector<Overlay> overlays;
     // Background with all overlays drawn in depth order.
     Bytes composite() const;

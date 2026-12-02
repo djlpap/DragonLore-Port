@@ -77,6 +77,7 @@ View Location::view(size_t node) const {
     View v;
     for (int i = 0; i < 160; i++) v.palette.put(96 + i, buf.u8(2 + 3 * i), buf.u8(3 + 3 * i), buf.u8(4 + 3 * i));
     v.background = decodePacked(buf, 482);
+    v.decoded = std::min<size_t>(v.background.size(), 64000);
     v.background.resize(64000);
     size_t tab = buf.u16(0);
     size_t base = tab + buf.u16(tab);

@@ -711,7 +711,14 @@ struct Walk : Mode {
     void go(size_t n) {
         if (n >= loc->nodeCount()) n = 0;
         node = n;
-        cur = loc->view(node);
+        {
+            Bytes before = std::move(cur.background);
+            cur = loc->view(node);
+            // A picture that decodes short leaves the rest of the engine's buffer (0x597f0) as
+            // the previous view had it.
+            if (cur.decoded < cur.background.size() && before.size() == cur.background.size())
+                std::copy(before.begin() + long(cur.decoded), before.end(), cur.background.begin() + long(cur.decoded));
+        }
         world.location = locNumber;
         world.view = int(node) + 1;
         objectSprites = loc->objectSprites(node);
@@ -1660,8 +1667,8 @@ struct Walk : Mode {
         case Hotspot::kMove:
             // 0x19763 / 0x1edd0: a forward move into another location (below 47) with no
             // animation first zooms into the scene, 15 frames from depth 220 down by 16.
-            if (h.cursor == kForward && h.moveLocation() && h.moveLocation() < 0x2f && !h.moveAnimation() &&
-                sceneShot.size() == size_t(kW * kH)) {
+            if (h.cursor == kForward && h.moveLocation() && h.moveLocation() < 0x2f && !h.moveAnimation()) {
+                { Screen scene; render(scene); }   // the scene as it is now, into sceneShot
                 int l = h.moveLocation(), v = h.moveView();
                 startZoom([this, l, v]() { travel(l, v, 0); });
                 break;

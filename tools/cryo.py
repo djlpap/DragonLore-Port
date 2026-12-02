@@ -57,10 +57,9 @@ def unhsq(b, o=0):
             # Some data refers to bytes before the start of the output; the
             # encoder's window was zero-filled (checked against TALES.EXE).
             out.append(out[s + i] if s + i >= 0 else 0)
-    # The engine ignores the header size; a few blobs decode to more than it
-    # says (the caller only uses width*height bytes).
-    if len(out) < out_size:
-        raise ValueError(f'HSQ output too short: {len(out)} < {out_size}')
+    # The engine ignores the header size (0x24c1d stops at the end code): a few blobs
+    # decode to more than it says (the caller only uses width*height bytes), and at
+    # least one view (FEG1 115) to less, leaving the rest of the engine's buffer as it was.
     return bytes(out)
 
 
@@ -287,6 +286,7 @@ class Kfg:
             r, g, b = buf[2 + 3 * i:5 + 3 * i]
             pal[96 + i] = (r << 2 | r >> 4, g << 2 | g >> 4, b << 2 | b >> 4)
         bg = _decode_any(buf, 482)[:64000]
+        bg = bg + bytes(64000 - len(bg))   # a short picture (see unhsq): zeros here
         tab = u16(buf, 0)
         base = tab + u16(buf, tab)
         ovs = []
