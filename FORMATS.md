@@ -301,9 +301,19 @@ u16 n_characters (29), then per character (numbered as the TMP.GAM heads):
 - ❌ The node's other header bytes and its k × 4-byte entries; where the game puts the subtitle
   (the port draws it at the bottom).
 
-## Save games (`DRAGON.S1`–`S4`) ✅ layout / 🟡 meaning
+## Save games (`DRAGON.S1`–`S4`) ✅ layout and writing / 🟡 meaning
 Writer at `0x1aed2`, reader at `0x1af6b`. A save is the game variables plus the live copies
-of the `VARIABLE.*` tables, in this order (offsets for the 27,377-byte saves seen so far):
+of the `VARIABLE.*` tables, in this order (offsets for the 27,377-byte saves seen so far).
+
+**Writing** ✅: `tools/save.py` `serialize()` and `port/src/save.cpp` `SaveGame::serialize()` rebuild
+all 8 saves seen so far byte for byte from their parsed sections. The u16 word lists that the
+per-location tables (BLK, VID, POR) carry before their records are skipped by the reader; the
+game writes them as in-memory offsets, 2 + 2k + record size × j for a location with k records.
+Compared with the `VARIABLE.*` files, the saved objects differ only in runtime bytes (+2..+9),
+details, `VARIABLE.ARM`, `VARIABLE.INV` and the first 80 bytes of `VARIABLE.MAN` are stored
+as they are, and `VARIABLE.MON` records are padded to 131 bytes; so a new game's save can be built
+from the files (`SaveGame::newGame`). Variable +0x3d (`0x1cafdf`) keeps the last character type
+in locations that have none.
 
 | Offset | Size | Section | Contents |
 |---|---|---|---|

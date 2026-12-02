@@ -67,6 +67,32 @@ def parse(d):
     s['weapon_class'] = u32(v, VAR_WEAPON_CLASS)
     return s
 
+def serialize(s, d):
+    """Rebuilds a save from parse(d)'s records (the inverse of parse, 0x1aed2). The
+    per-location words the game skips on load are written as it writes them:
+    2 + 2k + record size * j."""
+    out = bytearray(4)
+    sec = lambda name: d[s[name][0]:s[name][0] + s[name][1]]
+    out += bytes(s['inventory_slots'])
+    out += sec('vars')
+    out += struct.pack('<H', len(s['object_records']))
+    for r in s['object_records']: out += r
+    for r in s['object_detail_records']: out += r
+    for name, rec in (('blocks', 5), ('videos', 3), ('doors', 6)):
+        locs = s[name + '_records']
+        out += struct.pack('<H', len(locs))
+        for recs in locs:
+            k = len(recs)
+            out += struct.pack('<H', k)
+            for j in range(k): out += struct.pack('<H', 2 + 2 * k + rec * j)
+            for r in recs: out += r
+    for name in ('mon', 'arm', 'man', 'inv'): out += sec(name)
+    out += struct.pack('<H', len(s['global_values']))
+    for g in s['global_values']: out += struct.pack('<H', g)
+    out += sec('location_lists')
+    out[0:4] = struct.pack('<I', len(out))
+    return bytes(out)
+
 def item_names(smalleng):
     """SMALLENG.BIN strings; item n (1-based) is names[4 + n - 1]."""
     p = u16(smalleng, 0); names = []

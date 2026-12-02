@@ -117,6 +117,20 @@ int main(int argc, char** argv) {
                 for (uint8_t x : g.inventory) std::printf(" %d", x);
                 for (auto& o : g.objects) std::printf(" %d", o[0]);
                 std::printf("\n");
+                // Writing: the save rebuilt from its sections, and after a pass through World
+                // (applySave + storeInto), must be the same bytes.
+                bool same = g.serialize() == data;
+                World w;
+                w.applySave(g);
+                SaveGame h = g;
+                w.storeInto(h);
+                bool viaWorld = h.serialize() == data;
+                std::printf("%s save rewrite %s\n", name.c_str(), same ? "same" : "differs");
+                if (!same || !viaWorld) {
+                    std::fprintf(stderr, "%s: rewrite %s, via World %s\n", name.c_str(), same ? "same" : "differs",
+                                 viaWorld ? "same" : "differs");
+                    failures++;
+                }
             } else if (ext == "VOC" || ext == "MUS") {
                 Pcm p = decodeVoc(data);
                 std::printf("%s 0 %d %zu %08x\n", name.c_str(), p.rate, p.samples.size(), fnv(p.samples));

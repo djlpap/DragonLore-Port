@@ -3,6 +3,7 @@
 #pragma once
 #include "bytes.h"
 #include "world.h"
+#include "resources.h"
 
 namespace dl {
 
@@ -33,6 +34,13 @@ struct SaveGame {
 
     // Throws FormatError unless the sections add up to exactly the file size.
     static SaveGame parse(Span s);
+    // The inverse of parse (0x1aed2): parse(serialize()) gives the same save, and an
+    // unmodified save serializes to the same bytes. The per-location word lists the game
+    // skips on load are written as it writes them: 2 + 2k + record size x j.
+    Bytes serialize() const;
+    // The save a new game would make, built from the VARIABLE.* files (what the port does
+    // not track yet, such as most of the variable block, starts at zero).
+    static SaveGame newGame(const Resources& res);
 };
 
 }  // namespace dl

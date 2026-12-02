@@ -17,6 +17,7 @@
 //   --weapon N    (walk, fight) put weapon class N in the player's hand (255 = the Spell Book)
 //   --spells MASK (walk) the spells known (script global 15; 0xff = all)
 //   --spell N     (fight) cast spell N (1..9) each round instead of striking
+//   --save-to FILE (walk) where F5 saves and F9 loads (default DLVIEW.S1)
 //     spr NAME      browse a sprite bank (.SPR, or CURSOR.BIN)
 //     sound NAME    play a .VOC / .MUS file or every sound in a .SND bank
 //   --shot FILE.bmp --after N   render N steps without a window, save a screenshot, exit
@@ -560,6 +561,7 @@ struct Walk : Mode {
         }
         auto t = res.tryLoad("TRIG");
         trig.emplace(t ? &*t : nullptr);
+        base = save ? *save : SaveGame::newGame(res);
         if (save) {
             world.applySave(*save);
             std::string kfg = name.empty() ? world.kfgName(save->location()) : name;
@@ -572,6 +574,45 @@ struct Walk : Mode {
         }
         loadLocation(name);
         go(0);
+    }
+
+    // ---- Saving (F5) and loading (F9). The save starts from the one the session was
+    // started from (or a new game's), so what the port does not track is kept as it was.
+    SaveGame base;
+    std::string savePath = "DLVIEW.S1";
+    void saveGame() {
+        SaveGame g = base;
+        world.storeInto(g);
+        Bytes b = g.serialize();
+        std::ofstream out(savePath, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(b.data()), std::streamsize(b.size()));
+        if (!out) { say("could not write " + savePath); return; }
+        base = g;
+        say("saved to " + savePath);
+    }
+    void loadGame() {
+        std::ifstream in(savePath, std::ios::binary);
+        if (!in) { say("no save at " + savePath); return; }
+        Bytes b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        try {
+            SaveGame g = SaveGame::parse(b);
+            std::string kfg = world.kfgName(g.location());
+            if (kfg.empty() || !res.tryLoad(kfg)) { say("can't load: location " + std::to_string(g.location()) + " not available"); return; }
+            world = World::load(res);
+            world.applySave(g);
+            base = g;
+            actor.reset();
+            swing = Swing();
+            splash = Splash();
+            cast = SpellCast();
+            showInventory = searching = playerDead = false;
+            locNumber = 0;
+            loadLocation(kfg);
+            go(size_t(std::max(g.view(), 1) - 1));
+            say("loaded " + savePath);
+        } catch (std::exception& e) {
+            say(savePath + ": " + e.what());
+        }
     }
 
     void loadLocation(const std::string& file) {
@@ -1155,10 +1196,12 @@ struct Walk : Mode {
             if (k == SDLK_SPACE || k == SDLK_RETURN) finishAnimation();
             return;
         }
+        if (k == SDLK_F9) { loadGame(); return; }
         if (playerDead) {
             if (k == SDLK_RETURN) restart();
             return;
         }
+        if (k == SDLK_F5) { saveGame(); return; }
         int want = k == SDLK_LEFT ? kTurnLeft : k == SDLK_RIGHT ? kTurnRight : k == SDLK_UP ? kForward
                  : k == SDLK_DOWN ? kBack : -1;
         if (want >= 0) {
@@ -1559,6 +1602,7 @@ int main(int argc, char** argv) {
     std::string shot, cmd, arg, arg2, savePath;
     int holdObject = 0;
     int weaponOption = -1, spellsOption = -1, spellOption = 0;
+    std::string saveTo;
     struct Input { bool isKey; int x, y; std::string key; int wait = -1; };   // wait >= 0: run steps
     std::vector<Input> inputs;  // --click / --key / --wait, applied in order (headless)
     try {
@@ -1577,6 +1621,7 @@ int main(int argc, char** argv) {
             else if (a == "--weapon") weaponOption = std::atoi(value().c_str());
             else if (a == "--spells") spellsOption = int(std::strtol(value().c_str(), nullptr, 0));
             else if (a == "--spell") spellOption = std::atoi(value().c_str());
+            else if (a == "--save-to") saveTo = value();
             else if (a == "--after") after = std::max(0, std::atoi(value().c_str()));
             else if (a == "--click") {
                 int x = 0, y = 0;
@@ -1818,6 +1863,7 @@ int main(int argc, char** argv) {
             auto w = std::make_unique<Walk>(res, name, mixer.get(), save.get());
             if (weaponOption >= 0) w->world.weaponClass = weaponOption;   // test: a weapon in hand
             if (spellsOption >= 0) w->world.globals[14] = uint16_t(spellsOption);   // test: known spells
+            if (!saveTo.empty()) w->savePath = saveTo;
             mode = std::move(w);
         }
         else if (cmd == "talk") {

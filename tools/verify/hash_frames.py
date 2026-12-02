@@ -98,6 +98,7 @@ for path in sys.argv[1:]:
         print(f"{name} save loc {g['location']} view {g['view']} weapon {g['weapon']} {g['weapon_value']} "
               f"{g['weapon_class']} objects {len(g['object_records'])} globals {len(g['global_values'])}"
               f" inv{''.join(f' {x}' for x in g['inventory_slots'])}{states}")
+        print(f"{name} save rewrite {'same' if savefile.serialize(g, d) == d else 'differs'}")
     elif ext in ('VOC', 'MUS'):
         rate, pcm = voc(d)
         print(f'{name} 0 {rate} {len(pcm)} {fnv(pcm):08x}')

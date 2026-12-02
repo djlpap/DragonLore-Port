@@ -132,6 +132,8 @@ struct World {
     std::string voiceFile(int n, const char* ext = ".VOC") const;  // "LE\\VOXAF01.VOC"
     // Replaces the starting state with a save's (doors, blocks).
     void applySave(const struct SaveGame& save);
+    // The reverse: writes what the port tracks into a save, leaving the rest as it was.
+    void storeInto(struct SaveGame& save) const;
 };
 
 }  // namespace dl

@@ -241,6 +241,49 @@ void World::applySave(const SaveGame& save) {
     held = save.vars[0] ? rd16(&save.vars[0x4b]) : 0;  // 0x1cafa2 holding flag, 0x1cafed object
 }
 
+static void set16(Bytes& b, size_t o, int v) { b[o] = uint8_t(v); b[o + 1] = uint8_t(v >> 8); }
+
+void World::storeInto(SaveGame& save) const {
+    save.doors = doors;
+    save.blocks = blocks;
+    save.videos = videos;
+    save.objects = objects;
+    if (!objectDetails.empty()) save.objectDetails = objectDetails;
+    save.inventory.assign(inventory.begin(), inventory.end());
+    save.globals = globals;
+    if (!monsters.empty()) {
+        save.mon.clear();
+        save.mon.push_back(uint8_t(monsters.size()));
+        save.mon.push_back(uint8_t(monsters.size() >> 8));
+        for (auto& r : monsters) {
+            Bytes x = r;
+            x.resize(131, 0);
+            save.mon.insert(save.mon.end(), x.begin(), x.end());
+        }
+    }
+    Bytes& v = save.vars;
+    v.resize(144, 0);
+    v[0] = held ? 1 : 0;                       // holding flag; +0x4b the object (0x1cafed)
+    set16(v, 0x4b, held);
+    set16(v, 0x23, life);   set16(v, 0x25, maxLife);
+    set16(v, 0x27, mana);   set16(v, 0x29, maxMana);
+    set16(v, 0x2b, skill);  set16(v, 0x2d, maxSkill);
+    set16(v, 0x2f, magicSkill); set16(v, 0x31, maxMagicSkill);
+    set16(v, 0x33, balance);
+    set16(v, 0x35, location);
+    set16(v, 0x3b, view);
+    // 0x1cafdf: the character type of the location; the game leaves the last one there
+    // when a location has none (a save in such a location shows a stale type).
+    if (int type = monsterType(location))
+        for (int i = 0; i < 4; i++) v[0x3d + size_t(i)] = uint8_t(uint32_t(type) >> (8 * i));
+    for (int i = 0; i < 4; i++) v[0x41 + size_t(i)] = uint8_t(uint32_t(weaponClass) >> (8 * i));  // 0x1cafe3
+    v[0x51] = uint8_t(weapon);
+    set16(v, 0x52, weaponValue);
+    v[0x54] = uint8_t(shieldObject);
+    v[0x5d] = uint8_t(armourObject);
+    for (size_t k = 1; k < 5; k++) set16(v, 0x52 + 3 * k, equipFrame[k]);
+}
+
 static int recordScript(const Bytes* r) { return r && r->size() >= 3 ? rd16(&(*r)[1]) : 0; }
 int World::doorScript(int l, int d) const { return recordScript(record(doors, l, d)); }
 int World::blockScript(int l, int e) const { return recordScript(record(blocks, l, e)); }

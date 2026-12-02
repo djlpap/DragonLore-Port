@@ -73,6 +73,7 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   --key NAME    with --shot: press a key first (SDL key name, e.g. Right, PageDown)
   --wait N      with --shot: run N steps between clicks and keys
   --rclick X,Y  with --shot: right-click at X,Y
+  --save-to FILE with walk: where F5 saves and F9 loads (default DLVIEW.S1)
   --weapon N    with walk or fight: put weapon class N in the player's hand (255 = Spell Book)
   --spells MASK with walk: the spells known (script global 15, 0xff = all)
   --spell N     with fight: cast spell N each round instead of striking
@@ -96,7 +97,10 @@ old-format videos, T toggles transparency and A toggles accumulating frames.
 In `walk`, the mouse shows the game's animated cursor for the hotspot under it and a
 click follows it; the window title says what the hotspot does. The arrow keys turn
 and step, H outlines the hotspots (red = inactive), and
-PgUp/PgDn step through the views in file order. Right-click (or I)
+PgUp/PgDn step through the views in file order. F5 saves the game and F9 loads it
+again, in the game's own save format (by default to `DLVIEW.S1` in the current
+folder; `--save-to FILE` picks another file). To use a save in the original game,
+copy it into the game's folder as `DRAGON.S1`..`DRAGON.S4`. Right-click (or I)
 opens the satchel screen: your figure with what you wear, and 20 slots; click a slot
 to put down or pick up an object, drop a weapon on yourself to wear it, right-click to
 close. Moving between locations needs
