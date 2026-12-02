@@ -36,6 +36,17 @@ struct Spell {
     int first1 = 0, count1 = 0, first2 = 0, count2 = 0;
 };
 
+// An object dropped into the scene (right-click while holding it, 0x168ce): the game's
+// per-location list at 0x1c2f59 (at most 15), saved as the save's location lists.
+// 16 bytes: u8 used, u8 object, s16 x, s16 height (the object's bottom, screen-like: grows
+// downwards; it rests once past 140), s16 z, u8 facing, u8 kind (1 thrown, 2 resting,
+// 3 falling), u16 w, u16 h (its OBJE0001.HNM frame), s16 vertical speed.
+struct DroppedObject {
+    int used = 1, object = 0, x = 0, height = 0, z = 0, facing = 0, kind = 0, w = 0, h = 0, vz = 0;
+    static DroppedObject from(const Bytes& b);
+    Bytes bytes() const;
+};
+
 struct World {
     std::vector<std::string> locations;   // "OBRG.VUE"; location numbers are 1-based
     std::vector<std::string> animations;  // "VACHE01.HNM" (in A4\); 1-based
@@ -59,6 +70,12 @@ struct World {
     int startLocation = 0, startView = 0; // TMP.GAM's first two words: where a new game begins
     int savedLocation = 0, savedView = 0; // opcodes 33 / 34
     int held = 0;                         // object on the cursor (0 = none)
+    // Objects dropped into each location (index location - 1); see DroppedObject.
+    std::vector<std::vector<DroppedObject>> dropped = std::vector<std::vector<DroppedObject>>(124);
+    std::vector<DroppedObject>* droppedAt(int location);
+    // 0x16a04: the table at 0x1c4489 of (location, view) pairs, view 0 = all, where
+    // nothing can be dropped.
+    static bool noDrop(int location, int view);
     // Variables +0x23 life, +0x25 maximum life, +0x2b fighting skill, +0x2d its ceiling,
     // +0x33 balance (0..256, starts at 128). A new game starts with 64 in each (0x1ab02).
     // A blow that lands raises the maximum life and the skill ceiling; the skill itself

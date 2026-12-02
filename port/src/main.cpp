@@ -22,6 +22,8 @@
 //   --save-to FILE (walk) where F5 saves and F9 loads (default DLVIEW.S1)
 //   --save-dir DIR (walk) where the menus' DRAGON.S1..S4 are (default: the current folder)
 //   --menu        (walk) start at the game's main menu
+//   --hold N      (walk, run) start holding object N
+//   --bars        (walk, game) enhanced: show life and mana bars (also F2 in the game)
 //     spr NAME      browse a sprite bank (.SPR, or CURSOR.BIN)
 //     sound NAME    play a .VOC / .MUS file or every sound in a .SND bank
 //   --shot FILE.bmp --after N   render N steps without a window, save a screenshot, exit
@@ -267,7 +269,12 @@ struct PlayHnm4 : Mode {
             v.next();
         }
         fireCues();
+        if (v.outOfRange() && !warnedRange) {   // tolerated, but worth knowing about
+            warnedRange = true;
+            std::fprintf(stderr, "%s: frame %u refers outside the picture (skipped)\n", name.c_str(), v.frameIndex());
+        }
     }
+    bool warnedRange = false;
     // The game's timer runs at 200 Hz (PIT divisor 0x1745, 0x2556a). A frame waits `ticks`
     // ticks (0x2385b): 200 / rate (integer) from the cue file (0x11ddf, 0x11ea4); without one,
     // the last value set: 6 at start-up, 8 for the intro (0x11b3a).
@@ -364,13 +371,16 @@ struct Font {
         return out;
     }
     // Draws centred lines ending `bottom` pixels from the bottom (0 = at the edge),
-    // in palette entries 254 (shadow) and 255 (text).
-    void draw(Screen& s, const std::string& text, int bottom = 4) const {
+    // in palette entries 254 (shadow) and 255 (text, white unless given in 0..63 RGB).
+    void draw(Screen& s, const std::string& text, int bottom = 4, int r = 63, int g = 63, int b = 63) const {
+        drawAt(s, text, kH - bottom - 12 * int(wrap(text).size()), r, g, b);
+    }
+    // The same with the first line's top at y.
+    void drawAt(Screen& s, const std::string& text, int y, int r = 63, int g = 63, int b = 63) const {
         if (!font) return;
         s.pal.put(254, 0, 0, 0);
-        s.pal.put(255, 63, 63, 63);
+        s.pal.put(255, r, g, b);
         auto rows = wrap(text);
-        int y = kH - bottom - 12 * int(rows.size());
         for (auto& row : rows) {
             int x = (kW - widthOf(row)) / 2;
             for (unsigned char ch : row) {
@@ -407,6 +417,10 @@ struct Talk : Mode {
     bool done = false;
     Font font;
     bool subtitles = true;
+    // The scene the conversation started in, drawn in black and white behind the head
+    // (as the game does; empty for `dlview talk`).
+    Bytes backdrop;
+    Palette backdropPal;
 
     Talk(const Resources& r, const World& w, Mixer* m, std::vector<std::pair<int, int>> ls)
         : res(r), world(w), mixer(m), lines(std::move(ls)), font(r) {
@@ -478,13 +492,24 @@ struct Talk : Mode {
     void render(Screen& s) override {
         s.clear();
         s.pal = Palette();
+        bool behind = backdrop.size() == s.px.size();
+        if (behind) {   // greys in 144..191, above the heads' colours
+            uint8_t grey[256];
+            for (int i = 0; i < 256; i++) {
+                const uint8_t* c = &backdropPal.rgb[size_t(i) * 3];
+                int l = (c[0] * 30 + c[1] * 59 + c[2] * 11) / 100;
+                grey[i] = uint8_t(144 + l * 47 / 255);
+            }
+            for (size_t i = 0; i < s.px.size(); i++) s.px[i] = grey[backdrop[i]];
+            for (int k = 0; k < 48; k++) { int v = k * 63 / 47; s.pal.put(144 + k, v, v, v); }
+        }
         if (head) {
             s.pal.merge(head->palette());
-            if (base.w) s.blit(base.pixels.data(), base.x, base.y, base.w, base.h, false);
-            if (mouth.w) s.blit(mouth.pixels.data(), mouth.x, mouth.y, mouth.w, mouth.h, !mouth.fullScreen);
+            if (base.w) s.blit(base.pixels.data(), base.x, base.y, base.w, base.h, behind);
+            if (mouth.w) s.blit(mouth.pixels.data(), mouth.x, mouth.y, mouth.w, mouth.h, behind || !mouth.fullScreen);
         }
-        // Subtitle at the bottom (where the game puts it is not confirmed yet).
-        if (subtitles) font.draw(s, text);
+        // The subtitle at the top of the screen, in yellow, as in the game.
+        if (subtitles) font.drawAt(s, text, 4, 63, 63, 0);
     }
     std::string title() const override {
         if (done) return "conversation over";
@@ -715,8 +740,11 @@ struct Walk : Mode {
                     ls.push_back({animQueue.front().a, animQueue.front().b});
                     animQueue.erase(animQueue.begin());
                 }
+                if (!anim && !menuPage && !showInventory) { Screen scene; render(scene); }   // the scene behind the head
                 talk = std::make_unique<Talk>(res, world, optSpeech ? mixer : nullptr, std::move(ls));
                 talk->subtitles = optSubtitles;
+                talk->backdrop = sceneShot;
+                talk->backdropPal = scenePal;
                 return;
             }
             int a = animQueue.front().a;
@@ -877,6 +905,8 @@ struct Walk : Mode {
     std::unique_ptr<Hnm> menuHnm;
     int menuPage = 0, menuPrev = 0, menuHover = -1, menuGlow = 0;
     bool optSound = true, optMusic = true, optSpeech = true, optSubtitles = true;
+    // Enhanced (not in the original): life and mana bars. F2 or --bars.
+    bool optBars = false;
     std::string saveDir = ".";
     std::string slotFile(int i) const { return saveDir + "/DRAGON.S" + std::to_string(i + 1); }
     bool slotUsed(int i) const { std::ifstream f(slotFile(i), std::ios::binary); return bool(f); }   // 0x119ea
@@ -1088,10 +1118,20 @@ struct Walk : Mode {
         int t = world.monsterType(locNumber);
         return t >= 1 && size_t(t) <= world.monsterTypes.size() ? world.monsterTypes[size_t(t - 1)].substr(0, 4) : "?";
     }
-    bool canTalk() const {
+    // 0x192df: the character's type is one that talks (table 0x1c4469).
+    bool talkerType() const {
         static const uint8_t kTalks[32] = {0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1,
                                            1, 1, 0, 0, 0, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1};
-        if (!actor || actor->type < 1 || actor->type > 32 || !kTalks[actor->type - 1]) return false;
+        return actor && actor->type >= 1 && actor->type <= 32 && kTalks[actor->type - 1];
+    }
+    // 0x191c9..0x1928e: a left click on the character talks to it (or gives it the object
+    // held) if it is not fighting, talks, and is near enough or an object is held. Any other
+    // character is not clickable: the hotspots under it are (the cow and its rope).
+    bool characterInteracts() const {
+        return actor && !actor->dead() && !actor->engaged && talkerType() && (world.held || canTalk());
+    }
+    bool canTalk() const {
+        if (!talkerType()) return false;
         Camera c = camera();
         int reach = 4 * rd16(&actorType()[0xd]);
         return std::abs(actor->x - c.x) <= reach && std::abs(actor->z - c.z) <= reach;
@@ -1308,6 +1348,100 @@ struct Walk : Mode {
                 s.px[size_t(y) * kW + size_t(x + i)] = (i == 0 || i == w + 1 || y == y0 || y == y0 + 3) ? frame : (i - 1 < f ? col : empty);
     }
 
+    Bytes sceneShot;   // the scene as last drawn, before the interface
+    Palette scenePal;
+    // ---- Objects dropped into the scene (right-click while holding one, 0x168ce).
+    struct DroppedHit { ScreenBox box; size_t index; };
+    std::vector<DroppedHit> droppedHits;   // resting objects on screen (0x1687c), for clicks
+    Image objeFrame(int object) {
+        loadInterface();
+        if (!objeHnm || object < 1 || size_t(object) > objeHnm->frameCount()) return Image();
+        try { return objeHnm->frame(size_t(object - 1)); } catch (std::exception&) { return Image(); }
+    }
+    bool dropHeld() {
+        int n = world.held;
+        auto* list = world.droppedAt(locNumber);
+        if (!n || !list || list->size() >= 15) return false;          // at most 15 a location
+        if (World::noDrop(locNumber, world.view) && !std::getenv("DLVIEW_DROP_ANYWHERE")) return false;   // 0x16a04
+        if (n != 108) {   // object 108 is just let go of
+            Image f = objeFrame(n);
+            int w = f.w ? f.w : 32, h = f.h ? f.h : 32;
+            if (size_t(n) <= world.objects.size()) world.objects[size_t(n - 1)][0] = 4;
+            // The game's cursor is drawn from the mouse position; ours is centred on it.
+            list->push_back(dropObject(n, mx - w / 2, my - h / 2, w, h, camera()));
+        }
+        world.held = 0;
+        return true;
+    }
+    void droppedTick() {
+        auto* list = world.droppedAt(locNumber);
+        if (!list || showInventory || !trig || !navNode()) return;   // 0x15c09
+        bool foe = actor && !actor->dead() && actor->state != 18 && world.monsterType(locNumber) != 0;
+        if (std::getenv("DLVIEW_DROPLOG"))
+            for (auto& o : *list)
+                std::fprintf(stderr, "drop: obj %d kind %d x %d z %d h %d facing %d | cam %d %d bounds x %d..%d z %d..%d\n",
+                             o.object, o.kind, o.x, o.z, o.height, o.facing, camera().x, camera().z,
+                             paths.minX, paths.maxX, paths.minZ, paths.maxZ);
+        for (auto& o : *list)
+            if (o.used == 1) stepDropped(o, *trig, paths, camera(), foe, actor ? actor->x : 0, actor ? actor->z : 0);
+    }
+    // Draws the dropped objects behind the character (first pass) or in front of it.
+    void drawDropped(Screen& s, bool behind) {
+        if (behind) droppedHits.clear();
+        auto* list = world.droppedAt(locNumber);
+        auto nn = navNode();
+        if (!list || list->empty() || !trig || !nn) return;
+        loadInterface();
+        if (!objeHnm) return;
+        uint8_t remap[256];   // the icons' colours, to the nearest already on screen
+        for (int i = 0; i < 256; i++) {
+            const uint8_t* c = &objeHnm->palette().rgb[size_t(i) * 3];
+            remap[i] = nearest(s.pal, c[0], c[1], c[2]);
+        }
+        Camera cam = cameraFor(*nn, paths);
+        for (size_t k = 0; k < list->size(); k++) {
+            const DroppedObject& o = (*list)[k];
+            if (o.used != 1) continue;
+            Image f = objeFrame(o.object);
+            ActorDraw d = dl::drawDropped(o, f, *trig, cam);
+            if (!d.visible) continue;
+            bool back = !actorDraw.visible || d.depth > actorDraw.depth;
+            if (back != behind) continue;
+            for (auto& p : d.pixels) if (p) p = remap[p];
+            for (auto& ov : cur.overlays)
+                if (overlayInFront(ov, paths, d.depth)) occlude(d, ov);
+            blitActor(s.px, d);
+            if (o.kind == 2) droppedHits.push_back({d.box, k});
+        }
+    }
+    int droppedUnder(int x, int y) const {
+        for (auto it = droppedHits.rbegin(); it != droppedHits.rend(); ++it)
+            if (x >= it->box.x && x <= it->box.x + it->box.w && y >= it->box.y && y <= it->box.y + it->box.h)
+                return int(it->index);
+        return -1;
+    }
+    // 0x19304: a click on a resting object picks it up; holding one, the two swap (0x188a4).
+    bool pickDropped(int x, int y) {
+        int k = droppedUnder(x, y);
+        auto* list = world.droppedAt(locNumber);
+        if (k < 0 || !list || size_t(k) >= list->size()) return false;
+        DroppedObject& o = (*list)[size_t(k)];
+        int n = o.object;
+        if (world.held) {
+            int mine = world.held;
+            if (size_t(mine) <= world.objects.size()) world.objects[size_t(mine - 1)][0] = 4;
+            o.object = mine;
+            Image f = objeFrame(mine);
+            if (f.w) { o.w = f.w; o.h = f.h; }
+            world.held = 0;
+        } else {
+            list->erase(list->begin() + k);
+        }
+        world.hold(n);
+        message = "you take " + world.itemName(n);
+        return true;
+    }
+
     void arrive(int location, int view) {
         if (location && location != locNumber) {
             std::string kfg = world.kfgName(location);
@@ -1482,6 +1616,7 @@ struct Walk : Mode {
         if (optSound) { AmbienceHost h = ambienceHost(); ambiencePlayer.update(ambienceTicks, h); }
         if (tick % 15 == 0) world.regenerate();   // 0x1ab9c: every 150 ticks of the 200 Hz timer, 0.75 s
         actorTick();   // about 20 frames a second, as measured in a recording of the original
+        droppedTick();
         if (splash.active()) splash.step();
         magicTick();
         swingTick();
@@ -1509,24 +1644,18 @@ struct Walk : Mode {
         bool onActor = actorDraw.hit(x, y);
         if (onActor && actor->state == 13) { openSatchel(true); return; }
         if (x < 0x30 && y < 0x20) { openSatchel(false); return; }   // 0x18b10 / 0x18b83: the satchel corner
+        if (pickDropped(x, y)) return;   // an object lying where it was dropped
         if (onActor && actor->state == 12) return;
-        const Hotspot* h = hotspotAt(x, y);
-        // 0x19269 / 0x192df / 0x13754: over a character of a type that talks (table 0x1c4469),
-        // within 4 x its type's +0xd (3200 units) on both axes, or holding an object for it,
-        // a click talks (or gives) - even with a weapon drawn. Others are fought.
-        if (onActor && !actor->dead() && (world.held || canTalk())) { message.clear(); clickCharacter(); return; }
-        if (magic()) {
+        // The left button moves and interacts; the right one fights and casts (rightClick).
+        if (magic()) {   // choosing the runes (0x175fa)
             loadRunes();
             if (int k = runeAt(x, y); k >= 0 && !cast.active()) { pickRune(k); return; }
-            if (!cast.active() && (onActor || !h) && (runes[0] || runes[1])) { castSpell(); return; }
         }
-        // With a weapon in hand, clicking the character or empty space swings it (0x194c0).
-        if (armed() && !swing.active() && (onActor || !h) && Swing::start(world, x, y, swing)) {
-            message.clear();
-            return;
-        }
-        if (onActor) { message.clear(); clickCharacter(); return; }
-        if (h) follow(*h);
+        // 0x19269 / 0x192df / 0x13754: over a character of a type that talks (table 0x1c4469),
+        // within 4 x its type's +0xd (3200 units) on both axes, or holding an object for it,
+        // a click talks (or gives) - even with a weapon drawn.
+        if (onActor && characterInteracts()) { message.clear(); clickCharacter(); return; }
+        if (const Hotspot* h = hotspotAt(x, y)) follow(*h);
     }
     void key(SDL_Keycode k) override {
         if (talk) {
@@ -1551,6 +1680,7 @@ struct Walk : Mode {
             return;
         }
         if (k == SDLK_F5) { saveGame(); return; }
+        if (k == SDLK_F2) { optBars = !optBars; message = optBars ? "life and mana bars on" : "life and mana bars off"; return; }
         int want = k == SDLK_LEFT ? kTurnLeft : k == SDLK_RIGHT ? kTurnRight : k == SDLK_UP ? kForward
                  : k == SDLK_DOWN ? kBack : -1;
         if (want >= 0) {
@@ -1571,8 +1701,13 @@ struct Walk : Mode {
         s.pal.merge(cur.palette);
         s.px = cur.composite();
         if (actorHnm) s.pal.merge(actorHnm->palette());   // colours 16..63
-        drawActor(s.px);
+        // Objects lying in the view are part of the scenery (0x1b5dc): the character
+        // walks in front of them. Dropped objects are drawn by depth around the character.
         drawPlaced(s.px);
+        placeActor();
+        drawDropped(s, true);
+        drawActor(s.px);
+        drawDropped(s, false);
         loadWeapon();
         // The weapon (AR\\*.HNM, colours 64..95): the swing, and the blood where a blow
         // landed, centred on the hit point. Frame numbers are 1-based (index = number - 1).
@@ -1589,6 +1724,10 @@ struct Walk : Mode {
             s.pal.merge(weaponHnm->palette());
             if (splash.active()) drawWeapon(splash.frame(), true, splash.x, splash.y);
             if (swing.active()) drawWeapon(swing.frame(), false, 0, 0);
+            // With no swing the weapon's first frame is drawn (0x18199): empty for real
+            // weapons, but class 32 (AR\VACH0001.HNM) is the cow on its rope, led along
+            // until a script (COND.VID) takes the rope back.
+            else drawWeapon(1, false, 0, 0);
         }
         // A spell on its way, drawn like a character (0x17ad2), and the rune bar.
         spellDraw = ActorDraw();
@@ -1608,6 +1747,7 @@ struct Walk : Mode {
                         if (overlayInFront(o, paths, spellDraw.depth)) View::drawOverlay(s.px, o);
             }
         }
+        if (!showInventory) { sceneShot = s.px; scenePal = s.pal; }   // for conversations
         if (magic() && !cast.active()) {
             loadRunes();
             if (size_t(runeSlot) < runeBanks.size() && runeBanks[size_t(runeSlot)])
@@ -1617,14 +1757,14 @@ struct Walk : Mode {
                     s.blit(sp->pixels.data(), 5 + 38 * k, 170, sp->w, sp->h, true);
         }
         // Life bars while fighting: yours on the left, the character's on the right.
-        if (!showInventory && actor && (actor->engaged || actor->state == 12 || hurtFlash > 0 || world.life < world.maxLife)) {
+        if (optBars && !showInventory && actor && (actor->engaged || actor->state == 12 || hurtFlash > 0 || world.life < world.maxLife)) {
             drawBar(s, 4, 3, world.life, world.maxLife, nearest(s.pal, 200, 24, 24));
             if (actor->engaged || actor->state == 12) {
                 Foe f = Foe::of(world, locNumber);
                 drawBar(s, kW - 66, 3, f.life, world.monsters[size_t(locNumber - 1)][0x12], nearest(s.pal, 40, 180, 40));
             }
         }
-        if (magic() && !showInventory) drawBar(s, 4, 8, world.mana, world.maxMana, nearest(s.pal, 40, 60, 220));   // mana
+        if (optBars && magic() && !showInventory) drawBar(s, 4, 8, world.mana, world.maxMana, nearest(s.pal, 40, 60, 220));   // mana
         if (playerDead) {
             font.draw(s, "You are dead.", 90);
             return;
@@ -1664,8 +1804,14 @@ struct Walk : Mode {
         }
         const Hotspot* h = showInventory ? nullptr : hotspotAt(mx, my);
         int c = h ? cursorFor(*h) : kDefault;
-        if (!showInventory && actorDraw.hit(mx, my))
-            c = actor && actor->state == 13 ? kTake : (world.held || canTalk()) ? kTalk : armed() ? kSword : kTalk;
+        if (!showInventory && actorDraw.hit(mx, my)) {
+            // Only characters that talk take the cursor (0x1928e); over others the hotspot
+            // underneath shows, as for the cow.
+            if (actor && actor->state == 13) c = kTake;
+            else if (characterInteracts()) c = kTalk;
+            else if (!h && armed()) c = kSword;
+        }
+        if (!showInventory && droppedUnder(mx, my) >= 0) c = kTake;   // 0x193a1: a resting dropped object
         if (!showInventory && mx < 0x30 && my < 0x20) c = kSatchel;   // 0x18b3c: the menu corner
         drawCursor(s, c);
     }
@@ -1691,7 +1837,7 @@ struct Walk : Mode {
             }
         s.blit(px.data(), mx - sp.w / 2, my - sp.h / 2, sp.w, sp.h, true);
     }
-    // ---- Satchel screen (right-click, 0x19a74; or I). As the game draws it: your figure
+    // ---- Satchel screen (the top-left corner, 0x19a74; or I). As the game draws it: your figure
     // from INVE0001.HNM with what you wear (0x1a891), and the 20 satchel slots in 5 rows of 4
     // (0x19ee1), each object drawn at half size from OBJE0001.HNM (0x17105). Opened on a dead
     // character (0x19afb), its body and the objects it carried replace your figure (0x19f36).
@@ -1839,13 +1985,25 @@ struct Walk : Mode {
         }
         for (int i = 0; i < 20; i++) drawIcon(s, world.inventory[size_t(i)], slotX(i), slotY(i));
     }
+    // 0x1942a: the right button. In the satchel it closes it; in the top-left corner it
+    // opens the menu; in a special place it goes back; holding an object it drops it into
+    // the scene (0x168ce); on a dead character it searches the body; with the Spell Book it
+    // casts the runes chosen; with a weapon it swings it (0x18385), where the click was.
     void rightClick(int x, int y) override {
         mx = x; my = y;
         if (talk || anim || playerDead || menuPage) return;
-        if (world.specialPlace) { leaveSpecialPlace(); return; }
-        if (x < 0x30 && y < 0x20 && !showInventory) { openMenu(4); return; }   // 0x18b10: the top-left corner
         if (showInventory) { showInventory = false; searching = false; return; }   // 0x195d6: mode 3/5 -> 4/6
-        openSatchel(false);
+        if (world.specialPlace) { leaveSpecialPlace(); return; }
+        if (x < 0x30 && y < 0x20) { openMenu(4); return; }   // 0x18b10: the top-left corner
+        if (world.held) { dropHeld(); return; }
+        placeActor();
+        bool onActor = actorDraw.hit(x, y);
+        if (onActor && actor->state == 13) { openSatchel(true); return; }
+        if (magic()) {
+            if (!cast.active() && (runes[0] || runes[1])) castSpell();
+            return;
+        }
+        if (armed() && !swing.active() && Swing::start(world, x, y, swing)) message.clear();
     }
 
     std::string title() const override {
@@ -2005,6 +2163,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     int weaponOption = -1, spellsOption = -1, spellOption = 0;
     std::string saveTo, saveDir;
     bool startMenu = false;
+    bool barsOption = false;
     struct Input { bool isKey; int x, y; std::string key; int wait = -1; };   // wait >= 0: run steps
     std::vector<Input> inputs;  // --click / --key / --wait, applied in order (headless)
     try {
@@ -2026,6 +2185,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             else if (a == "--save-to") saveTo = value();
             else if (a == "--save-dir") saveDir = value();
             else if (a == "--menu") startMenu = true;
+            else if (a == "--bars") barsOption = true;
             else if (a == "--after") after = std::max(0, std::atoi(value().c_str()));
             else if (a == "--click") {
                 int x = 0, y = 0;
@@ -2316,6 +2476,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             std::string kfg = tmp.kfgName(tmp.startLocation ? tmp.startLocation : 54);
             auto w = std::make_unique<Walk>(res, kfg, mixer.get(), nullptr);
             if (!saveDir.empty()) w->saveDir = saveDir;
+            w->optBars = barsOption;
             w->openMenu(1);
             w->playBoot();
             mode = std::move(w);
@@ -2326,6 +2487,8 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             if (spellsOption >= 0) w->world.globals[14] = uint16_t(spellsOption);   // test: known spells
             if (!saveTo.empty()) w->savePath = saveTo;
             if (!saveDir.empty()) w->saveDir = saveDir;
+            w->optBars = barsOption;
+            if (holdObject) w->world.hold(holdObject);   // test: an object on the cursor
             if (startMenu) w->openMenu(1);
             mode = std::move(w);
         }
@@ -2453,7 +2616,8 @@ int main(int argc, char** argv) { return dlviewMain(argc, argv, false, false); }
 #include <filesystem>
 // dragonlore: the game itself, as the original starts (the intro, then the main menu).
 //   dragonlore [--archive DRAGON1] [--archive DRAGON2] [--data DIR] [--save-dir DIR]
-//              [--scale N] [--fullscreen]
+//              [--scale N] [--fullscreen] [--bars]
+// --bars (enhanced, not in the original): life and mana bars; F2 toggles them in the game.
 // With no --archive or --data it looks for DRAGON1 and DRAGON2 next to the program, in the
 // current folder and at the root of drives D: to Z: (a mounted CD), and uses the folder it
 // found them in for loose files (an installed game's SD\ and others) and the saves.

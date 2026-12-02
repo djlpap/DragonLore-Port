@@ -116,4 +116,22 @@ bool overlayInFront(const Overlay& o, const LocationPaths& p, int actorDepth);
 // Clears the character's pixels that overlay o covers, so clicks there don't reach it.
 void occlude(ActorDraw& d, const Overlay& o);
 
+// ---- Objects dropped into the scene (struct DroppedObject in world.h).
+struct DroppedObject;
+// 0x1e9a4: the step of `speed` units along facing f: x += dx, z += dz.
+void stepAlong(const Trig& t, int facing, int speed, int& dx, int& dz);
+// 0x168ce: the object held at mouse (mx, my) is dropped 880 units ahead of the camera,
+// moved sideways by where the mouse is; thrown (kind 1) above y 110, falling (kind 3) below.
+// w, h: its OBJE0001.HNM frame size.
+DroppedObject dropObject(int object, int mx, int my, int w, int h, const Camera& cam);
+// One tick of its handler (table 0x1c4249): 0x15cc7 thrown (150 a tick, arcing; bounces off
+// the character and the camera), 0x15c8d falling (60 a tick, 10 down), 0x15c69 resting;
+// then 0x1681a: past height 140 it rests, outside the location's bounds it turns back.
+// (The game also bounces thrown objects off the walls of a collision map; not done here.)
+void stepDropped(DroppedObject& o, const Trig& t, const LocationPaths& p, const Camera& cam,
+                 bool foeHere, int foeX, int foeZ);
+// 0x167c0 / 0x16c42 / 0x236b7: drawn like a character but without the camera height:
+// x = lateral * 220 / depth - w / 2 + 160, y = (height - h) * 220 / depth + 100.
+ActorDraw drawDropped(const DroppedObject& o, const Image& frame, const Trig& t, const Camera& cam);
+
 }  // namespace dl

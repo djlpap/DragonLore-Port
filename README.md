@@ -46,8 +46,12 @@ Done:
   the four `DRAGON.S1`..`S4` slots, options, the intro, and a new game at the farm.
 - Saving and loading games in the game's own format: saves the port writes are byte-for-byte
   what the game writes for the same state (all 8 saves seen so far rewrite identically).
-- The satchel screen as the game draws it (right-click): your figure with what you wear, the
-  satchel's 20 slots, and dead characters' bodies and belongings.
+- The satchel screen as the game draws it (click the top-left corner): your figure with what you
+  wear, the satchel's 20 slots, and dead characters' bodies and belongings.
+- The original's mouse: the left button moves and interacts, the right one fights, casts and drops
+  the object held into the scene, where it stays (and is saved) until picked up again.
+- Conversations over the scene in black and white, with yellow subtitles at the top.
+- Enhancement (off by default, not in the original): life and mana bars (F2, or `--bars`).
 - `dragonlore`, the game itself: it starts like the original (intro, main menu) and finds the
   CD archives on its own.
 - `dlview`, which plays videos, lets you walk around a location, and browses sprites and sounds.

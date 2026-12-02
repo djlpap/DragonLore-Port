@@ -57,11 +57,12 @@ or in an installed game's folder; it also looks at the root of drives D: to Z: f
 CD. Otherwise:
 ```
 dragonlore [--archive PATH/DRAGON1] [--archive PATH/DRAGON2] [--data DIR] [--save-dir DIR]
-           [--scale N] [--fullscreen]
+           [--scale N] [--fullscreen] [--bars]
 ```
 Saves are `DRAGON.S1`..`DRAGON.S4` in the current folder (or `--save-dir`), in the game's own
 format, so they work with the original too. Esc opens the game menu, F11 or Alt+Enter switches
-fullscreen. Everything below about `walk` applies to the game.
+fullscreen; F2 shows or hides life and mana bars (an enhancement, off by default as in the
+original). Everything below about `walk` applies to the game.
 
 ## dlview
 
@@ -95,6 +96,8 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   --save-to FILE with walk: where F5 saves and F9 loads (default DLVIEW.S1)
   --save-dir DIR with walk: where the menus' DRAGON.S1..S4 slots are (default: current folder)
   --menu        with walk: start at the game's main menu
+  --bars        with walk (and dragonlore): enhanced, not in the original: life and mana bars (F2 toggles)
+  --hold N      with walk: start holding object N
   F11, Alt+Enter   fullscreen on/off (dlview and dragonlore)
   --weapon N    with walk or fight: put weapon class N in the player's hand (255 = Spell Book)
   --spells MASK with walk: the spells known (script global 15, 0xff = all)
@@ -119,19 +122,23 @@ old-format videos, T toggles transparency and A toggles accumulating frames.
 In `walk`, the mouse shows the game's animated cursor for the hotspot under it and a
 click follows it; the window title says what the hotspot does. The arrow keys turn
 and step, H outlines the hotspots (red = inactive), and
-PgUp/PgDn step through the views in file order. A click in the top-left corner
-(where the cursor turns into the satchel) or a right-click opens the satchel. Esc (or
+PgUp/PgDn step through the views in file order. As in the game, the left button moves
+and interacts and the right button fights: a click in the top-left corner (where the
+cursor turns into the satchel) opens the satchel, a right-click closes it. Holding an
+object, a right-click drops it into the scene: thrown if you click high, let fall if low;
+it lands, stays there (also in saves) and a click picks it up again. Some places do not
+allow it, as in the game. Esc (or
 a right-click in the top-left corner) opens the game menu: Continue, Load Game, Save Game, Options, Restart
 and Quit Game; the load and save pages use the game's four slots, `DRAGON.S1`..`S4`, in
 the current folder (or `--save-dir DIR`), so you can point it at the original game's
 folder. `--menu` starts at the game's main menu (View Intro, Start Game, ...). Options
 switch the sound effects, music, speech and subtitles. Each location plays its own music
 and background sounds (`AMBI.BIN`: the farm has chickens, cows and birds; some places have
-music) as the game sequences them; set `DLVIEW_SOUNDLOG=1` to list them on the console. Dying returns
+music) as the game sequences them; set `DLVIEW_SOUNDLOG=1` to list them on the console. `DLVIEW_DROPLOG=1` traces dropped objects, and `DLVIEW_DROP_ANYWHERE=1` allows dropping in the places the game forbids (for testing). Dying returns
 to the main menu. F5 saves the game and F9 loads it
 again, in the game's own save format (by default to `DLVIEW.S1` in the current
 folder; `--save-to FILE` picks another file). To use a save in the original game,
-copy it into the game's folder as `DRAGON.S1`..`DRAGON.S4`. Right-click (or I)
+copy it into the game's folder as `DRAGON.S1`..`DRAGON.S4`. The corner (or I)
 opens the satchel screen, drawn over the scene in black and white as in the game:
 your figure with what you wear, and 20 slots; click a slot
 to put down or pick up an object, right-click to close. Your figure has five zones as in
@@ -145,22 +152,24 @@ know (right-click to close it again). Moving between locations needs
 The location's character (for example the farmer outside the cabin in `CAB1`) is
 drawn with its animation, scaled for distance and hidden behind nearer furniture.
 Clicking it runs its click script, which usually starts a conversation; T does the
-same from anywhere in the location.
+same from anywhere in the location. The conversation shows the speaker's head over the
+scene in black and white, with the subtitle at the top in yellow.
 
-Characters that talk (the farmer, for example) are talked to with a click even with a
-weapon drawn, as in the game; others (the dog, monsters) are fought. With a weapon in
-hand (equip one with E), clicking such a character or empty space swings it; where you click picks the swing, as in the game. A blow that reaches the character
+Characters that talk (the farmer, for example) are talked to with a left click even with a
+weapon drawn, as in the game; over others the cursor shows the hotspot under them (the cow
+takes the rope that way, and then follows you on it until a script takes it back). With a
+weapon in hand (equip one with E), a right-click swings it; where you click picks the swing, as in the game. A blow that reaches the character
 runs its hit script and the game's dice decide whether it is hurt or parries; once
-attacked it fights back, and its blows take your life. Life bars appear at the top (yours
-on the left). A character whose life runs out dies, its death script runs (the farmer's
-opens a door and costs balance), and clicking the body shows it with what it
+attacked it fights back, and its blows take your life. The original shows no life or
+mana bars; F2 (or `--bars`) turns on bars at the top as an enhancement (yours on the left). A character whose life runs out dies, its death script runs (the farmer's
+opens a door and costs balance), and clicking the body (either button) shows it with what it
 carried, to take. Mana and fighting skill come back slowly over time (about every
 0.75 seconds); life does not, only potions and other scripts restore it. With the Spell Book in hand, a bar of four runes appears at the bottom. Each rune
 clicked costs 5 mana; three runes spell a spell (Fire is 1 2 1, Ice 1 3 4, Teleport
-1 3 2 and so on, see `../FORMATS.md`), and a click on the scene casts it, if you have
+1 3 2 and so on, see `../FORMATS.md`), and a right-click casts it, if you have
 learnt it (script global 15; `--spells 0xff` knows them all). Spells that fly hit the
 character in their path; the others play in front of you, and every spell runs its
-`COND.MAN` script. Mana shows as a blue bar under the life bar.
+`COND.MAN` script. With the bars on, mana shows as a blue bar under the life bar.
 
 If your
 life runs out, Enter starts a new game. Combat messages are also printed on the console.

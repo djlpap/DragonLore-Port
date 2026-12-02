@@ -123,14 +123,19 @@ void Hnm4::decodeIU(size_t p, Bytes& cur, const Bytes& prev) {
     const long n = long(cur.size());
     const long D = -2L * w_;
     long pos = 0;
+    // The game does not check these: a reference or write past the buffer reads or writes the
+    // memory next to it (INTRO.HNM does this around frame 638). Here such reads give 0 and such
+    // writes are dropped, so the video plays on; outOfRange_ counts them.
     auto at = [&](const Bytes& b, long i) -> uint8_t {
-        if (i < 0 || i >= n) throw FormatError("HNM4 IU: reference out of range");
+        if (i < 0 || i >= n) { outOfRange_++; return 0; }
         return b[size_t(i)];
     };
     auto put = [&](uint8_t top, uint8_t bot) {
-        if (pos < 0 || pos + 1 >= n) throw FormatError("HNM4 IU: write out of range");
-        cur[size_t(pos)] = top;
-        cur[size_t(pos) + 1] = bot;
+        if (pos < 0 || pos + 1 >= n) outOfRange_++;
+        else {
+            cur[size_t(pos)] = top;
+            cur[size_t(pos) + 1] = bot;
+        }
         pos += 2;
     };
     for (;;) {

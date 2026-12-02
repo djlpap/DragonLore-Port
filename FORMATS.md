@@ -267,8 +267,14 @@ print the same blow-by-blow report.
   `COND.MAN` script 0 and plays in place, so it only shows its animation (its table damage is 10).
 - **Leaving a location** ends a fight there: in a save made after leaving, the character's mode
   (+0x1a) is 0 and its stack (+0x2d) empty.
+- **Mouse buttons**: the left button moves and interacts (hotspots, talking or giving to a character
+  that talks, taking, runes, the satchel corner, picking up dropped objects); the right button is
+  handled at `0x1942a`: in the satchel it closes it (`0x195d6`), in the top-left corner it opens the
+  game menu, in a special place it goes back, holding an object it drops it into the scene
+  (`0x168ce`, below), on a dead character it searches the body, with the Spell Book it casts the
+  runes chosen, and otherwise it swings the weapon in hand (`0x18385`) where the click was.
 - **Satchel screen** (a left-click in the top-left corner, x < 48 and y < 32, where the cursor is the
-  satchel, or a right-click anywhere: main-loop modes 1 → 2 → 3, right-click again → 4 → 1;
+  satchel: main-loop modes 1 → 2 → 3, a right-click → 4 → 1;
   `0x18b10`, `0x19a74`, `0x195d6`; a right-click in that corner opens the game menu instead). The
   scene stays behind it in black and white (`0x1ee5c`, `0x1ee78`). `INVE0001.HNM` (palette 192..255): frame 1 is your figure, then the frames of what you
   wear (+0x5b, +0x5e, +0x52, +0x58, +0x55; frame 38, a bare hand, if +0x52 is 0) at their own
@@ -388,8 +394,42 @@ u16 n_characters (29), then per character (numbered as the TMP.GAM heads):
   possible frame is exactly 44.
 - Talking to characters is in the monster click scripts (`CONDCLIC.MON`, same format as the
   other `COND` files): script 1 is the farmer, who says line 1, 2, … depending on global 5.
-- ❌ The node's other header bytes and its k × 4-byte entries; where the game puts the subtitle
-  (the port draws it at the bottom).
+- During a conversation the scene stays behind the head in black and white (the head's frames
+  are transparent around it, palette 1..78) and the subtitle is at the top of the screen in
+  yellow (from screenshots of the original).
+- ❌ The node's other header bytes and its k × 4-byte entries.
+
+## Dropped objects ✅ (`0x168ce`, `0x15c09`)
+A right-click while holding an object drops it into the scene. Not where the location is in the
+table at `0x1c4489` (62 pairs of location, view; view 0 = all of it: the special places, the trial,
+the labyrinth and others), and at most 15 a location (count `0x1c2f57`, entries `0x1c2f59`).
+Object 108 is just let go of. Otherwise the object's state becomes 4 and an entry is made:
+
+| offset | size | meaning |
+|---|---|---|
+| 0 | 1 | 1 = in use |
+| 1 | 1 | object |
+| 2 | 2 | x (engine units, 16-bit: wraps like the camera's) |
+| 4 | 2 | height: the object's bottom, screen-like (grows downwards); starts at mouse y − 100 + h |
+| 6 | 2 | z |
+| 8 | 1 | facing (the camera's at first) |
+| 9 | 1 | kind: 1 thrown (mouse y ≤ 110), 3 falling (below), 2 resting |
+| 10 | 2 | w, the object's `OBJE0001.HNM` frame width (table `0x1bd6bb`, `0x171c8`) |
+| 12 | 2 | h, its height |
+| 14 | 2 | vertical speed, −10 |
+
+It starts 880 units ahead of the camera (`0x1e945`), moved sideways by 4 × (mouse x + w/2 − 160).
+Each pass of the main loop (not in the satchel) runs the kind's handler (table `0x1c4249`):
+thrown (`0x15cc7`) moves 150 units (`0x1ca6de`) along its facing (sin/cos at `0x1e9a4`), height +=
+speed, speed + 1; it turns by 3 eighths off the walls (collision map at `0x1197f0`, `0x22dcb`; not in
+the port), off the character within 800 units unless above −20 (`0x15dbc`), and off the camera
+within 400 (`0x15e38`). Falling (`0x15c8d`) moves 60 units and 10 down. Resting (`0x15c69`) stays.
+Then (`0x1681a`) past height 140 it rests; outside the location's bounds it turns and moves back.
+It is drawn (`0x167c0`) at its depth like a character, but without the camera's height:
+x = lateral·220/depth − w'/2 + 160, y = (height − h)·220/depth + 100 (`0x236b7`), with the nearer
+furniture over it. A resting one on screen is clickable (`0x1687c`, list `0x1c323a`): a click picks
+it up (`0x19304`), or swaps it with the object held (`0x188a4`). The entries are the save's
+per-location lists.
 
 ## Save games (`DRAGON.S1`–`S4`) ✅ layout and writing / 🟡 meaning
 Writer at `0x1aed2`, reader at `0x1af6b`. A save is the game variables plus the live copies
@@ -420,7 +460,7 @@ in locations that have none.
 | 26711 | 80 | `VARIABLE.MAN` | spells, see "Magic" (the file has 2 more bytes in front) ✅ |
 | 26791 | 2 + 2 × 124 | `VARIABLE.INV` | ❌ |
 | 27041 | 2 + 2n | globals | `u16 n` (42) words; `VARIABLE.VAR` holds their names |
-| 27127 | varies | per-location lists | `u16 n` (124), per location `u16 m` + m × 16 bytes (all empty so far) ❌ |
+| 27127 | varies | per-location lists | `u16 n` (124), per location `u16 m` + m × 16 bytes: the objects dropped there (see "Dropped objects") ✅ |
 
 Variables (offset in the 144-byte block = address − `0x1cafa2`):
 

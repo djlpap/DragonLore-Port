@@ -1,4 +1,5 @@
 #include "actors.h"
+#include "world.h"
 #include <cmath>
 #include <cstdlib>
 
@@ -238,6 +239,95 @@ void occlude(ActorDraw& d, const Overlay& o) {
             if (ox >= 0 && ox < o.w && o.pixels[size_t(oy * o.w + ox)]) d.pixels[size_t(j * d.box.w + i)] = 0;
         }
     }
+}
+
+void stepAlong(const Trig& t, int facing, int speed, int& dx, int& dz) {
+    int i = (facing & 7) * 128;
+    dx = s16wrap(((speed * t.sin[i]) >> 16) << 2);
+    dz = s16wrap(((speed * t.cos[i]) >> 16) << 2);
+}
+
+// 0x1e945: an offset of b along the camera's facing, returned as (cx, dx).
+static void facingOffset(int facing, int b, int& cx, int& dx) {
+    static const int kC[8] = {1, 1, 0, -1, -1, -1, 0, 1}, kD[8] = {0, -1, -1, -1, 0, 1, 1, 1};
+    cx = kC[facing & 7] * b;
+    dx = kD[facing & 7] * b;
+}
+
+DroppedObject dropObject(int object, int mx, int my, int w, int h, const Camera& cam) {
+    DroppedObject o;
+    o.used = 1;
+    o.object = object;
+    o.vz = -10;
+    o.facing = cam.facing & 7;
+    o.height = my - 100 + h;
+    o.kind = my <= 110 ? 1 : 3;
+    o.w = w;
+    o.h = h;
+    int cx = 0, dx = 0;
+    facingOffset(cam.facing, 0x370, cx, dx);
+    int x = cam.x - dx, z = cam.z + cx;
+    facingOffset(cam.facing, s16wrap(((w >> 1) + mx - 160) << 2), cx, dx);
+    o.x = s16wrap(x + cx);
+    o.z = s16wrap(z + dx);
+    return o;
+}
+
+void stepDropped(DroppedObject& o, const Trig& t, const LocationPaths& p, const Camera& cam,
+                 bool foeHere, int foeX, int foeZ) {
+    const int speed = 150;   // 0x1ca6de
+    auto bounce = [&]() {
+        o.facing = (o.facing + 3) & 7;
+        int dx = 0, dz = 0;
+        stepAlong(t, o.facing, speed, dx, dz);
+        o.x = s16wrap(o.x + dx);
+        o.z = s16wrap(o.z + dz);
+    };
+    if (o.kind == 1) {
+        int dx = 0, dz = 0;
+        stepAlong(t, o.facing, speed, dx, dz);
+        o.height = s16wrap(o.height + o.vz);
+        o.vz++;
+        o.x = s16wrap(o.x + dx);
+        o.z = s16wrap(o.z + dz);
+        // 0x15dbc: off the character (within 800 units, unless already below -20)...
+        if (foeHere && o.height >= -20 && std::abs(s16wrap(foeX - o.x)) <= 800 && std::abs(s16wrap(foeZ - o.z)) <= 800) bounce();
+        // 0x15e38: ...and off the player (within 400).
+        if (std::abs(s16wrap(cam.x - o.x)) <= 400 && std::abs(s16wrap(cam.z - o.z)) <= 400) bounce();
+    } else if (o.kind == 3) {
+        o.height = s16wrap(o.height + 10);
+        int dx = 0, dz = 0;
+        stepAlong(t, o.facing, 60, dx, dz);
+        o.x = s16wrap(o.x + dx);
+        o.z = s16wrap(o.z + dz);
+    }
+    if (o.height > 140) { o.kind = 2; return; }   // 0x1681a
+    // The game's coordinates are 16-bit: bounds past +-32767 wrap, as the camera's do.
+    int x = s16wrap(o.x), z = s16wrap(o.z);
+    if (z >= s16wrap(p.maxZ) || z <= s16wrap(p.minZ) || x >= s16wrap(p.maxX) || x <= s16wrap(p.minX)) bounce();
+}
+
+ActorDraw drawDropped(const DroppedObject& o, const Image& f, const Trig& t, const Camera& cam) {
+    ActorDraw d;
+    int lateral = 0;
+    toCamera(t, cam, o.x, o.z, lateral, d.depth);
+    if (d.depth <= 50 || d.depth > 0x974 || f.w == 0 || f.h == 0) return d;
+    ScreenBox b;
+    b.w = o.w * kFocal / d.depth;
+    b.h = o.h * kFocal / d.depth;
+    b.x = lateral * kFocal / d.depth - b.w / 2 + 160;
+    b.y = (o.height - o.h) * kFocal / d.depth + 100;
+    if (b.w <= 0 || b.h <= 0 || b.x >= 320 || b.y >= 200 || b.x + b.w <= 0 || b.y + b.h <= 0) return d;
+    std::vector<int> cols = scaleColumns(d.depth, b.w, f.w), rows = scaleRows(d.depth, b.h, f.h);
+    b.w = int(cols.size());
+    b.h = int(rows.size());
+    d.box = b;
+    d.pixels.assign(size_t(b.w) * size_t(b.h), 0);
+    for (int j = 0; j < b.h; j++)
+        for (int i = 0; i < b.w; i++)
+            d.pixels[size_t(j * b.w + i)] = f.pixels[size_t(rows[size_t(j)] * f.w + cols[size_t(i)])];
+    d.visible = true;
+    return d;
 }
 
 }  // namespace dl

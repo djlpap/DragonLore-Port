@@ -38,6 +38,8 @@ public:
     uint32_t frameCount() const { return nframes_; }
 
     void rewind();
+    // Out-of-range references and writes in IU chunks, ignored (the game does not check).
+    size_t outOfRange() const { return outOfRange_; }
     // Decodes the next frame. Returns false at the end of the file.
     bool next();
     // The current frame as linear w*h palette indices, and the current palette.
@@ -46,6 +48,7 @@ public:
     uint32_t frameIndex() const { return frame_; }
 
 private:
+    size_t outOfRange_ = 0;
     void decodeIU(size_t p, Bytes& cur, const Bytes& prev);
     void decodeIULines(size_t p, Bytes& cur, const Bytes& prev);
 

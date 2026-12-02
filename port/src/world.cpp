@@ -211,6 +211,54 @@ bool World::door(int location, int number, Door& out) const {
 
 namespace dl {
 
+DroppedObject DroppedObject::from(const Bytes& b) {
+    DroppedObject o;
+    if (b.size() < 16) return o;
+    o.used = b[0];
+    o.object = b[1];
+    o.x = int16_t(rd16(&b[2]));
+    o.height = int16_t(rd16(&b[4]));
+    o.z = int16_t(rd16(&b[6]));
+    o.facing = b[8];
+    o.kind = b[9];
+    o.w = rd16(&b[0xa]);
+    o.h = rd16(&b[0xc]);
+    o.vz = int16_t(rd16(&b[0xe]));
+    return o;
+}
+
+Bytes DroppedObject::bytes() const {
+    Bytes b(16, 0);
+    auto put = [&](size_t o, int v) { b[o] = uint8_t(v); b[o + 1] = uint8_t(v >> 8); };
+    b[0] = uint8_t(used);
+    b[1] = uint8_t(object);
+    put(2, x); put(4, height); put(6, z);
+    b[8] = uint8_t(facing);
+    b[9] = uint8_t(kind);
+    put(0xa, w); put(0xc, h); put(0xe, vz);
+    return b;
+}
+
+std::vector<DroppedObject>* World::droppedAt(int l) {
+    if (l < 1) return nullptr;
+    if (size_t(l) > dropped.size()) dropped.resize(size_t(l));
+    return &dropped[size_t(l - 1)];
+}
+
+bool World::noDrop(int l, int v) {
+    static const int kNoDrop[][2] = {
+        {46, 0}, {115, 0}, {118, 0}, {123, 0}, {122, 0}, {121, 0}, {120, 0}, {119, 0}, {118, 0}, {116, 0},
+        {114, 0}, {113, 0}, {112, 0}, {109, 0}, {110, 58}, {97, 58}, {98, 0}, {80, 113}, {76, 33}, {101, 0},
+        {103, 0}, {2, 33}, {1, 0}, {14, 65}, {15, 73}, {5, 0}, {31, 0}, {6, 0}, {18, 33}, {12, 33},
+        {24, 0}, {42, 49}, {44, 0}, {38, 0}, {37, 0}, {39, 0}, {43, 0}, {36, 0}, {79, 0}, {46, 0},
+        {64, 0}, {58, 85}, {58, 83}, {58, 82}, {58, 81}, {58, 84}, {58, 86}, {58, 87}, {58, 88}, {100, 0},
+        {86, 0}, {84, 0}, {85, 0}, {87, 0}, {88, 0}, {90, 0}, {91, 0}, {92, 0}, {60, 0}, {61, 0},
+        {109, 0}, {110, 0}};
+    for (auto& e : kNoDrop)
+        if (e[0] == l && (e[1] == 0 || e[1] == v)) return true;
+    return false;
+}
+
 std::string World::itemName(int n) const {
     return n >= 1 && size_t(n) <= items.size() ? items[size_t(n - 1)] : std::string();
 }
@@ -248,6 +296,9 @@ void World::applySave(const SaveGame& save) {
     for (size_t k = 0; k < 5; k++) equipFrame[k] = rd16(&save.vars[0x52 + 3 * k]);
     balance = rd16(&save.vars[0x33]);
     held = save.vars[0] ? rd16(&save.vars[0x4b]) : 0;  // 0x1cafa2 holding flag, 0x1cafed object
+    dropped.assign(std::max<size_t>(124, save.locationLists.size()), {});
+    for (size_t l = 0; l < save.locationLists.size(); l++)
+        for (auto& e : save.locationLists[l]) dropped[l].push_back(DroppedObject::from(e));
 }
 
 static void set16(Bytes& b, size_t o, int v) { b[o] = uint8_t(v); b[o + 1] = uint8_t(v >> 8); }
@@ -269,6 +320,14 @@ void World::storeInto(SaveGame& save) const {
             x.resize(131, 0);
             save.mon.insert(save.mon.end(), x.begin(), x.end());
         }
+    }
+    size_t need = 0;
+    for (size_t l = 0; l < dropped.size(); l++) if (!dropped[l].empty()) need = l + 1;
+    if (save.locationLists.size() < need) save.locationLists.resize(need);
+    for (size_t l = 0; l < save.locationLists.size(); l++) {
+        save.locationLists[l].clear();
+        if (l < dropped.size())
+            for (auto& o : dropped[l]) save.locationLists[l].push_back(o.bytes());
     }
     Bytes& v = save.vars;
     v.resize(144, 0);
