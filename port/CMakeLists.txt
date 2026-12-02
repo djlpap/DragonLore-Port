@@ -82,6 +82,20 @@ if(MINGW)
 endif()
 dl_static_runtime(dlview)
 
+# The game itself: starts like the original (intro, then the main menu) and finds the data.
+add_executable(dragonlore src/main.cpp)
+target_compile_definitions(dragonlore PRIVATE DL_GAME)
+target_link_libraries(dragonlore PRIVATE dlcore ${DL_SDL2})
+if(TARGET SDL2::SDL2main)
+  target_link_libraries(dragonlore PRIVATE SDL2::SDL2main)
+endif()
+if(MINGW)
+  target_link_options(dragonlore PRIVATE -mwindows)   # a window, no console
+elseif(MSVC)
+  set_target_properties(dragonlore PROPERTIES WIN32_EXECUTABLE ON)
+endif()
+dl_static_runtime(dragonlore)
+
 add_executable(decode_test tests/decode_test.cpp)
 target_link_libraries(decode_test PRIVATE dlcore)
 dl_static_runtime(decode_test)

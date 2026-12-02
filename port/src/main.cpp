@@ -1944,7 +1944,9 @@ void usage() {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+// dlview's main; with gameMode (the dragonlore program) the window is the game's: a fixed
+// title, and fullscreen if asked.
+int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     Resources res;
     int scale = 3, after = 0;
     std::string shot, cmd, arg, arg2, savePath;
@@ -2323,8 +2325,9 @@ int main(int argc, char** argv) {
         return rc == 0 ? 0 : 1;
     }
 
-    SDL_Window* win = SDL_CreateWindow("dlview", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, kW * scale,
-                                       kH * scale * 6 / 5, SDL_WINDOW_RESIZABLE);  // 6/5: original 4:3 aspect
+    SDL_Window* win = SDL_CreateWindow(gameMode ? "Dragon Lore" : "dlview", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                       kW * scale, kH * scale * 6 / 5,   // 6/5: original 4:3 aspect
+                                       SDL_WINDOW_RESIZABLE | (fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
     SDL_Renderer* ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_PRESENTVSYNC) : nullptr;
     if (!ren) { std::fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
     SDL_RenderSetLogicalSize(ren, kW, kH * 6 / 5);
@@ -2340,6 +2343,12 @@ int main(int argc, char** argv) {
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = false;
             if (e.type == SDL_KEYDOWN) {
+                SDL_Keycode k = e.key.keysym.sym;
+                if (k == SDLK_F11 || (k == SDLK_RETURN && (e.key.keysym.mod & KMOD_ALT))) {   // fullscreen on/off
+                    bool fs = SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP;
+                    SDL_SetWindowFullscreen(win, fs ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+                    continue;
+                }
                 if (e.key.keysym.sym == SDLK_ESCAPE && !mode->handlesEscape()) running = false;
                 try { mode->key(e.key.keysym.sym); }
                 catch (std::exception& ex) { std::fprintf(stderr, "%s\n", ex.what()); }
@@ -2370,6 +2379,7 @@ int main(int argc, char** argv) {
         }
         if (mode->quitRequested) running = false;
         std::string t = mode->title();
+        if (gameMode) t = "Dragon Lore";
         if (t != lastTitle) { SDL_SetWindowTitle(win, t.c_str()); lastTitle = t; }
         screen.toArgb(argb.data());
         SDL_UpdateTexture(tex, nullptr, argb.data(), kW * 4);
@@ -2385,3 +2395,79 @@ int main(int argc, char** argv) {
     SDL_Quit();
     return 0;
 }
+
+#ifndef DL_GAME
+int main(int argc, char** argv) { return dlviewMain(argc, argv, false, false); }
+#else
+#include <filesystem>
+// dragonlore: the game itself, as the original starts (the intro, then the main menu).
+//   dragonlore [--archive DRAGON1] [--archive DRAGON2] [--data DIR] [--save-dir DIR]
+//              [--scale N] [--fullscreen]
+// With no --archive or --data it looks for DRAGON1 and DRAGON2 next to the program, in the
+// current folder and at the root of drives D: to Z: (a mounted CD), and uses the folder it
+// found them in for loose files (an installed game's SD\ and others) and the saves.
+int main(int argc, char** argv) {
+    namespace fs = std::filesystem;
+    std::vector<std::string> args = {argv[0]};
+    bool haveData = false, fullscreen = false, haveSaveDir = false;
+    for (int i = 1; i < argc; i++) {
+        std::string a = argv[i];
+        if (a == "--fullscreen") { fullscreen = true; continue; }
+        if (a == "--archive" || a == "--data") haveData = true;
+        if (a == "--save-dir") haveSaveDir = true;
+        args.push_back(a);
+    }
+    auto findIn = [](const fs::path& dir, const std::string& name) -> std::string {
+        std::error_code ec;
+        for (auto& e : fs::directory_iterator(dir, ec)) {
+            std::string n = e.path().filename().string();
+            std::string up = n;
+            for (auto& c : up) c = char(std::toupper(static_cast<unsigned char>(c)));
+            if (up == name && e.is_regular_file(ec)) return e.path().string();
+        }
+        return "";
+    };
+    std::string foundDir;
+    if (!haveData) {
+        std::vector<fs::path> dirs;
+        std::error_code ec;
+        fs::path exe = fs::absolute(fs::path(argv[0]), ec).parent_path();
+        dirs.push_back(exe);
+        dirs.push_back(fs::current_path(ec));
+#ifdef _WIN32
+        for (char d = 'D'; d <= 'Z'; d++) dirs.push_back(fs::path(std::string(1, d) + ":\\"));
+#endif
+        for (auto& d : dirs) {
+            bool any = false;
+            for (const char* n : {"DRAGON1", "DRAGON2"}) {
+                std::string f = findIn(d, n);
+                if (f.empty()) continue;
+                args.insert(args.begin() + 1, {"--archive", f});
+                any = true;
+                if (foundDir.empty()) foundDir = d.string();
+            }
+            (void)any;
+        }
+        // Loose files win over the archives, as in the game: the program's folder and the
+        // current folder (an installed game's files, the saves).
+        for (auto& d : {exe, fs::current_path(ec)}) args.insert(args.begin() + 1, {"--data", d.string()});
+        if (foundDir.empty() && findIn(exe, "TMP.GAM").empty() && findIn(fs::current_path(ec), "TMP.GAM").empty()) {
+            const char* msg = "Dragon Lore's data was not found.\n\n"
+                              "Put dragonlore next to the CD archives DRAGON1 and DRAGON2 (or an installed game's "
+                              "files), or start it with --archive PATH/DRAGON1 --archive PATH/DRAGON2.";
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Dragon Lore", msg, nullptr);
+            std::fprintf(stderr, "%s\n", msg);
+            return 1;
+        }
+    }
+    if (!haveSaveDir) {
+        std::error_code ec;
+        args.push_back("--save-dir");
+        args.push_back(fs::current_path(ec).string());
+    }
+    args.push_back("game");
+    std::vector<char*> av;
+    for (auto& a : args) av.push_back(a.data());
+    return dlviewMain(int(av.size()), av.data(), true, fullscreen);
+}
+#endif

@@ -48,6 +48,8 @@ Done:
   what the game writes for the same state (all 8 saves seen so far rewrite identically).
 - The satchel screen as the game draws it (right-click): your figure with what you wear, the
   satchel's 20 slots, and dead characters' bodies and belongings.
+- `dragonlore`, the game itself: it starts like the original (intro, main menu) and finds the
+  CD archives on its own.
 - `dlview`, which plays videos, lets you walk around a location, and browses sprites and sounds.
 
 Next:

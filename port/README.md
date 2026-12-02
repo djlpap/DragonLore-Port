@@ -48,6 +48,20 @@ Set it with `-DDL_STATIC=ON` or `-DDL_STATIC=OFF`. Static linking needs the stat
 SDL2 library (`SDL2::SDL2-static`); the configure step stops with a message if it
 isn't installed.
 
+## dragonlore: the game
+
+`dragonlore` (`dragonlore.exe` on Windows, a window with no console) starts as the original
+does: the intro, then the main menu. Put it next to the CD archives `DRAGON1` and `DRAGON2`,
+or in an installed game's folder; it also looks at the root of drives D: to Z: for a mounted
+CD. Otherwise:
+```
+dragonlore [--archive PATH/DRAGON1] [--archive PATH/DRAGON2] [--data DIR] [--save-dir DIR]
+           [--scale N] [--fullscreen]
+```
+Saves are `DRAGON.S1`..`DRAGON.S4` in the current folder (or `--save-dir`), in the game's own
+format, so they work with the original too. Esc opens the game menu, F11 or Alt+Enter switches
+fullscreen. Everything below about `walk` applies to the game.
+
 ## dlview
 
 ```
@@ -80,6 +94,7 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   --save-to FILE with walk: where F5 saves and F9 loads (default DLVIEW.S1)
   --save-dir DIR with walk: where the menus' DRAGON.S1..S4 slots are (default: current folder)
   --menu        with walk: start at the game's main menu
+  F11, Alt+Enter   fullscreen on/off (dlview and dragonlore)
   --weapon N    with walk or fight: put weapon class N in the player's hand (255 = Spell Book)
   --spells MASK with walk: the spells known (script global 15, 0xff = all)
   --spell N     with fight: cast spell N each round instead of striking
