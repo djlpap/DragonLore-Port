@@ -64,6 +64,7 @@ add_library(dlcore STATIC
   src/dialogue.cpp
   src/actors.cpp
   src/combat.cpp
+  src/ambience.cpp
 )
 target_include_directories(dlcore PUBLIC src)
 if(DL_STATIC AND MSVC)

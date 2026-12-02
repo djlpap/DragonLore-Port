@@ -13,6 +13,7 @@
 //                   with --save, against that save; --hold OBJECT puts an object on the cursor
 //     actors LOC.KFG  print where the location's character stands in each view
 //     fight LOC.KFG   fight the location's character blow by blow with the game's dice
+//     ambience LOC.KFG [SECONDS]  the location's music and sounds, and what plays (AMBI.BIN)
 //                   (--weapon N sets the weapon class; --save FILE uses a save's stats)
 //   --weapon N    (walk, fight) put weapon class N in the player's hand (255 = the Spell Book)
 //   --spells MASK (walk) the spells known (script global 15; 0xff = all)
@@ -35,6 +36,7 @@
 //       PgUp/PgDn step through views.
 #include "actors.h"
 #include "combat.h"
+#include "ambience.h"
 #include "hnm.h"
 #include "kfg.h"
 #include "resources.h"
@@ -108,13 +110,26 @@ public:
     ~Mixer() {
         if (dev_) SDL_CloseAudioDevice(dev_);
     }
-    void play(std::shared_ptr<const Pcm> pcm, int volume) {  // volume 0..127
-        if (!dev_ || !pcm || pcm->rate <= 0) return;
+    // Starts a sound; returns an id for playing() / stop() (0 if nothing was started).
+    int play(std::shared_ptr<const Pcm> pcm, int volume) {  // volume 0..127
+        if (!dev_ || !pcm || pcm->rate <= 0) return 0;
         std::lock_guard<std::mutex> lock(m_);
-        Voice v{std::move(pcm), 0.0, std::clamp(volume, 0, 127)};
+        Voice v{std::move(pcm), 0.0, std::clamp(volume, 0, 127), ++lastId_};
         for (auto& slot : voices_)
-            if (!slot.pcm) { slot = v; return; }
+            if (!slot.pcm) { slot = v; return v.id; }
         voices_[next_++ % voices_.size()] = v;  // steal a voice
+        return v.id;
+    }
+    bool playing(int id) {
+        std::lock_guard<std::mutex> lock(m_);
+        for (auto& v : voices_)
+            if (v.pcm && v.id == id) return true;
+        return false;
+    }
+    void stop(int id) {
+        std::lock_guard<std::mutex> lock(m_);
+        for (auto& v : voices_)
+            if (v.id == id) v.pcm.reset();
     }
     bool busy() {
         std::lock_guard<std::mutex> lock(m_);
@@ -128,6 +143,7 @@ private:
         std::shared_ptr<const Pcm> pcm;
         double pos = 0;
         int volume = 127;
+        int id = 0;
     };
     static void callback(void* user, Uint8* stream, int len) {
         auto* self = static_cast<Mixer*>(user);
@@ -149,8 +165,9 @@ private:
     SDL_AudioDeviceID dev_ = 0;
     int rate_ = 22050;
     std::mutex m_;
-    std::array<Voice, 8> voices_{};
+    std::array<Voice, 12> voices_{};
     size_t next_ = 0;
+    int lastId_ = 0;
 };
 
 // ------------------------------------------------------------------ modes
@@ -634,6 +651,7 @@ struct Walk : Mode {
         locFile = Resources::normalize(file);
         locNumber = world.locationNumber(locFile);
         loadActor();
+        enterAmbience();
     }
     std::map<int, PlacedSprite> objectSprites;
     std::map<int, std::vector<PlacedSprite>> obstacleSprites;
@@ -927,13 +945,70 @@ struct Walk : Mode {
         case mSaveSlot:
             if (saveGameTo(slotFile(b.slot))) menuPage = menuPrev;   // 0x118ad: back to the page before
             break;
-        case mSound: optSound = !optSound; break;
-        case mMusic: optMusic = !optMusic; break;
+        case mSound: optSound = !optSound; restartAmbience(); break;
+        case mMusic: optMusic = !optMusic; restartAmbience(); break;
         case mSpeech: optSpeech = !optSpeech; break;
         case mSubtitles: optSubtitles = !optSubtitles; break;
         }
     }
     bool introPlaying = false;
+
+    // ---- Ambience (AMBI.BIN, ambience.h): each location's music and background sounds,
+    // started on entering it (0x20459) and run while sound is on (0x231a7). Music (.MUS)
+    // plays only with Music on, the other sounds only with Sound on (0x20521).
+    std::vector<AmbienceLocation> ambience;
+    bool ambienceLoaded = false;
+    AmbiencePlayer ambiencePlayer;
+    std::map<std::string, std::shared_ptr<const Pcm>> soundCache;
+    int ambienceTicks = 0, ambienceLocation = -1;
+    AmbienceHost ambienceHost() {
+        AmbienceHost h;
+        h.random = [this](int n) { return rng.next(n); };
+        h.playing = [this](int id) { return mixer && mixer->playing(id); };
+        h.stop = [this](int id) { if (mixer) mixer->stop(id); };
+        h.play = [this](int snd, int vol) {
+            const AmbienceLocation* L = ambiencePlayer.current();
+            if (!mixer || !L || snd < 1 || snd > 48) return 0;
+            const std::string& name = L->names[size_t(snd - 1)];
+            bool music = name.size() > 4 && name.compare(name.size() - 4, 4, ".MUS") == 0;
+            if (name.empty() || (music ? !optMusic : !optSound)) return 0;
+            auto it = soundCache.find(name);
+            if (it == soundCache.end()) {
+                std::shared_ptr<const Pcm> pcm;
+                if (auto d = res.tryLoad("SD\\" + name)) {
+                    try { pcm = std::make_shared<const Pcm>(decodeVoc(*d)); } catch (std::exception&) {}
+                }
+                it = soundCache.emplace(name, pcm).first;
+            }
+            int id = it->second ? mixer->play(it->second, vol) : 0;
+            if (id && std::getenv("DLVIEW_SOUNDLOG")) std::fprintf(stderr, "ambience: %s volume %d\n", name.c_str(), vol);
+            return id;
+        };
+        return h;
+    }
+    // After the Sound or Music option changes: stop what plays and start the channels again.
+    void restartAmbience() {
+        if (const AmbienceLocation* L = ambiencePlayer.current()) {
+            AmbienceLocation copy = *L;
+            AmbienceHost h = ambienceHost();
+            ambiencePlayer.enter(copy, h);
+        }
+    }
+    void enterAmbience() {
+        if (!ambienceLoaded) {
+            ambienceLoaded = true;
+            if (auto d = res.tryLoad("AMBI.BIN")) {
+                try { ambience = parseAmbience(*d); } catch (std::exception& e) { std::fprintf(stderr, "AMBI.BIN: %s\n", e.what()); }
+            }
+        }
+        if (locNumber == ambienceLocation) return;   // 0x1ca82a against 0x1ca82c
+        ambienceLocation = locNumber;
+        if (locNumber < 1 || size_t(locNumber) > ambience.size()) return;
+        AmbienceHost h = ambienceHost();
+        bool changed = ambiencePlayer.enter(ambience[size_t(locNumber - 1)], h);
+        if (std::getenv("DLVIEW_SOUNDLOG")) std::fprintf(stderr, "ambience: location %d%s (mixer %s)\n", locNumber, changed ? "" : " has none, keeping the last", mixer ? "on" : "off");
+        if (changed) soundCache.clear();
+    }
     void drawMenu(Screen& s) {
         s.pal = Palette();
         if (menuHnm) s.pal.merge(menuHnm->palette());
@@ -1287,6 +1362,8 @@ struct Walk : Mode {
             return;
         }
         rng.next(0xFFFF);                       // 0x10fa8: every pass of the main loop
+        ambienceTicks += 5;                     // 20 steps a second on the 100 Hz timer
+        if (optSound) { AmbienceHost h = ambienceHost(); ambiencePlayer.update(ambienceTicks, h); }
         if (tick % 30 == 0) world.regenerate();   // 0x1ab9c: about every 1.5 s
         if (tick % 2 == 0) actorTick();
         if (splash.active()) splash.step();
@@ -1841,6 +1918,54 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < save->inventory.size(); i++)
             if (save->inventory[i]) std::printf(" [%zu] %s", i + 1, w.itemName(save->inventory[i]).c_str());
         std::printf("\n%zu objects, %zu globals\n", save->objects.size(), save->globals.size());
+        return 0;
+    }
+    if (cmd == "ambience") {
+        // A location's music and background sounds, then which play over the first seconds
+        // (same report as tools/ambience.py): the game's dice, 5 timer ticks a step.
+        World w = World::load(res);
+        auto ab = res.tryLoad("AMBI.BIN");
+        if (!ab) { std::printf("AMBI.BIN not available\n"); return 1; }
+        auto all = parseAmbience(*ab);
+        int ln = w.locationNumber(Resources::normalize(arg));
+        if (ln < 1 || size_t(ln) > all.size()) { std::printf("unknown location %s\n", arg.c_str()); return 1; }
+        const AmbienceLocation& L = all[size_t(ln - 1)];
+        std::printf("location %d: %s\n", ln, L.empty() ? "no sounds (keeps the previous ambience)" : "");
+        std::vector<int> lengths(48, -1);   // ticks, -1 = not available
+        for (size_t i = 0; i < 48; i++) {
+            if (L.names[i].empty()) continue;
+            std::string f = "SD\\" + L.names[i];
+            auto d = res.tryLoad(f);
+            if (d) try { Pcm p = decodeVoc(*d); lengths[i] = int(int64_t(p.samples.size()) * 100 / p.rate); } catch (std::exception&) {}
+            std::printf("  sound %zu %s %s\n", i + 1, L.names[i].c_str(),
+                        lengths[i] < 0 ? "(not available)" : (std::to_string(lengths[i]) + " ticks").c_str());
+        }
+        for (int c = 0; c < 4; c++) {
+            const auto& ch = L.channels[c];
+            std::printf("  channel %d: %s, handler %d, off %d, every %d ticks, bytes %d %d:", c + 1,
+                        ch.kind == 1 ? "random" : "sequence", ch.handler, ch.off, ch.interval, ch.flag1, ch.byte4);
+            for (size_t k = 0; k < ch.entries.size(); k++)
+                if (ch.entries[k].sound) std::printf(" %zu:%d/%d/%d", k, ch.entries[k].sound, ch.entries[k].volume, ch.entries[k].extra);
+            std::printf("\n");
+        }
+        if (L.empty()) return 0;
+        int seconds = arg2.empty() ? 60 : std::atoi(arg2.c_str());
+        Rng rng;
+        int now = 0, lastId = 0;
+        std::map<int, int> ends;   // id -> end tick
+        AmbienceHost host;
+        host.random = [&](int n) { return rng.next(n); };
+        host.play = [&](int snd, int vol) {
+            if (snd < 1 || snd > 48 || lengths[size_t(snd - 1)] < 0) return 0;
+            ends[++lastId] = now + lengths[size_t(snd - 1)];
+            std::printf("  tick %d: %s volume %d\n", now, L.names[size_t(snd - 1)].c_str(), vol);
+            return lastId;
+        };
+        host.playing = [&](int id) { auto it = ends.find(id); return it != ends.end() && now < it->second; };
+        host.stop = [&](int id) { ends.erase(id); };
+        AmbiencePlayer player;
+        player.enter(L, host);
+        for (now = 0; now <= seconds * 100; now += 5) player.update(now, host);
         return 0;
     }
     if (cmd == "fight") {

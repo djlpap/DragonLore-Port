@@ -63,6 +63,8 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
                 (with --save, against that save; --hold OBJECT puts an object on the cursor)
   actors LOC.KFG   print where the location's character stands and how it is drawn in
                 each view (the same report as ../tools/actors.py)
+  ambience LOC.KFG [SECONDS]  the location's music and background sounds, and what plays
+                over the first SECONDS (the same report as ../tools/ambience.py)
   fight LOC.KFG    fight the location's character blow by blow with the game's dice
                 (the same report as ../tools/combat.py); --weapon N sets the weapon class,
                 --spell N casts spell N each round
@@ -104,7 +106,9 @@ top-left corner) opens the game menu: Continue, Load Game, Save Game, Options, R
 and Quit Game; the load and save pages use the game's four slots, `DRAGON.S1`..`S4`, in
 the current folder (or `--save-dir DIR`), so you can point it at the original game's
 folder. `--menu` starts at the game's main menu (View Intro, Start Game, ...). Options
-switch the sound effects, speech and subtitles (music is not played yet). Dying returns
+switch the sound effects, music, speech and subtitles. Each location plays its own music
+and background sounds (`AMBI.BIN`: the farm has chickens, cows and birds; some places have
+music) as the game sequences them; set `DLVIEW_SOUNDLOG=1` to list them on the console. Dying returns
 to the main menu. F5 saves the game and F9 loads it
 again, in the game's own save format (by default to `DLVIEW.S1` in the current
 folder; `--save-to FILE` picks another file). To use a save in the original game,

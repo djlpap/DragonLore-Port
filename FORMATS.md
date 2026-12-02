@@ -296,6 +296,31 @@ or on a right-click in the top-left corner (x < 48, y < 32, where the cursor is 
 `0x18b10`); a death (main-loop mode 7, `0x1aa45`) returns to page 1. A new game starts at the
 location and view given by `TMP.GAM`'s first two words (54 = CAB1, view 69; `0x1bc5f`).
 
+## Ambience: music and background sounds (`AMBI.BIN`) ✅
+Loader `0x1be00` (into 0xa08 bytes per location), location change `0x20459`, sequencer `0x122bf`.
+Python `tools/ambience.py`, port `port/src/ambience.*`; `dlview ambience LOC.KFG [SECONDS]` and
+`ambience.py` print the same report (the sounds, the channels, and what plays with the game's dice).
+```
+per location (124):
+  48 x NUL-terminated name (an SD\ file: .MUS music or .VOC; "" = unused, a single 0 byte)
+  4 channels:
+    u8 kind (1 = random), u8 ?, u8 off (1 = silent), u8 handler, u8 ?, u8 interval (timer ticks)
+    16 entries (random) or 64 (sequence), each a single 0 byte or {u8 sound (1-based), u8 volume 0..127, u8 extra}
+```
+- On entering a location (`0x20459`) whose names are not all empty (`0x206af`), its ambience
+  replaces the current one: the sounds stop and the channels start again. A location without
+  names (8 of them) keeps the previous ambience. Music (`.MUS`) is loaded only with Music on and
+  the other sounds only with Sound on (`0x20521`); with Sound off nothing runs (`0x231a7`).
+- Each channel takes a step every `interval` ticks of the 100 Hz timer (`0x1229c`). A random
+  channel rolls random(100) for each entry in turn and plays the first whose chance (`extra`) is
+  higher (`0x1248f`). A sequence plays its 64 slots in turn (`0x12450`, empty slots just pass).
+- Handler 0 (`0x223ad`) stops the channel's sound and plays the new one; handler 1 (`0x223e2`,
+  also used by random channels) plays it if the channel is quiet and otherwise queues it (4 at
+  most; a sequence waits while the queue is full), so music pieces follow each other.
+- 14 locations have music, e.g. BASR (`MERIA06..12`), the road (`CHEMIN01..06`), CARU (`BALLAD`),
+  ROYA and PTIT (`MYLORD`), DOL4 (`GLORI2xx`). CAB1 has chickens, cows, a rooster and birds on two
+  random channels and a background loop (`AMBEX01.VOC`) on a queued sequence.
+
 ## Dialogue ✅ text, voices and lip-sync / 🟡 the rest
 `DRAGENG.BIN` (also `DRAGFRA`, `DRAGGER`, `DRAGSPA`; chosen by the language setting at `0x1f7e6`).
 Loader `0x1f848`, parsers `0x166b9` / `0x166e3`. Reader: `tools/dialogue.py`, `port/src/dialogue.*`.
@@ -583,7 +608,7 @@ DRAGON1 has 1,648 files and DRAGON2 has 1,513. 1,282 names are on both; the 225 
 - `FONT.SPR` ✅: an SPR bank of 139 glyphs, 12 px tall, 3 colours.
 - `TRIG` ✅: sine/cosine table, 1,025 × (s16 sin, s16 cos) in 1.14 fixed point over a full circle.
 - `*.VOC`: standard Creative Voice files (22,222 Hz 8-bit for the voices).
-- `AMBI.BIN` 🟡: starts with a list of `.MUS` names; probably music per location.
+- `AMBI.BIN` ✅: music and background sounds per location; see "Ambience".
 - `VARIABLE.POR` ✅ (doors) and `VARIABLE.BLK` ✅ (layout only): per-location tables, loaders at `0x23f9a` and `0x245e9`:
   ```
   u16 n_locations (124), then per location: u16 k, k x u16 (skipped by the loader), k x record
