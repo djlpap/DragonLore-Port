@@ -383,6 +383,11 @@ per location (124):
   (`0x14a7a`): if not, the judge says line 21 and the game is over (main-loop mode 7); if so,
   line 22, character 16's lines 16 and 17, and the end (`0x22bac`, flag `0x1ca433`). Opcode 55
   shows the witnesses who will speak well (obstacles of location 50).
+  After the judge's last line on a win (character 8 line 22, and character 16 lines 16 and 17
+  unless deed 0x40 is done, `0x14ed2`), `0x22bac` plays `A4\ENDING.HNM` with `SD\DRAGMUS2.VOC` and
+  then `A4\GREETING.HNM` (8 ticks a frame; a click skips each), and `0x14f0a` sets `0x1ca433`: the
+  main loop ends and the game quits to DOS (`0x11024`). On a loss: character 8 line 21,
+  `A4\DOLCUT.HNM` (animation 0xd6), main-loop mode 7, the main menu.
 
 ## Dialogue ✅ text, voices and lip-sync / 🟡 the rest
 `DRAGENG.BIN` (also `DRAGFRA`, `DRAGGER`, `DRAGSPA`; chosen by the language setting at `0x1f7e6`).
@@ -819,7 +824,7 @@ DRAGON1 has 1,648 files and DRAGON2 has 1,513. 1,282 names are on both; the 225 
   BLK record (5 bytes): u8 state (non-zero = obstacle present), u8 ?, u8 ?, u8 ?, u8 frame to draw
   ```
   These hold the starting values for a new game; save files hold the live state.
-- `TMP.GAM` 🟡: the world table, loaded at `0x1bc3b`; parser `tools/world.py`. In order:
+- `TMP.GAM` ✅: the world table, loaded at `0x1bc3b`; parser `tools/world.py`. In order:
   - `u16` start location (54), `u16` start view (69), `u16 n` (124), then `n` × 13-byte location
     names (`OBRG.VUE` is 64).
   - `u16 ?, u16 m`, then `m` × 13-byte animation names (`A4\`, 255).
@@ -838,7 +843,10 @@ DRAGON1 has 1,648 files and DRAGON2 has 1,513. 1,282 names are on both; the 225 
   - `u16` (9) × 23-byte spells (count at `0x1ca69c`, pointers at `0x1b54e4`): `MN\` animation name
     (FLOT, FIRE, POIS, GLAC, HEAL, ELEC, POUS, VENT, TELE), then {u16 first frame, u16 frames} for
     the flight (or the whole spell) and for the impact (`0x17db9`; FIRE: 1, 10 and 10, 9), u16 0;
-    then about 11 KB more ❌.
+    then 124 × 88 bytes, one per location (10,912 bytes): u16 ?, u16 n, n × {u16 sound number (the
+    same numbering as the loose sound files of the character lists), u8 volume, u8 chance} - an
+    older form of the per-location ambience. The game skips it: `0x231b6` walks the locations but
+    overwrites its read pointer with a constant, and `AMBI.BIN` is used instead. ✅
 - `VARIABLE.MAN`: u16 0, then 10 × {u16 mana cost, u16 damage, u16 ?, u16 `COND.MAN` script} for
   spells 1..9 (+ one spare), with no count (loader `0x244c6` takes it from `TMP.GAM`). FIRE: cost 5,
   damage 5, script 8; GLAC: damage 40; HEAL: 10 (healing is not in the code found so far).

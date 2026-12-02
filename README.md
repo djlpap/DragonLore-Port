@@ -63,8 +63,9 @@ Done:
 - `dlview`, which plays videos, lets you walk around a location, and browses sprites and sounds.
 
 Next:
-- The exact timing and movement of characters, what happens after the trial (`0x22bac`), the
-  map locations 41 and 123, and the 11 KB at the end of `TMP.GAM`.
+- Checking more of the game against the original (most locations and characters have only been
+  checked against the code), the map places (locations 41 `MAPA` and 123 `TELE`) in play, and the
+  characters' edge-smoothing draw mode.
 
 ## How the decoders are checked
 

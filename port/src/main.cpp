@@ -445,7 +445,14 @@ struct Talk : Mode {
         : res(r), world(w), mixer(m), lines(std::move(ls)), font(r) {
         start();
     }
+    ~Talk() { stopVoice(); }
+    int voiceId = 0;   // the line's voice in the mixer; a click ends it (as in the game)
+    void stopVoice() {
+        if (mixer && voiceId) mixer->stop(voiceId);
+        voiceId = 0;
+    }
     void start() {
+        stopVoice();
         head.reset();
         mouth = base = Image();
         sync = LipSync();
@@ -478,7 +485,7 @@ struct Talk : Mode {
             try {
                 auto pcm = std::make_shared<Pcm>(decodeVoc(*b));
                 if (pcm->rate > 0) voiceSteps = size_t(15.0 * pcm->samples.size() / pcm->rate);
-                if (mixer) mixer->play(pcm, 127);
+                if (mixer) voiceId = mixer->play(pcm, 127);
             } catch (std::exception& e) { std::fprintf(stderr, "voice: %s\n", e.what()); }
         }
         if (sync.frames.empty()) silentLength = voiceSteps ? voiceSteps : 15 * 3;
@@ -487,8 +494,9 @@ struct Talk : Mode {
         index++;
         start();
     }
-    // 15 steps per second: the .PLS rate (0x11ea4 computes 200 / fps ticks per frame).
-    double stepsPerSecond() const override { return sync.fps ? double(sync.fps) : 15.0; }
+    // 0x12588: a lip-sync frame every 200 / fps whole ticks (13 for 15 fps: 15.4 a second);
+    // 0x1269b waits for them.
+    double stepsPerSecond() const override { return 200.0 / (200 / (sync.fps ? int(sync.fps) : 15)); }
     void step() override {
         if (done) return;
         if (!sync.frames.empty()) {
@@ -1121,6 +1129,7 @@ struct Walk : Mode {
     struct Film { std::string video; std::vector<std::string> sounds; int ticks; int group; };
     std::vector<Film> films;
     std::vector<int> filmSounds;   // sounds started by the current group
+    bool quitAfterFilms = false;   // the end of the game
     void stopFilmSounds() {
         if (mixer) for (int id : filmSounds) mixer->stop(id);
         filmSounds.clear();
@@ -1154,6 +1163,7 @@ struct Walk : Mode {
         }
         filmGroup = 0;
         stopFilmSounds();  // the intro's music stops with the intro, not at the menu
+        if (quitAfterFilms) { quitAfterFilms = false; quitRequested = true; return; }
         nextAnimation();   // arrives and opens the menu asked for
     }
     // As the game starts (0x11acd, then 0x11b2e): the Cryo and Mindscape logos, then the intro:
@@ -1862,7 +1872,11 @@ struct Walk : Mode {
             int e = world.endAfterTalk;
             world.endAfterTalk = 0;
             say(e == 1 ? "the trial is lost: the game is over" : "the end: you are cleared");
-            if (e == 2) playFilms({{"ENDING.HNM", {"DRAGMUS2.VOC"}, 8, 4}}, 1);   // 0x22bc2: the ending
+            if (e == 2) {   // 0x22bac: the ending, then GREETING.HNM (a click skips each), then the
+                            // game quits to DOS (0x14f0a sets 0x1ca433; 0x11024)
+                quitAfterFilms = true;
+                playFilms({{"ENDING.HNM", {"DRAGMUS2.VOC"}, 8, 4}, {"GREETING.HNM", {}, 8, 5}}, 1);
+            }
             else { menuAfterAnim = 1; travel(0, int(node) + 1, std::vector<int>{0xd6}); }   // DOLCUT.HNM (0x14eb9)
             return;
         }
