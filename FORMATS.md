@@ -184,7 +184,7 @@ Variables used by scripts (offsets in the save's 144-byte block): life +0x23, ma
 looks like the Wisdom/Force balance Chen Lai talks about), object on the cursor +0x4b (with the holding flag
 at +0x00).
 
-## Combat ✅ rules and weapon animations / 🟡 the character's moves
+## Combat ✅ rules, weapon animations and magic / 🟡 the character's moves
 Python reference `tools/combat.py`, port `port/src/combat.*`; `dlview fight LOC.KFG` and `combat.py`
 print the same blow-by-blow report.
 
@@ -230,6 +230,34 @@ print the same blow-by-blow report.
   step 150 units in direction r − 4 (`0x13c8a`), otherwise wait. The port approximates how it closes
   in from further than 800 units (monster type +0xd).
 - Clicking a dead character puts what it carried on the cursor, one object at a time (`0x1a0c7`).
+- **Magic** (`0x18ba1`, `0x175fa`, `0x1768d`, `0x179df`). Equipping the Spell Book (object 43,
+  details class 255) puts weapon class 255 in the hand: instead of a weapon, a bar of 4 runes is
+  drawn at y 170, x 5 + 38·k (`0x17c05`), from `MN\ARUNE01..03.SPR` (bank k for the k-th rune
+  chosen; each bank has 4 runes × 10 frames of a flip, palette 64..94). Clicking a rune costs 5 mana
+  (+0x27) and records symbol k + 1; the bar flips (frames 0..9, switching to the next bank at frame
+  5, `0x17ba3`). A click elsewhere (`0x1768d`) looks up the spell (`0x17706`): spell n (TMP.GAM
+  order) needs bit b of script global 15 and runes r1 r2 r3:
+
+  | n | spell | bit | runes |   | n | spell | bit | runes |
+  |---|---|---|---|---|---|---|---|---|
+  | 1 | FLOT | 0x20 | 2 1 1 | | 6 | ELEC | 0x01 | 3 3 1 |
+  | 2 | FIRE | 0x02 | 1 2 1 | | 7 | POUS | 0x10 | 2 1 3 |
+  | 3 | POIS | 0x08 | 1 4 3 | | 8 | VENT | 0x01 | 4 3 3 |
+  | 4 | GLAC | 0x80 | 1 3 4 | | 9 | TELE | 0x40 | 1 3 2 |
+  | 5 | HEAL | 0x04 | 2 3 – | | | | | |
+
+  Then `0x1fadb` takes one roll (unused) and the spell's cost; with too little mana, mana becomes 0
+  and nothing happens. A spell with impact frames flies (`0x16a38`): it starts 220 units ahead of
+  the camera on each axis of its facing (`0x1e945`), at height 100, and moves 128 units a tick
+  along the facing (`0x1e9a4`) playing its first frames in a loop. Within 800 units of an active
+  character (`0x15d4e`) it plays its impact frames and the character is struck; leaving the
+  location's bounds (g0 +2..+8) it bursts in the air (`0x17a8e`). Other spells play once, 880
+  units ahead. Spell frames are drawn like characters (`0x16c42`, `0x237ca`) with their depth
+  increased by a bias that starts at 256 and drops by 2 each cast (`0x1ca66f`). A struck
+  character is hurt if random(128) < its record +0x15 (`0x1fac5`); the damage is the spell's
+  damage + random(magic skill +0x2f / 5), and +0x29 and +0x31 rise by 1 (`0x1fbcb`). Then the
+  spell's `COND.MAN` script runs (`0x14668`): Float crosses location 105, Teleport is the
+  special trip to 123, Wind opens a door in the labyrinth, Fire burns an obstacle in location 63.
 - Right-clicking opens the satchel screen (main-loop modes 2..6, `0x19a74`); clicking a dead
   character opens it with the character's objects. The port uses I and a click instead.
 
@@ -274,7 +302,7 @@ of the `VARIABLE.*` tables, in this order (offsets for the 27,377-byte saves see
 | 8981 | 1218 | `VARIABLE.POR` | doors, 6-byte records |
 | 10199 | 2 + 131 × 124 | `VARIABLE.MON` (expanded) | ❌ |
 | 26445 | 2 + 8n | `VARIABLE.ARM` | weapons, see "Combat" ✅ |
-| 26711 | 80 | `VARIABLE.MAN` | 10 × 8 bytes, no count (the count comes from `TMP.GAM`'s spells + 1, loader `0x244c6`): {u16 ?, u16 mana cost, u16 damage, u16 ?}; which record goes with which spell is not confirmed 🟡 |
+| 26711 | 80 | `VARIABLE.MAN` | spells, see "Magic" (the file has 2 more bytes in front) ✅ |
 | 26791 | 2 + 2 × 124 | `VARIABLE.INV` | ❌ |
 | 27041 | 2 + 2n | globals | `u16 n` (42) words; `VARIABLE.VAR` holds their names |
 | 27127 | varies | per-location lists | `u16 n` (124), per location `u16 m` + m × 16 bytes (all empty so far) ❌ |
@@ -286,9 +314,10 @@ Variables (offset in the 144-byte block = address − `0x1cafa2`):
 | 0x21 | u16 | pending combat event (see "Combat") |
 | 0x23 | u16 | life |
 | 0x25 | u16 | maximum life (+1 for each blow that lands, up to 255) |
-| 0x27, 0x29 | u16 | probably mana and its maximum (64 at the start) ❌ |
+| 0x27, 0x29 | u16 | mana and maximum mana (64 at the start; maximum +1 for each spell that hurts) |
 | 0x2b | u16 | fighting skill (64 at the start) |
 | 0x2d | u16 | experience ? (+1 for each blow that lands) |
+| 0x2f, 0x31 | u16 | magic skill and magic experience ? (64 at the start) |
 | 0x33 | u16 | the 0..256 balance meter |
 | 0x35 | u16 | current location (1-based, `TMP.GAM` order) |
 | 0x3B | u16 | current view (1-based) |
@@ -528,7 +557,11 @@ DRAGON1 has 1,648 files and DRAGON2 has 1,513. 1,282 names are on both; the 225 
   - `u16` (33) × 113-byte weapon records, by weapon class (see "Combat").
   - `u16` (29) × 41-byte talking heads: `LP\` file name, 4 bytes ?, then at +0x11 six
     (u16 first frame, u16 frames) pairs for the lip-sync.
-  - `u16` (9) × 23-byte spells (count at `0x1ca69c`): `MN\` animation name (FLOT, FIRE, POIS, GLAC,
-    HEAL, ELEC, POUS, VENT, TELE), then u16 1, u16 frames, u16, u16 (e.g. FIRE 1, 10, 10, 9:
-    probably casting frames and the flying part) ❌ meaning; then about 11 KB more ❌.
+  - `u16` (9) × 23-byte spells (count at `0x1ca69c`, pointers at `0x1b54e4`): `MN\` animation name
+    (FLOT, FIRE, POIS, GLAC, HEAL, ELEC, POUS, VENT, TELE), then {u16 first frame, u16 frames} for
+    the flight (or the whole spell) and for the impact (`0x17db9`; FIRE: 1, 10 and 10, 9), u16 0;
+    then about 11 KB more ❌.
+- `VARIABLE.MAN`: u16 0, then 10 × {u16 mana cost, u16 damage, u16 ?, u16 `COND.MAN` script} for
+  spells 1..9 (+ one spare), with no count (loader `0x244c6` takes it from `TMP.GAM`). FIRE: cost 5,
+  damage 5, script 8; GLAC: damage 40; HEAL: 10 (healing is not in the code found so far).
 - Not decoded yet: `xxxxxxxx.xxx*`.

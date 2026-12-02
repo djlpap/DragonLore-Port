@@ -1,4 +1,5 @@
 #include "combat.h"
+#include <cstdlib>
 
 namespace dl {
 
@@ -138,6 +139,92 @@ Splash Splash::start(const World& w, int x, int y) {
     sp.x = x;
     sp.y = y;
     return sp;
+}
+
+// 0x177b3..0x17923: spell n needs bit kBits[n] of global 15 and these runes.
+static const int kSpellBits[10] = {0, 0x20, 0x02, 0x08, 0x80, 0x04, 0x01, 0x10, 0x01, 0x40};
+static const int kSpellRunes[10][3] = {{0, 0, 0}, {2, 1, 1}, {1, 2, 1}, {1, 4, 3}, {1, 3, 4}, {2, 3, 0},
+                                       {3, 3, 1}, {2, 1, 3}, {4, 3, 3}, {1, 3, 2}};
+
+std::array<int, 3> spellRunes(int n) {
+    if (n < 1 || n > 9) return {0, 0, 0};
+    return {kSpellRunes[n][0], kSpellRunes[n][1], kSpellRunes[n][2]};
+}
+int spellKnownBit(int n) { return n >= 1 && n <= 9 ? kSpellBits[n] : 0; }
+
+int recogniseSpell(const World& w, int s1, int s2, int s3) {
+    int known = w.globals.size() > 14 ? w.globals[14] : 0;
+    for (int n = 1; n <= 9; n++)
+        if ((known & kSpellBits[n]) && s1 == kSpellRunes[n][0] && s2 == kSpellRunes[n][1] && s3 == kSpellRunes[n][2])
+            return n;
+    return 0;
+}
+
+static const std::array<int, 4>* spellRecord(const World& w, int n) {
+    return n >= 1 && size_t(n) <= w.spellTable.size() ? &w.spellTable[size_t(n - 1)] : nullptr;
+}
+
+bool paySpell(Rng& r, World& w, int n) {
+    r.next(0x80);
+    auto rec = spellRecord(w, n);
+    w.mana -= rec ? (*rec)[0] : 0;
+    if (w.mana < 0) { w.mana = 0; return false; }
+    return true;
+}
+
+bool spellHits(Rng& r, const World& w, int l) {
+    int v = r.next(0x80);
+    int res = l >= 1 && size_t(l) <= w.monsters.size() ? w.monsters[size_t(l - 1)][0x15] : 0;
+    return v < res;
+}
+
+int spellDamage(Rng& r, World& w, int n) {
+    auto rec = spellRecord(w, n);
+    int d = (rec ? (*rec)[1] : 0) + r.next(w.magicSkill / 5);
+    if (w.maxMana < 255) w.maxMana++;
+    if (w.magicExperience < 255) w.magicExperience++;
+    return d < 0 ? 0 : d;
+}
+
+int SpellCast::frame(const World& w) const {
+    if (spell < 1 || size_t(spell) > w.spells.size()) return 0;
+    const Spell& sp = w.spells[size_t(spell - 1)];
+    return (phase == 1 ? sp.first1 : sp.first2) + counter;
+}
+
+SpellCast SpellCast::launch(const World& w, int n, int camX, int camZ, int facing, int& biasCounter) {
+    SpellCast c;
+    if (n < 1 || size_t(n) > w.spells.size()) return c;
+    c.spell = n;
+    c.facing = facing & 7;
+    c.flies = w.spells[size_t(n - 1)].count2 != 0;
+    // 0x1e945: an offset of `dist` on each axis along the facing.
+    static const int kDx[8] = {0, 1, 1, 1, 0, -1, -1, -1}, kDz[8] = {1, 1, 0, -1, -1, -1, 0, 1};
+    int dist = c.flies ? 220 : 880;
+    c.x = camX + kDx[c.facing] * dist;
+    c.z = camZ + kDz[c.facing] * dist;
+    if (c.flies) { c.depthBias = biasCounter; biasCounter -= 2; }
+    return c;
+}
+
+bool SpellCast::step(const World& w, const Trig& t, bool foeActive, int foeX, int foeZ,
+                     int minX, int maxX, int minZ, int maxZ) {
+    if (!active()) return true;
+    const Spell& sp = w.spells[size_t(spell - 1)];
+    int count = phase == 1 ? sp.count1 : sp.count2;
+    bool ended = counter >= count - 1;   // 0x17b67
+    counter = ended ? 0 : counter + 1;
+    if (ended && (!flies || phase == 2)) { *this = SpellCast(); return true; }
+    if (flies && phase == 1) {           // 0x17a55: fly on
+        x += (128 * t.sin[facing * 128] >> 16) << 2;
+        z += (128 * t.cos[facing * 128] >> 16) << 2;
+        if (foeActive && std::abs(foeX - x) <= 800 && std::abs(foeZ - z) <= 800) {
+            phase = 2; counter = 0; hitPending = true;
+        } else if (z >= maxZ || z <= minZ || x >= maxX || x <= minX) {   // 0x17a8e
+            phase = 2; counter = 0;
+        }
+    }
+    return false;
 }
 
 int weaponReach(const World& w) {

@@ -22,6 +22,11 @@ struct Door {        // VARIABLE.POR record
     int animation = 0;
 };
 
+struct Spell {
+    std::string name;   // MN\\ animation
+    int first1 = 0, count1 = 0, first2 = 0, count2 = 0;
+};
+
 struct World {
     std::vector<std::string> locations;   // "OBRG.VUE"; location numbers are 1-based
     std::vector<std::string> animations;  // "VACHE01.HNM" (in A4\); 1-based
@@ -48,6 +53,8 @@ struct World {
     // (0..256, starts at 128). A new game starts with 64 in each (the saves made at the start).
     int life = 64, maxLife = 64, skill = 64, experience = 64, balance = 128;
     int shieldObject = 0, armourObject = 0;   // +0x54, +0x5d: objects worn (see combat.h)
+    // +0x27 mana, +0x29 maximum mana, +0x2f magic skill, +0x31 magic experience (?).
+    int mana = 64, maxMana = 64, magicSkill = 64, magicExperience = 64;
     int speaker = 0;                      // dialogue character (opcode 20)
     // Characters ("monsters"), one record per location (VARIABLE.MON: 45 bytes
     // in the file, 131 in memory / saves). +0 type (TMP.GAM monster type, 0 =
@@ -72,7 +79,12 @@ struct World {
     // TMP.GAM 113-byte weapon records, by weapon class: the AR\ animation and the
     // swing zones (see combat.h).
     std::vector<Bytes> weaponRecords;
-    std::vector<std::string> weaponNames;   // "DAGE0001.HNM" (in AR\\)
+    std::vector<std::string> weaponNames;
+    // Spells: TMP.GAM 23-byte records (name, then {first, frames} for the flight or
+    // casting and for the impact) and VARIABLE.MAN {cost, damage, ?, COND.MAN script}.
+    std::vector<struct Spell> spells;
+    std::vector<std::array<int, 4>> spellTable;
+    std::vector<std::vector<ScriptRule>> manScripts;   // COND.MAN   // "DAGE0001.HNM" (in AR\\)
     // Combat requests from scripts, picked up by the game loop (see combat.h).
     bool requestAttack = false;   // opcode 59: the character here attacks
     bool requestKill = false;     // opcode 46: the character here dies

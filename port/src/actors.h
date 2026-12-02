@@ -24,6 +24,7 @@ struct PathPoint {
 struct LocationPaths {
     std::vector<PathPoint> paths[5];
     int scale = 0x4000;
+    int minX = -32768, maxX = 32767, minZ = -32768, maxZ = 32767;   // g0 +2..+8, engine units
     // Location units -> engine units (x 0x4000 / scale, truncated like idiv).
     int toEngine(int v) const { return int(int64_t(v) * 0x4000 / scale); }
     static LocationPaths read(const Location& loc);
@@ -105,6 +106,9 @@ struct ActorDraw {
     }
 };
 ActorDraw drawActor(const Actor& a, const Image& frame, const Trig& t, const Camera& cam);
+// Any frame drawn at world point (x, z), `height` above the floor, its depth increased by
+// depthBias (spells, 0x16c42).
+ActorDraw drawAt(int x, int z, int height, int depthBias, const Image& frame, const Trig& t, const Camera& cam);
 // Puts the frame on a 320x200 screen.
 void blitActor(Bytes& screen, const ActorDraw& d);
 // 0x1861b: overlays nearer than the character are drawn again over it.

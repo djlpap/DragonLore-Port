@@ -36,12 +36,14 @@ Done:
   furniture, and clicking a character to run its `CONDCLIC.MON` script (e.g. to talk).
 - Combat: the game's dice, hit chances, weapon and armour damage, weapon swings, the
   `CONDHIT`/`CONDTAPE`/`CONDDEAD.MON` scripts, characters hurt, parrying, dying and searched,
-  and the player's death.
+  and the player's death; weapon swings and blood from `AR\*.HNM`; magic with the Spell Book:
+  the rune bar, spells recognised from three runes, mana, flying and bursting spells from `MN\*.HNM`,
+  and their `COND.MAN` scripts.
 - `dlview`, which plays videos, lets you walk around a location, and browses sprites and sounds.
 
 Next:
-- The weapon animations (`AR\*.HNM`), spells (`VARIABLE.MAN`), the satchel screen as the game
-  draws it, the exact timing and movement of characters, the remaining opcodes and state tables.
+- The satchel screen as the game draws it (right-click), the exact timing and movement of
+  characters, what Heal does, the remaining opcodes and state tables.
 
 ## How the decoders are checked
 

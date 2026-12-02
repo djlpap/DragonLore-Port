@@ -78,6 +78,15 @@ World World::load(const Resources& res) {
             }
             w.heads.push_back(h);
         }
+        unsigned ns = s.u16(p);                                                          // spells
+        p += 2;
+        for (unsigned i = 0; i < ns; i++, p += 23) {
+            Spell sp;
+            sp.name = name13(s, p);
+            sp.first1 = s.u16(p + 13); sp.count1 = s.u16(p + 15);   // 0x17db9: +0xd + 4 * (phase - 1)
+            sp.first2 = s.u16(p + 17); sp.count2 = s.u16(p + 19);
+            w.spells.push_back(sp);
+        }
     }
     if (auto b = res.tryLoad("DRAGENG.BIN")) w.dialogue = parseDialogue(*b);
     if (auto b = res.tryLoad("VARIABLE.POR")) w.doors = readStateTable(*b, 6);
@@ -98,6 +107,12 @@ World World::load(const Resources& res) {
     scripts("CONDTAPE.MON", w.tapeScripts);
     scripts("CONDHIT.MON", w.hitScripts);
     scripts("CONDDEAD.MON", w.deadScripts);
+    scripts("COND.MAN", w.manScripts);
+    if (auto b = res.tryLoad("VARIABLE.MAN")) {  // loader 0x244c6: no count; read from offset 2
+        Span s(*b);
+        for (size_t o = 2; o + 8 <= s.n; o += 8)
+            w.spellTable.push_back({int16_t(s.u16(o)), int16_t(s.u16(o + 2)), int16_t(s.u16(o + 4)), int16_t(s.u16(o + 6))});
+    }
     if (auto b = res.tryLoad("VARIABLE.ARM")) {  // loader 0x24285: u16 n, n x 4 u16
         Span s(*b);
         unsigned n = s.u16(0);
@@ -215,6 +230,10 @@ void World::applySave(const SaveGame& save) {
     maxLife = rd16(&save.vars[0x25]);
     skill = rd16(&save.vars[0x2b]);
     experience = rd16(&save.vars[0x2d]);
+    mana = rd16(&save.vars[0x27]);
+    maxMana = rd16(&save.vars[0x29]);
+    magicSkill = rd16(&save.vars[0x2f]);
+    magicExperience = rd16(&save.vars[0x31]);
     shieldObject = save.vars[0x54];
     armourObject = save.vars[0x5d];
     balance = rd16(&save.vars[0x33]);

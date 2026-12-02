@@ -2,7 +2,7 @@
 """Combat dice, hit chances and damage of TALES.EXE. Reference for
 port/src/combat.cpp; prints the same blow-by-blow report as `dlview fight`.
 
-usage: combat.py DATA_DIR LOCATION_NUMBER [--weapon N] [--save DRAGON.Sn]
+usage: combat.py DATA_DIR LOCATION_NUMBER [--weapon N | --spell N] [--save DRAGON.Sn]
 DATA_DIR holds VARIABLE.MON, VARIABLE.ARM, VARIABLE.OBJ and TMP.GAM."""
 import os, struct, sys
 import world
@@ -67,6 +67,20 @@ def swing_effect(weapon_record):
     return struct.unpack_from('<HH', weapon_record, 0x3d + 40)
 
 
+# Magic. 0x177b3..0x17923: spell n (TMP.GAM order: FLOT FIRE POIS GLAC HEAL ELEC POUS
+# VENT TELE) needs this bit of script global 15 and these three runes (0 = none).
+SPELL_BITS = [0, 0x20, 0x02, 0x08, 0x80, 0x04, 0x01, 0x10, 0x01, 0x40]
+SPELL_RUNES = [(0, 0, 0), (2, 1, 1), (1, 2, 1), (1, 4, 3), (1, 3, 4), (2, 3, 0),
+               (3, 3, 1), (2, 1, 3), (4, 3, 3), (1, 3, 2)]
+
+
+def recognise_spell(known, runes):
+    for n in range(1, 10):
+        if known & SPELL_BITS[n] and tuple(runes) == SPELL_RUNES[n]:
+            return n
+    return 0
+
+
 class Game:
     def __init__(self, data, save=None):
         rd = lambda n: open(os.path.join(data, n), 'rb').read()
@@ -80,12 +94,17 @@ class Game:
         self.world = world.parse(rd('TMP.GAM'))
         self.life = self.max_life = self.skill = self.experience = 64
         self.weapon_class = 0
+        self.mana = self.max_mana = self.magic_skill = self.magic_experience = 64
+        man = rd('VARIABLE.MAN')   # no count; records from offset 2: cost, damage, ?, COND.MAN script
+        self.spells = [struct.unpack_from('<4h', man, o) for o in range(2, len(man) - 7, 8)]
         self.shield = self.armour = 0
         if save:
             v = save[24:24 + 144]
             u = lambda o: struct.unpack_from('<H', v, o)[0]
             self.life, self.max_life, self.skill, self.experience = u(0x23), u(0x25), u(0x2b), u(0x2d)
             self.weapon_class = struct.unpack_from('<I', v, 0x41)[0]
+            self.mana, self.max_mana = u(0x27), u(0x29)
+            self.magic_skill, self.magic_experience = u(0x2f), u(0x31)
             self.shield, self.armour = v[0x54], v[0x5d]
             # the save's character records (131 bytes each) replace VARIABLE.MON
             m = save[self.mon_offset(save):]
@@ -116,6 +135,28 @@ class Game:
             self.experience += 1
         return max(d, 0)
 
+    def pay_spell(self, rng, n):
+        """0x1fadb: one roll (unused), then the spell's cost."""
+        rng.next(0x80)
+        self.mana -= self.spells[n - 1][0] if 1 <= n <= len(self.spells) else 0
+        if self.mana < 0:
+            self.mana = 0
+            return False
+        return True
+
+    def spell_hits(self, rng, location):
+        """0x1fac5: random(128) < the character's record +0x15."""
+        return rng.next(0x80) < self.monsters[location - 1][0x15]
+
+    def spell_damage(self, rng, n):
+        """0x1fb68 / 0x1fbcb."""
+        d = (self.spells[n - 1][1] if 1 <= n <= len(self.spells) else 0) + rng.next(self.magic_skill // 5)
+        if self.max_mana < 255:
+            self.max_mana += 1
+        if self.magic_experience < 255:
+            self.magic_experience += 1
+        return max(d, 0)
+
     def foe_damage(self, rng, foe_skill, location):
         """0x1fb1d."""
         base = 255 if location == 46 else 20
@@ -132,7 +173,7 @@ class Game:
         return max(base + rng.next(foe_skill // 5) - armour, 0)
 
 
-def fight(g, location):
+def fight(g, location, spell=0):
     rec = g.monsters[location - 1]
     if not rec[0]:
         return ['nobody to fight here']
@@ -145,7 +186,21 @@ def fight(g, location):
            f"{world.name13(g.world['monster_types'][rec[0] - 1], 0)} life {foe_life} skill {foe_skill}"]
     for rnd in range(1, 31):
         line = f'round {rnd}:'
-        if contest(rng, g.life + g.skill, foe_life + foe_skill):
+        if spell:
+            rune_cost = 5 * sum(1 for r in SPELL_RUNES[spell] if r)
+            if g.mana < rune_cost:
+                out.append(line + ' out of mana')
+                break
+            g.mana -= rune_cost
+            if not g.pay_spell(rng, spell):
+                line += f' not enough mana (mana {g.mana})'
+            elif g.spell_hits(rng, location):
+                d = g.spell_damage(rng, spell)
+                foe_life = max(0, foe_life - d)
+                line += f' spell hits -{d} (foe {foe_life}, mana {g.mana})'
+            else:
+                line += f' resisted (mana {g.mana})'
+        elif contest(rng, g.life + g.skill, foe_life + foe_skill):
             d = g.player_damage(rng)
             foe_life = max(0, foe_life - d)
             line += f' you hit -{d} (foe {foe_life})'
@@ -164,13 +219,17 @@ def fight(g, location):
             out.append(line + '; you die')
             break
         out.append(line)
-    out.append(f'rng seed {rng.seed}, maximum life {g.max_life}, experience {g.experience}')
+    out.append(f'rng seed {rng.seed}, maximum life {g.max_life}, experience {g.experience}, '
+               f'mana {g.mana}/{g.max_mana}')
     return out
 
 
 if __name__ == '__main__':
     args = sys.argv[1:]
     weapon = save = None
+    spell = 0
+    if '--spell' in args:
+        i = args.index('--spell'); spell = int(args[i + 1]); del args[i:i + 2]
     if '--weapon' in args:
         i = args.index('--weapon'); weapon = int(args[i + 1]); del args[i:i + 2]
     if '--save' in args:
@@ -178,4 +237,4 @@ if __name__ == '__main__':
     g = Game(args[0], save)
     if weapon is not None:
         g.weapon_class = weapon
-    print('\n'.join(fight(g, int(args[1]))))
+    print('\n'.join(fight(g, int(args[1]), spell)))

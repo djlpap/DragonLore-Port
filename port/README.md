@@ -64,14 +64,17 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   actors LOC.KFG   print where the location's character stands and how it is drawn in
                 each view (the same report as ../tools/actors.py)
   fight LOC.KFG    fight the location's character blow by blow with the game's dice
-                (the same report as ../tools/combat.py); --weapon N sets the weapon class
+                (the same report as ../tools/combat.py); --weapon N sets the weapon class,
+                --spell N casts spell N each round
   spr NAME      browse a sprite bank (.SPR) or CURSOR.BIN
   sound NAME    play a .VOC/.MUS file or the clips in a .SND bank
   --shot FILE.bmp --after N   no window: run N steps, save a screenshot, exit
   --click X,Y   with --shot: click at X,Y (320x200 screen) first; may be repeated
   --key NAME    with --shot: press a key first (SDL key name, e.g. Right, PageDown)
   --wait N      with --shot: run N steps between clicks and keys
-  --weapon N    with walk or fight: put weapon class N in the player's hand
+  --weapon N    with walk or fight: put weapon class N in the player's hand (255 = Spell Book)
+  --spells MASK with walk: the spells known (script global 15, 0xff = all)
+  --spell N     with fight: cast spell N each round instead of striking
   --save FILE   use a save game's position and state (walk, run)
   --hold N      with run: put object N on the cursor first
 ```
@@ -106,11 +109,17 @@ it; where you click picks the swing, as in the game. A blow that reaches the cha
 runs its hit script and the game's dice decide whether it is hurt or parries; once
 attacked it fights back, and its blows take your life. Life bars appear at the top (yours
 on the left). A character whose life runs out dies, its death script runs (the farmer's
-opens a door and costs balance), and clicking the body takes what it carried. If your
+opens a door and costs balance), and clicking the body takes what it carried. With the Spell Book in hand, a bar of four runes appears at the bottom. Each rune
+clicked costs 5 mana; three runes spell a spell (Fire is 1 2 1, Ice 1 3 4, Teleport
+1 3 2 and so on, see `../FORMATS.md`), and a click on the scene casts it, if you have
+learnt it (script global 15; `--spells 0xff` knows them all). Spells that fly hit the
+character in their path; the others play in front of you, and every spell runs its
+`COND.MAN` script. Mana shows as a blue bar under the life bar.
+
+If your
 life runs out, Enter starts a new game. Combat messages are also printed on the console.
 The weapon swing (`AR\*.HNM`) is drawn over the view, and a blow that does damage
-leaves a blood splash where it struck. The mouse cursor is hidden during a swing,
-because the weapon's colours share palette slots with it. Characters need `MO\*.HNM`, `TMP.GAM`,
+leaves a blood splash where it struck. Characters need `MO\*.HNM`, `TMP.GAM`,
 `VARIABLE.MON` and `TRIG`. Characters that follow longer paths walk along them, but
 the timing (about 10 steps a second) is an estimate. Taking an object puts it on the cursor, as in the game. In the satchel, click a slot
 to put the held object there or to pick an object up; E equips the held object if it

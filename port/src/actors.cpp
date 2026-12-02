@@ -10,6 +10,7 @@ LocationPaths LocationPaths::read(const Location& loc) {
     if (g.n < 18) return r;
     unsigned n = g.u16(0);
     size_t p = 18, sum = 0;
+    int bounds[4] = {int16_t(g.u16(2)), int16_t(g.u16(4)), int16_t(g.u16(6)), int16_t(g.u16(8))};
     for (unsigned i = 0; i < n; i++) sum += g.u16(p + 2 * i);
     p += 2 * size_t(n) + sum;
     for (int k = 1; k <= 5; k++) {
@@ -28,6 +29,8 @@ LocationPaths LocationPaths::read(const Location& loc) {
     }
     unsigned s = g.u32(p) & 0xFFFF;
     r.scale = s ? int(s) : 0x4000;
+    r.minX = r.toEngine(bounds[0]); r.maxX = r.toEngine(bounds[1]);   // 0x1c694: rescaled like the cameras
+    r.minZ = r.toEngine(bounds[2]); r.maxZ = r.toEngine(bounds[3]);
     return r;
 }
 
@@ -185,11 +188,16 @@ int Actor::frame(const Bytes& rec, int cameraFacing) const {
 }
 
 ActorDraw drawActor(const Actor& a, const Image& f, const Trig& t, const Camera& cam) {
+    return drawAt(a.x, a.z, a.height, 0, f, t, cam);
+}
+
+ActorDraw drawAt(int x, int z, int height, int depthBias, const Image& f, const Trig& t, const Camera& cam) {
     ActorDraw d;
     int lateral = 0;
-    toCamera(t, cam, a.x, a.z, lateral, d.depth);
+    toCamera(t, cam, x, z, lateral, d.depth);
+    d.depth += depthBias;
     if (d.depth <= kNear || d.depth > kFar || f.w == 0 || f.h == 0) return d;
-    ScreenBox b = project(lateral, d.depth, a.height, cam.height, f.x, f.y, f.w, f.h);
+    ScreenBox b = project(lateral, d.depth, height, cam.height, f.x, f.y, f.w, f.h);
     if (b.w <= 0 || b.h <= 0 || b.x >= 320 || b.y >= 200 || b.x + b.w <= 0 || b.y + b.h <= 0) return d;
     std::vector<int> cols = scaleColumns(d.depth, b.w, f.w), rows = scaleRows(d.depth, b.h, f.h);
     b.w = int(cols.size());

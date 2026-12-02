@@ -14,7 +14,9 @@
 //     actors LOC.KFG  print where the location's character stands in each view
 //     fight LOC.KFG   fight the location's character blow by blow with the game's dice
 //                   (--weapon N sets the weapon class; --save FILE uses a save's stats)
-//   --weapon N    (walk, fight) put weapon class N in the player's hand
+//   --weapon N    (walk, fight) put weapon class N in the player's hand (255 = the Spell Book)
+//   --spells MASK (walk) the spells known (script global 15; 0xff = all)
+//   --spell N     (fight) cast spell N (1..9) each round instead of striking
 //     spr NAME      browse a sprite bank (.SPR, or CURSOR.BIN)
 //     sound NAME    play a .VOC / .MUS file or every sound in a .SND bank
 //   --shot FILE.bmp --after N   render N steps without a window, save a screenshot, exit
@@ -668,6 +670,101 @@ struct Walk : Mode {
     void say(const std::string& m) { message = m; std::fprintf(stderr, "combat: %s\n", m.c_str()); }
     Swing swing;
     Splash splash;
+    // Magic (combat.h): the rune bar, the runes chosen so far, and a spell on its way.
+    std::vector<std::unique_ptr<SpriteBank>> runeBanks;   // MN\\ARUNE01..03.SPR: the runes for symbols 1..3
+    int runeSlot = 0, runeFlip = 0;                       // 0x1ca68e, 0x1ca694
+    int runes[3] = {0, 0, 0};                             // 0x1ca684..688
+    SpellCast cast;
+    std::unique_ptr<Hnm> spellHnm;
+    int spellBias = 256;                                  // 0x1ca66f
+    ActorDraw spellDraw;
+    bool magic() const { return world.weaponClass == kMagicClass; }
+    void loadRunes() {
+        if (!runeBanks.empty()) return;
+        for (const char* f : {"MN\\ARUNE01.SPR", "MN\\ARUNE02.SPR", "MN\\ARUNE03.SPR"}) {
+            std::unique_ptr<SpriteBank> b;
+            if (auto d = res.tryLoad(f)) {
+                try { b = std::make_unique<SpriteBank>(Span(*d)); } catch (std::exception&) {}
+            }
+            runeBanks.push_back(std::move(b));
+        }
+    }
+    // The 4 runes at y 170, x 5 + 38 k (0x17c05); each bank has 10 flip frames per rune.
+    const Sprite* runeSprite(int k) const {
+        if (size_t(runeSlot) >= runeBanks.size() || !runeBanks[size_t(runeSlot)]) return nullptr;
+        const SpriteBank& b = *runeBanks[size_t(runeSlot)];
+        size_t i = size_t(k * 10 + runeFlip);
+        return i < b.size() ? &b[i] : nullptr;
+    }
+    int runeAt(int x, int y) const {   // 0x18ba1
+        for (int k = 0; k < 4; k++)
+            if (const Sprite* sp = runeSprite(k); sp && x >= 5 + 38 * k && x <= 5 + 38 * k + sp->w && y >= 170 && y <= 170 + sp->h)
+                return k;
+        return -1;
+    }
+    // 0x175fa: a rune costs 5 mana and fills the next symbol; the bar flips to the next set.
+    void pickRune(int k) {
+        if (runeFlip) return;
+        if (world.mana < 5) { say("not enough mana"); return; }
+        world.mana -= 5;
+        runes[runeSlot] = k + 1;
+        runeFlip = 1;
+        say("rune " + std::to_string(k + 1) + " (" + std::to_string(runes[0]) + " " + std::to_string(runes[1]) + " " +
+            std::to_string(runes[2]) + ")");
+    }
+    // 0x1768d: a click away from the runes casts the spell the runes spell out, if known.
+    void castSpell() {
+        int n = recogniseSpell(world, runes[0], runes[1], runes[2]);
+        runes[0] = runes[1] = runes[2] = 0;
+        runeSlot = runeFlip = 0;
+        if (!n) { say("the runes make no spell you know"); return; }
+        if (!paySpell(rng, world, n)) { say("not enough mana for " + world.spells[size_t(n - 1)].name.substr(0, 4)); return; }
+        spellHnm.reset();
+        if (auto d = res.tryLoad("MN\\" + world.spells[size_t(n - 1)].name)) {
+            try { spellHnm = std::make_unique<Hnm>(std::move(*d)); } catch (std::exception&) {}
+        }
+        Camera c = camera();
+        cast = SpellCast::launch(world, n, c.x, c.z, c.facing, spellBias);
+        say("casting " + world.spells[size_t(n - 1)].name.substr(0, 4));
+    }
+    void magicTick() {
+        if (runeFlip) {   // 0x17ba3
+            if (++runeFlip == 5) runeSlot = std::min(runeSlot + 1, 2);
+            if (runeFlip >= 10) runeFlip = 0;
+        }
+        if (!cast.active()) return;
+        int n = cast.spell;
+        bool foe = actor && !actor->dead() && world.monsterActive(locNumber) && actor->state != 18;
+        bool over = cast.step(world, *trig, foe, foe ? actor->x : 0, foe ? actor->z : 0,
+                              paths.minX, paths.maxX, paths.minZ, paths.maxZ);
+        if (cast.hitPending) { cast.hitPending = false; spellStrikes(n); }
+        if (!over) return;
+        spellHnm.reset();
+        // 0x14668: the spell's COND.MAN script (VARIABLE.MAN +6).
+        if (size_t(n) <= world.spellTable.size() && world.spellTable[size_t(n - 1)][3]) {
+            ScriptResult r = runScript(world.manScripts, world.spellTable[size_t(n - 1)][3], world);
+            if (r.matched) apply(r, "spell script");
+        }
+    }
+    // A spell reached the character (0x13895 with magic in hand): 0x1fac5, then damage.
+    void spellStrikes(int n) {
+        if (!actor || actor->dead()) return;
+        Actor& a = *actor;
+        setMode(1);
+        faceCamera();
+        if (spellHits(rng, world, locNumber)) {
+            Foe f = Foe::of(world, locNumber);
+            int d = spellDamage(rng, world, n);
+            f.life = std::max(0, f.life - d);
+            f.store(world, locNumber);
+            say(world.spells[size_t(n - 1)].name.substr(0, 4) + " hits " + foeName() + ": -" + std::to_string(d));
+            if (f.life <= 0) { setMode(5); a.setState(12); }
+            else setFoeState(14);
+        } else {
+            say(foeName() + " resists the spell");
+            setFoeState(19);
+        }
+    }
     std::unique_ptr<Hnm> weaponHnm;   // AR\ animation of the weapon in hand, if available
     int weaponHnmClass = -1;
     bool playerDead = false;
@@ -833,6 +930,9 @@ struct Walk : Mode {
         playerDead = false;
         swing = Swing();
         splash = Splash();
+        cast = SpellCast();
+        runes[0] = runes[1] = runes[2] = 0;
+        runeSlot = runeFlip = 0;
         loadLocation(file);
         go(0);
         say("new game");
@@ -847,12 +947,24 @@ struct Walk : Mode {
             try { weaponHnm = std::make_unique<Hnm>(std::move(*d)); } catch (std::exception&) {}
         }
     }
-    void drawBar(Screen& s, int x, int value, int max, uint8_t col) const {
+    // The nearest colour already in the palette (16..255), so overlays need no slots of their own.
+    static uint8_t nearest(const Palette& p, int r, int g, int b) {
+        int best = 16, bd = 1 << 30;
+        for (int i = 16; i < 256; i++) {
+            if (!p.set[size_t(i)]) continue;
+            int dr = p.rgb[size_t(i) * 3] - r, dg = p.rgb[size_t(i) * 3 + 1] - g, db = p.rgb[size_t(i) * 3 + 2] - b;
+            int d = dr * dr + dg * dg + db * db;
+            if (d < bd) { bd = d; best = i; }
+        }
+        return uint8_t(best);
+    }
+    void drawBar(Screen& s, int x, int y0, int value, int max, uint8_t col) const {
+        uint8_t frame = nearest(s.pal, 0, 0, 0), empty = nearest(s.pal, 70, 70, 70);
         const int w = 60;
         int f = max > 0 ? std::clamp(value * w / max, 0, w) : 0;
-        for (int y = 3; y < 7; y++)
+        for (int y = y0; y < y0 + 4; y++)
             for (int i = 0; i < w + 2; i++)
-                s.px[size_t(y) * kW + size_t(x + i)] = (i == 0 || i == w + 1 || y == 3 || y == 6) ? 5 : (i - 1 < f ? col : 6);
+                s.px[size_t(y) * kW + size_t(x + i)] = (i == 0 || i == w + 1 || y == y0 || y == y0 + 3) ? frame : (i - 1 < f ? col : empty);
     }
 
     void arrive(int location, int view) {
@@ -1007,6 +1119,7 @@ struct Walk : Mode {
         // Characters move at about 10 engine ticks per second (an estimate).
         if (tick % 2 == 0) actorTick();
         if (splash.active()) splash.step();
+        magicTick();
         swingTick();
         if (hurtFlash > 0) hurtFlash--;
     }
@@ -1025,6 +1138,11 @@ struct Walk : Mode {
         if (onActor && actor->state == 13) { searchBody(); return; }
         if (onActor && actor->state == 12) return;
         const Hotspot* h = hotspotAt(x, y);
+        if (magic()) {
+            loadRunes();
+            if (int k = runeAt(x, y); k >= 0 && !cast.active()) { pickRune(k); return; }
+            if (!cast.active() && (onActor || !h) && (runes[0] || runes[1])) { castSpell(); return; }
+        }
         // With a weapon in hand, clicking the character or empty space swings it (0x194c0).
         if (armed() && !swing.active() && (onActor || !h) && Swing::start(world, x, y, swing)) {
             message.clear();
@@ -1085,28 +1203,50 @@ struct Walk : Mode {
             if (splash.active()) drawWeapon(splash.frame(), true, splash.x, splash.y);
             if (swing.active()) drawWeapon(swing.frame(), false, 0, 0);
         }
-        // Life bars while fighting: yours on the left, the character's on the right.
-        if (actor && (actor->engaged || actor->state == 12 || hurtFlash > 0 || world.life < world.maxLife)) {
-            s.pal.put(3, 50, 6, 6);
-            s.pal.put(4, 10, 45, 10);
-            s.pal.put(5, 0, 0, 0);
-            s.pal.put(6, 20, 20, 20);
-            drawBar(s, 4, world.life, world.maxLife, 3);
-            if (actor->engaged || actor->state == 12) {
-                Foe f = Foe::of(world, locNumber);
-                drawBar(s, kW - 66, f.life, world.monsters[size_t(locNumber - 1)][0x12], 4);
+        // A spell on its way, drawn like a character (0x17ad2), and the rune bar.
+        spellDraw = ActorDraw();
+        if (cast.active() && spellHnm && trig) {
+            int f = cast.frame(world);
+            if (f >= 1 && size_t(f) <= spellHnm->frameCount()) {
+                try {
+                    Image img = spellHnm->frame(size_t(f - 1));
+                    if (auto nn = navNode()) spellDraw = drawAt(cast.x, cast.z, cast.height, cast.depthBias, img, *trig, cameraFor(*nn, paths));
+                } catch (std::exception&) {}
+            }
+            if (spellDraw.visible) {
+                s.pal.merge(spellHnm->palette());
+                blitActor(s.px, spellDraw);
+                if (cast.phase == 1)
+                    for (auto& o : cur.overlays)
+                        if (overlayInFront(o, paths, spellDraw.depth)) View::drawOverlay(s.px, o);
             }
         }
+        if (magic() && !cast.active()) {
+            loadRunes();
+            if (size_t(runeSlot) < runeBanks.size() && runeBanks[size_t(runeSlot)])
+                s.pal.merge(runeBanks[size_t(runeSlot)]->palette());
+            for (int k = 0; k < 4; k++)
+                if (const Sprite* sp = runeSprite(k))
+                    s.blit(sp->pixels.data(), 5 + 38 * k, 170, sp->w, sp->h, true);
+        }
+        // Life bars while fighting: yours on the left, the character's on the right.
+        if (actor && (actor->engaged || actor->state == 12 || hurtFlash > 0 || world.life < world.maxLife)) {
+            drawBar(s, 4, 3, world.life, world.maxLife, nearest(s.pal, 200, 24, 24));
+            if (actor->engaged || actor->state == 12) {
+                Foe f = Foe::of(world, locNumber);
+                drawBar(s, kW - 66, 3, f.life, world.monsters[size_t(locNumber - 1)][0x12], nearest(s.pal, 40, 180, 40));
+            }
+        }
+        if (magic()) drawBar(s, 4, 8, world.mana, world.maxMana, nearest(s.pal, 40, 60, 220));   // mana
         if (playerDead) {
             font.draw(s, "You are dead. Enter starts a new game, Esc quits.", 90);
             return;
         }
         if (showHotspots)
             if (auto nn = navNode()) {
-                s.pal.put(1, 63, 63, 0);
-                s.pal.put(2, 63, 20, 20);
+                uint8_t on = nearest(s.pal, 255, 255, 0), off = nearest(s.pal, 255, 80, 80);
                 for (auto& h : nn->hotspots) {
-                    uint8_t col = active(h) ? 1 : 2;
+                    uint8_t col = active(h) ? on : off;
                     for (int x = h.x; x < h.x + h.w; x++)
                         for (int y : {h.y, h.y + h.h - 1})
                             if (x >= 0 && x < kW && y >= 0 && y < kH) s.px[size_t(y) * kW + x] = col;
@@ -1116,20 +1256,22 @@ struct Walk : Mode {
                 }
             }
         if (showInventory) { drawInventory(s); return; }
-        // The weapon uses colours 64..95, which the cursor would overwrite: no cursor mid-swing.
-        if (weaponHnm && (swing.active() || splash.active())) return;
-        // Cursor: the hotspot's animated sprite, drawn with its 16 colours in
-        // palette slots 80..95 (unused by location views).
+        // Cursor: the hotspot's animated sprite, with its 15 colours in palette slots 1..15
+        // (views use 96..255, characters 16..63, weapons, runes and spells 64..95).
+        // Only the Wind spell's animation also uses low slots; no cursor while it plays.
+        if (cast.active() && spellHnm)
+            for (int i = 1; i < 16; i++)
+                if (spellHnm->palette().set[size_t(i)]) return;
         if (world.held && size_t(world.held) <= icons.size() && icons[size_t(world.held - 1)].size()) {
             const SpriteBank& b = icons[size_t(world.held - 1)];
             const Sprite& sp = b[0];
             for (int i = 1; i < 16; i++)
                 if (b.palette().set[size_t(i)]) {
                     const uint8_t* rgb = &b.palette().rgb[size_t(i) * 3];
-                    s.pal.put(80 + i, rgb[0] >> 2, rgb[1] >> 2, rgb[2] >> 2);
+                    s.pal.put(i, rgb[0] >> 2, rgb[1] >> 2, rgb[2] >> 2);
                 }
             Bytes px(sp.pixels.size());
-            for (size_t p = 0; p < px.size(); p++) px[p] = sp.pixels[p] ? uint8_t(80 + (sp.pixels[p] & 15)) : 0;
+            for (size_t p = 0; p < px.size(); p++) px[p] = sp.pixels[p] ? uint8_t(sp.pixels[p] & 15) : 0;
             s.blit(px.data(), mx - sp.w / 2, my - sp.h / 2, sp.w, sp.h, true);
             return;
         }
@@ -1146,13 +1288,13 @@ struct Walk : Mode {
         for (int i = 1; i < 16; i++)
             if (bank.palette().set[size_t(i)]) {
                 const uint8_t* rgb = &bank.palette().rgb[size_t(i) * 3];
-                s.pal.put(80 + i, rgb[0] >> 2, rgb[1] >> 2, rgb[2] >> 2);
+                s.pal.put(i, rgb[0] >> 2, rgb[1] >> 2, rgb[2] >> 2);
             }
         Bytes px(sp.pixels.size());
         for (int y = 0; y < sp.h; y++)
             for (int x = 0; x < sp.w; x++) {
                 uint8_t v = sp.pixels[size_t(y) * sp.w + (cursorMirrored(c) ? sp.w - 1 - x : x)];
-                px[size_t(y) * sp.w + x] = v ? uint8_t(80 + (v & 15)) : 0;
+                px[size_t(y) * sp.w + x] = v ? uint8_t(v & 15) : 0;
             }
         s.blit(px.data(), mx - sp.w / 2, my - sp.h / 2, sp.w, sp.h, true);
     }
@@ -1246,9 +1388,12 @@ struct Walk : Mode {
             t += "  [" + world.monsterTypes[size_t(type - 1)].substr(0, 4) +
                  (actorDraw.visible ? " ahead, depth " + std::to_string(actorDraw.depth) : " not in view") + "; T talks]";
         t += "  life " + std::to_string(world.life) + "/" + std::to_string(world.maxLife);
-        if (armed()) t += "  weapon " + std::to_string(world.weaponClass);
-        if (actorDraw.hit(mx, my))
-            t += actor && actor->state == 13 ? "  [search the body]" : armed() ? "  [attack]" : "  [talk to the character]";
+        if (magic()) t += "  mana " + std::to_string(world.mana) + "/" + std::to_string(world.maxMana);
+        else if (armed()) t += "  weapon " + std::to_string(world.weaponClass);
+        if (magic() && runeAt(mx, my) >= 0 && !cast.active()) t += "  [rune " + std::to_string(runeAt(mx, my) + 1) + "]";
+        else if (actorDraw.hit(mx, my))
+            t += actor && actor->state == 13 ? "  [search the body]" : armed() ? "  [attack]"
+               : magic() && (runes[0] || runes[1]) ? "  [cast]" : "  [talk to the character]";
         else if (auto h = hotspotAt(mx, my)) t += "  [" + describe(*h) + "]";
         if (!message.empty()) t += "  " + message;
         return t;
@@ -1356,7 +1501,7 @@ void usage() {
                  "              [--click X,Y]... [--key NAME]... COMMAND [NAME]\n"
                  "              [--save DRAGON.Sn]\n"
                  "commands: list [TEXT] | play NAME | loc NAME | walk [NAME] | talk C [L] | spr NAME | sound NAME |\n"
-                 "          save FILE | run COND.xxx N | actors LOC.KFG | fight LOC.KFG [--weapon N]\n");
+                 "          save FILE | run COND.xxx N | actors LOC.KFG | fight LOC.KFG [--weapon N | --spell N]\n");
 }
 
 }  // namespace
@@ -1366,8 +1511,8 @@ int main(int argc, char** argv) {
     int scale = 3, after = 0;
     std::string shot, cmd, arg, arg2, savePath;
     int holdObject = 0;
-    int weaponOption = -1;
-    struct Input { bool isKey; int x, y; std::string key; int wait = 0; };
+    int weaponOption = -1, spellsOption = -1, spellOption = 0;
+    struct Input { bool isKey; int x, y; std::string key; int wait = -1; };   // wait >= 0: run steps
     std::vector<Input> inputs;  // --click / --key / --wait, applied in order (headless)
     try {
         for (int i = 1; i < argc; i++) {
@@ -1383,6 +1528,8 @@ int main(int argc, char** argv) {
             else if (a == "--save") savePath = value();
             else if (a == "--hold") holdObject = std::atoi(value().c_str());
             else if (a == "--weapon") weaponOption = std::atoi(value().c_str());
+            else if (a == "--spells") spellsOption = int(std::strtol(value().c_str(), nullptr, 0));
+            else if (a == "--spell") spellOption = std::atoi(value().c_str());
             else if (a == "--after") after = std::max(0, std::atoi(value().c_str()));
             else if (a == "--click") {
                 int x = 0, y = 0;
@@ -1444,7 +1591,22 @@ int main(int argc, char** argv) {
                     w.monsterTypes[size_t(w.monsterType(ln) - 1)].c_str(), f.life, f.skill);
         for (int round = 1; round <= 30; round++) {
             std::printf("round %d:", round);
-            if (playerHits(rng, w, f)) {
+            if (spellOption) {
+                // Runes (5 mana each), the spell's cost, then the spell's roll and damage.
+                auto rn = spellRunes(spellOption);
+                int runeCost = 5 * int((rn[0] != 0) + (rn[1] != 0) + (rn[2] != 0));
+                if (w.mana < runeCost) { std::printf(" out of mana\n"); break; }
+                w.mana -= runeCost;
+                if (!paySpell(rng, w, spellOption)) {
+                    std::printf(" not enough mana (mana %d)", w.mana);
+                } else if (spellHits(rng, w, ln)) {
+                    int d = spellDamage(rng, w, spellOption);
+                    f.life = std::max(0, f.life - d);
+                    std::printf(" spell hits -%d (foe %d, mana %d)", d, f.life, w.mana);
+                } else {
+                    std::printf(" resisted (mana %d)", w.mana);
+                }
+            } else if (playerHits(rng, w, f)) {
                 int d = playerDamage(rng, w);
                 f.life = std::max(0, f.life - d);
                 std::printf(" you hit -%d (foe %d)", d, f.life);
@@ -1462,7 +1624,8 @@ int main(int argc, char** argv) {
             if (w.life <= 0) { std::printf("; you die\n"); break; }
             std::printf("\n");
         }
-        std::printf("rng seed %u, maximum life %d, experience %d\n", rng.seed, w.maxLife, w.experience);
+        std::printf("rng seed %u, maximum life %d, experience %d, mana %d/%d\n", rng.seed, w.maxLife, w.experience,
+                    w.mana, w.maxMana);
         return 0;
     }
     if (cmd == "actors") {
@@ -1603,6 +1766,7 @@ int main(int argc, char** argv) {
         else if (cmd == "walk") {
             auto w = std::make_unique<Walk>(res, name, mixer.get(), save.get());
             if (weaponOption >= 0) w->world.weaponClass = weaponOption;   // test: a weapon in hand
+            if (spellsOption >= 0) w->world.globals[14] = uint16_t(spellsOption);   // test: known spells
             mode = std::move(w);
         }
         else if (cmd == "talk") {
@@ -1630,7 +1794,7 @@ int main(int argc, char** argv) {
     if (headless) {
         try {
             for (auto& in : inputs) {
-                if (in.wait) { for (int i = 0; i < in.wait; i++) mode->step(); continue; }
+                if (in.wait >= 0) { for (int i = 0; i < in.wait; i++) mode->step(); continue; }
                 if (!in.isKey) { mode->click(in.x, in.y); continue; }
                 SDL_Keycode k = SDL_GetKeyFromName(in.key.c_str());
                 if (k == SDLK_UNKNOWN) throw std::runtime_error("unknown key name: " + in.key);
