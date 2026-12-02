@@ -110,6 +110,12 @@ World World::load(const Resources& res) {
     scripts("CONDHIT.MON", w.hitScripts);
     scripts("CONDDEAD.MON", w.deadScripts);
     scripts("COND.MAN", w.manScripts);
+    scripts("COND.INV", w.invScripts2);
+    if (auto b = res.tryLoad("VARIABLE.INV")) {   // loader 0x2439f: u16 n, n x u16
+        Span s(*b);
+        unsigned n = s.u16(0);
+        for (unsigned i = 0; i < n; i++) w.invScripts.push_back(s.u16(2 + 2 * size_t(i)));
+    }
     if (auto b = res.tryLoad("VARIABLE.MAN")) {  // loader 0x244c6: no count; read from offset 2
         Span s(*b);
         for (size_t o = 2; o + 8 <= s.n; o += 8)
@@ -236,9 +242,10 @@ void World::applySave(const SaveGame& save) {
     maxMana = rd16(&save.vars[0x29]);
     magicSkill = rd16(&save.vars[0x2f]);
     maxMagicSkill = rd16(&save.vars[0x31]);
-    shieldObject = save.vars[0x54];
+    for (size_t k = 0; k < 5; k++) equipObject[k] = save.vars[0x51 + 3 * k];
+    weaponSecondary = rd16(&save.vars[0x45]);
+    lastDestroyed = rd16(&save.vars[0x11]);
     for (size_t k = 0; k < 5; k++) equipFrame[k] = rd16(&save.vars[0x52 + 3 * k]);
-    armourObject = save.vars[0x5d];
     balance = rd16(&save.vars[0x33]);
     held = save.vars[0] ? rd16(&save.vars[0x4b]) : 0;  // 0x1cafa2 holding flag, 0x1cafed object
 }
@@ -280,10 +287,13 @@ void World::storeInto(SaveGame& save) const {
         for (int i = 0; i < 4; i++) v[0x3d + size_t(i)] = uint8_t(uint32_t(type) >> (8 * i));
     for (int i = 0; i < 4; i++) v[0x41 + size_t(i)] = uint8_t(uint32_t(weaponClass) >> (8 * i));  // 0x1cafe3
     v[0x51] = uint8_t(weapon);
+    set16(v, 0x45, weaponSecondary);
+    set16(v, 0x11, lastDestroyed);
     set16(v, 0x52, weaponValue);
-    v[0x54] = uint8_t(shieldObject);
-    v[0x5d] = uint8_t(armourObject);
-    for (size_t k = 1; k < 5; k++) set16(v, 0x52 + 3 * k, equipFrame[k]);
+    for (size_t k = 1; k < 5; k++) {
+        v[0x51 + 3 * k] = uint8_t(equipObject[k]);
+        set16(v, 0x52 + 3 * k, equipFrame[k]);
+    }
 }
 
 static int recordScript(const Bytes* r) { return r && r->size() >= 3 ? rd16(&(*r)[1]) : 0; }
@@ -312,10 +322,41 @@ std::string World::equipHeld() {
     weaponValue = rd16(&d[0x1d]);   // the INVE0001.HNM frame of the weapon in hand
     weaponClass = rd16(&d[0x1f]);
     equipFrame[0] = weaponValue;
+    equipObject[0] = weapon;
     std::string t = "equipped " + itemName(held);
     held = old;  // both stay in state 2; the previous weapon goes to the cursor
     if (old) t += ", holding " + itemName(old);
     return t;
+}
+
+std::string World::wear(int k) {
+    if (k == 0) return equipHeld();
+    if (!held || k < 1 || k > 4 || size_t(held) > objectDetails.size()) return "";
+    const Bytes& d = objectDetails[size_t(held - 1)];
+    size_t f = size_t(kWearFlag[k]);
+    if (!d[f]) return itemName(held) + " can't be worn there";
+    if (equipObject[size_t(k)]) return "you already wear " + itemName(equipObject[size_t(k)]);
+    equipObject[size_t(k)] = held;
+    equipFrame[size_t(k)] = rd16(&d[f + 1]);
+    std::string t = "wearing " + itemName(held);
+    held = 0;   // stays in state 2
+    return t;
+}
+
+std::string World::takeOff(int k) {
+    if (held || k < 0 || k > 4) return "";
+    if (k == 0) {   // 0x1a499: the weapon back to the cursor
+        if (!weapon) return "";
+        held = weapon;
+        weapon = 0; weaponValue = 0; weaponClass = 0;
+        equipObject[0] = 0; equipFrame[0] = 0;
+        return "holding " + itemName(held);
+    }
+    if (!equipObject[size_t(k)]) return "";
+    held = equipObject[size_t(k)];
+    equipObject[size_t(k)] = 0;
+    equipFrame[size_t(k)] = 0;
+    return "holding " + itemName(held);
 }
 
 std::string World::stow() {

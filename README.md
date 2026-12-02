@@ -40,6 +40,8 @@ Done:
   the rune bar, spells recognised from three runes, mana, flying and bursting spells from `MN\*.HNM`,
   and their `COND.MAN` scripts; mana and skill regeneration.
 - Music and background sounds for each location (`AMBI.BIN`), with the game's sequencer.
+- All 62 script opcodes, including the final trial, the Spell Book and the special map places,
+  and using objects on yourself (potions, the Spell Book) through the figure in the satchel.
 - The game's menus (`MENU0001.HNM`): the main menu, the game menu (Esc), loading and saving in
   the four `DRAGON.S1`..`S4` slots, options, the intro, and a new game at the farm.
 - Saving and loading games in the game's own format: saves the port writes are byte-for-byte
@@ -49,7 +51,8 @@ Done:
 - `dlview`, which plays videos, lets you walk around a location, and browses sprites and sounds.
 
 Next:
-- The exact timing and movement of characters, the remaining opcodes and state tables.
+- The exact timing and movement of characters, what happens after the trial (`0x22bac`), the
+  map locations 41 and 123, and the 11 KB at the end of `TMP.GAM`.
 
 ## How the decoders are checked
 

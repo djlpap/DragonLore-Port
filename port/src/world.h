@@ -22,6 +22,15 @@ struct Door {        // VARIABLE.POR record
     int animation = 0;
 };
 
+// 0x137dd: random(n) returns 0..n inclusive. 16-bit LCG seed = seed * 0xCBD1 + 1
+// (seed 25656 at start, never reseeded); the value is (high byte of the low word of
+// the 32-bit product's high half : high byte of the new seed), masked to n's bit
+// width and redrawn while > n.
+struct Rng {
+    uint16_t seed = 25656;
+    int next(int n);
+};
+
 struct Spell {
     std::string name;   // MN\\ animation
     int first1 = 0, count1 = 0, first2 = 0, count2 = 0;
@@ -55,12 +64,30 @@ struct World {
     // A blow that lands raises the maximum life and the skill ceiling; the skill itself
     // climbs towards its ceiling over time (regenerate()).
     int life = 64, maxLife = 64, skill = 64, maxSkill = 64, balance = 128;
-    int shieldObject = 0, armourObject = 0;   // +0x54, +0x5d: objects worn (see combat.h)
+    // Equipment slots (variables +0x51 + 3k): 0 weapon (also `weapon`), 1 shield (+0x54),
+    // 2 head (+0x57), 3 legs (+0x5a), 4 armour (+0x5d). See wear().
+    std::array<int, 5> equipObject{};
     // +0x27 mana, +0x29 maximum mana, +0x2f magic skill, +0x31 its ceiling.
     int mana = 64, maxMana = 64, magicSkill = 64, maxMagicSkill = 64;
     // Equipment (variables +0x51..+0x5f): 5 x {u8 object, u16 INVE0001.HNM frame}: the
     // weapon (also `weapon` / `weaponValue`), the shield (+0x54), +0x57, +0x5a, the armour (+0x5d).
     std::array<int, 5> equipFrame{};
+    // Dropping the held object on a zone of your figure in the satchel (0x1a38a, zones at
+    // 0x1c482d): slot k takes objects whose details have a flag at kWearFlag[k], the INVE
+    // frame being the u16 after it. Returns a message; "" if nothing happened.
+    static constexpr int kWearFlag[5] = {0x1c, 0x17, 0x21, 0x26, 0x12};
+    std::string wear(int slot);
+    std::string takeOff(int slot);   // the slot's object back on the cursor
+    bool objectUsed = false;         // opcode 19 (0x1ca440): a script used the object up
+    int weaponSecondary = 0;         // variable +0x45 (0x1cafe7): opcode 16 with a class above 30
+    int lastDestroyed = 0;           // variable +0x11 (0x1cafb3): opcode 40 remembers it, 41 brings it back
+    int specialPlace = 0;            // 0x1cb031: in location 41, 121 (the Spell Book) or 123 (opcodes 36, 42, 43)
+    int requestPath = 0;             // opcode 15: the character here starts along this path
+    Rng rng;                         // the game's dice (scripts, combat, ambience)
+    int random(int n) { return rng.next(n); }
+    int endAfterTalk = 0;            // opcode 51: 1 = the trial is lost (game over), 2 = won (the end)
+    std::vector<int> invScripts;     // VARIABLE.INV: COND.INV script per location, [0] = anywhere
+    std::vector<std::vector<ScriptRule>> invScripts2;   // COND.INV
     // 0x1ab9c, about every 1.5 s (150 ticks of the 100 Hz timer): mana + 5, magic skill
     // and skill + 1, each up to its ceiling.
     void regenerate();

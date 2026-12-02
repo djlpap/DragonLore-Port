@@ -741,7 +741,7 @@ struct Walk : Mode {
 
     // ---- Combat (combat.h). The rolls and damage follow TALES.EXE; how the
     // character moves during a fight (approach, steps) is approximated.
-    Rng rng;
+    Rng& rng = world.rng;
     // Combat messages go to the title bar and the console.
     void say(const std::string& m) { message = m; std::fprintf(stderr, "combat: %s\n", m.c_str()); }
     Swing swing;
@@ -1061,6 +1061,26 @@ struct Walk : Mode {
             loadActor();
             if (message.empty()) message = keep;
         }
+        if (world.requestPath) {   // opcode 15 (0x1568a, 0x13290): to the first point of the new path
+            int p = world.requestPath;
+            world.requestPath = 0;
+            if (locNumber >= 1 && size_t(locNumber) <= world.monsters.size()) {
+                Bytes& rec = world.monsters[size_t(locNumber - 1)];
+                rec[2] = uint8_t(p);
+                rec[3] = 1;
+                if (actor && !actor->dead() && p >= 1 && p <= 5 && !paths.paths[p - 1].empty()) {
+                    const PathPoint& pt = paths.paths[p - 1][0];
+                    actor->path = p;
+                    actor->point = 1;
+                    actor->x = paths.toEngine(pt.x);
+                    actor->z = paths.toEngine(pt.z);
+                    actor->freeWalk = 0;
+                    actor->setState(pt.state);
+                    actor->facing = (pt.state + 4) & 7;
+                    if (pt.state <= 7) setMode(0);
+                }
+            }
+        }
         if (world.requestAttack) {
             world.requestAttack = false;
             if (actor && !actor->dead()) { setMode(1); faceCamera(); setFoeState(8); }
@@ -1163,6 +1183,19 @@ struct Walk : Mode {
         int px = 0, py = 0;
         hitPoint(swing, x0, x1, y0, y1, px, py);
         if (playerStrikes()) splash = Splash::start(world, px, py);
+    }
+    // A right-click leaves the Spell Book (121) or a map (41, 123): back to the position remembered
+    // by opcode 33 (0x15269); from the book or location 41, its object is on the cursor again in the
+    // satchel (0x194ee).
+    void leaveSpecialPlace() {
+        int place = world.specialPlace;
+        world.specialPlace = 0;
+        travel(world.savedLocation, world.savedView, std::vector<int>{});
+        if (place == 121 || place == 41) {
+            world.hold(place == 121 ? 43 : 138);
+            openSatchel(false);
+        }
+        if (place == 123) cast = SpellCast();
     }
     void restart() {
         std::string file = locFile;
@@ -1357,6 +1390,13 @@ struct Walk : Mode {
             return;
         }
         // Characters move at about 10 engine ticks per second (an estimate).
+        if (!talk && !anim && animQueue.empty() && world.endAfterTalk) {   // the trial's verdict (opcode 51)
+            int e = world.endAfterTalk;
+            world.endAfterTalk = 0;
+            say(e == 1 ? "the trial is lost: the game is over" : "the end: you are cleared");
+            openMenu(1);
+            return;
+        }
         if (menuPage) {   // the game stands still behind the menus
             if (menuHover >= 0 && menuGlow < 3) menuGlow++;
             return;
@@ -1634,7 +1674,40 @@ struct Walk : Mode {
             }
             return;
         }
-        if (x < 125 && world.held) message = world.equipHeld();   // drop it on yourself: wear it
+        // Your figure (0x1a38a): five zones, each {x, y, w, h, drop, take} at 0x1c482d. With an object
+        // in hand it goes there; with an empty hand, what is worn there comes back to the cursor.
+        static const int kZones[5][5] = {{89, 43, 28, 50, 0}, {12, 43, 35, 54, 1}, {52, 12, 30, 31, 2},
+                                         {48, 44, 40, 44, 4}, {48, 90, 42, 53, 3}};
+        for (auto& z : kZones) {
+            if (x < z[0] || x > z[0] + z[2] || y < z[1] || y > z[1] + z[3]) continue;
+            int slot = z[4];
+            if (!world.held) { message = world.takeOff(slot); return; }
+            if (slot == 2) { useOnSelf(); return; }
+            message = world.wear(slot);
+            return;
+        }
+    }
+    // The head zone (0x1a5ed): the COND.INV script for anywhere (VARIABLE.INV entry 0), else
+    // the one for this location; then, unless the script used the object up (opcode 19), it is
+    // worn on the head if it can be, else its name is shown.
+    void useOnSelf() {
+        world.objectUsed = false;
+        int obj = world.held;
+        auto run = [&](size_t entry) -> bool {
+            if (entry >= world.invScripts.size() || !world.invScripts[entry]) return false;
+            ScriptResult r = runScript(world.invScripts2, world.invScripts[entry], world);
+            if (r.matched) apply(r, "COND.INV script");
+            return r.matched;
+        };
+        if (!run(0)) {
+            if (locNumber >= 0 && run(size_t(locNumber))) return;
+        }
+        if (!world.held || world.held != obj) return;   // the script took or changed it
+        if (world.objectUsed || size_t(obj) > world.objectDetails.size() || !world.objectDetails[size_t(obj - 1)][0x21]) {
+            message = world.itemName(obj);
+            return;
+        }
+        message = world.wear(2);
     }
     void drawIcon(Screen& s, int obj, int cx, int cy) const {
         if (!objeHnm || obj < 1 || size_t(obj) > objeHnm->frameCount()) return;
@@ -1691,6 +1764,7 @@ struct Walk : Mode {
     void rightClick(int x, int y) override {
         mx = x; my = y;
         if (talk || anim || playerDead || menuPage) return;
+        if (world.specialPlace) { leaveSpecialPlace(); return; }
         if (x < 0x30 && y < 0x20 && !showInventory) { openMenu(4); return; }   // 0x18b10: the top-left corner
         if (showInventory) { showInventory = false; searching = false; return; }   // 0x195d6: mode 3/5 -> 4/6
         openSatchel(false);

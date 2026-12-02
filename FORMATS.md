@@ -143,10 +143,10 @@ Opcodes. "a, b, c" are the arguments; locations are `TMP.GAM` numbers, objects a
 | 12 | cursor is a − 1 | nothing |
 | 13 | obstacle b of location a present with frame c | show it with frame c |
 | 14 | obstacle b of location a gone | remove it |
-| 15 | – | a character walks along path a ? (`0x1b301b` waypoints) |
-| 16 | weapon class == a | set weapon class a |
+| 15 | – | the character here starts along path a, from its first point (`0x1568a`); b unused |
+| 16 | weapon class == a | set weapon class a (`0x156b2`): 0 also clears +0x45 and drops a class above 30; a class above 30 goes to +0x45 and is used only with nothing in hand |
 | 17 / 18 | VID b of location a on / off | turn it off / on |
-| 19 | always | set flag `0x1ca440` ? |
+| 19 | always | the object is used up (flag `0x1ca440`): not worn after a use-on-self script |
 | 20 | – | talk to character a (dialogue block a) |
 | 21 | – | say line a |
 | 23 / 24 | never / the character here is away | the character here comes back / leaves (record +0x2b bit 0) |
@@ -154,29 +154,31 @@ Opcodes. "a, b, c" are the arguments; locations are `TMP.GAM` numbers, objects a
 | 26 | – | a monster gives object a to the satchel |
 | 27 | the monster here is a | set the monster here |
 | 28 | – | hurt the player: life − 50 (plus a hurt sound) |
-| 29 | – | set flag `0x1ca433` (death or ending?) |
+| 29 | – | the end of the game (flag `0x1ca433`, also set when the trial clears you) |
 | 30 / 31 | – | skip / do the default action (flag `0x1ca441`) |
 | 32 | object a in the satchel | add object a to the satchel |
 | 33 / 34 | – | remember / return to the current position |
-| 35 | – | ? (redraw, sets variable +0x01) |
-| 36 | – | ? (global bits) |
+| 35 | – | open the satchel screen (`0x151de`; not used by the scripts) |
 | 37 / 38 | – | set view b / redraw |
 | 39 | holding something | – |
-| 40 / 41 | – | destroy the object on the cursor / take back the last dropped one |
-| 42 / 43 | – | special trips to locations 41 / 123 |
-| 44 | – | use the tables of location b |
+| 40 / 41 | – | destroy the object on the cursor, remembering it at +0x11 / bring that object back to the cursor (`0x15a50`, `0x15ab3`) |
+| 36 | – | open the Spell Book: location 121, view = lowest set bit of global a + 1 (`0x15101`) |
+| 42 / 43 | – | special places: location 41 / 123, the view picked by where you are (`0x1519d`, table `0x1c47a7`); a right-click returns (see "Special places") |
+| 44 | – | count location b as the previous one (`0x150dd`: swaps `0x1ca82a`; bookkeeping only) |
 | 45 | holding object a and the monster here is b | give object a to the monster (state 5) |
 | 46 | – | the character here dies (combat event 7) |
 | 47 | holding something and global a < b | – |
 | 48 | holding an equippable object | – |
 | 49 / 50 | – | balance? − a / + a (0..256) |
-| 51, 54, 55 | – | ? (state updates) |
+| 51 | – | the final trial (see "The trial") |
+| 54 | – | characters 24 and 23 answer in an order picked by random(256) > 128, setting global 35 bit 8 or 16 (`0x14f12`) |
+| 55 | – | the witnesses appear in the trial hall (location 50, obstacles 1..10, `0x14887`) |
 | 52 / 53 | balance? < a / > a | – |
 | 56 | object a not in its place | – |
 | 57 / 58 | – | life + a (up to the maximum) / life = 0 |
 | 59 | – | the character here attacks (unless dead) |
 | 60 | not at location a and not at view b | – |
-| 61 | – | show message a |
+| 61 | – | the character here gets life a and attacks (`0x147ed`) |
 | 62 | – | skip the next rule |
 
 Variables used by scripts (offsets in the save's 144-byte block): life +0x23, maximum life
@@ -320,6 +322,29 @@ per location (124):
 - 14 locations have music, e.g. BASR (`MERIA06..12`), the road (`CHEMIN01..06`), CARU (`BALLAD`),
   ROYA and PTIT (`MYLORD`), DOL4 (`GLORI2xx`). CAB1 has chickens, cows, a rooster and birds on two
   random channels and a background loop (`AMBEX01.VOC`) on a queued sequence.
+
+## Using objects on yourself, special places and the trial ✅
+- **Your figure in the satchel** (`0x1a38a`) has five zones {x, y, w, h, drop, take} (`0x1c482d`):
+  right hand 89,43 28×50 (weapon, +0x51), left hand 12,43 35×54 (shield, +0x54), head 52,12 30×31
+  (+0x57), body 48,44 40×44 (armour, +0x5d), legs 48,90 42×53 (+0x5a). With an object in hand it
+  goes there if its details have the slot's flag (weapon +0x1c, shield +0x17, head +0x21, legs
+  +0x26, armour +0x12; the `INVE0001.HNM` frame is the u16 after the flag) and the slot is free
+  (the weapon swaps); with an empty hand, what is worn there comes back to the cursor.
+- **The head zone uses the object** (`0x1a5ed`): first the `COND.INV` script of `VARIABLE.INV`
+  entry 0 (anywhere: script 5, the Spell Book, a potion of life + 128, ...), else the entry of the
+  current location (e.g. RDOG: the bowl for the dog). Unless the script used the object up
+  (opcode 19), it is worn on the head if it can be; otherwise its name is shown.
+- **Special places** (flag `0x1cb031`): the Spell Book (121), and locations 41 and 123 (maps).
+  A right-click goes back to the position remembered by opcode 33 (`0x15269`); from the book or
+  location 41 its object (43 or 138) is put on the cursor again in the satchel (`0x194ee`).
+- **The trial** (opcode 51, `0x14af0`; `COND.POR` 80 when global 29 is 9): the judge (dialogue
+  character 8) calls, for each deed bit of global 39 that is clear, a witness: bit 0x10 character
+  7, 0x02 17, 0x20 14, 0x01 13, 0x80 23 and 24, 0x40 16, 0x08 2, 0x100 5, 0x04 6, 0x200 4. Each
+  speaks well of you depending on a bit of global 35 or on the balance (above 156, below 100,
+  ...). The count of good words must reach (witnesses + 2) / 2 + 1, the 0x80 deed counting twice
+  (`0x14a7a`): if not, the judge says line 21 and the game is over (main-loop mode 7); if so,
+  line 22, character 16's lines 16 and 17, and the end (`0x22bac`, flag `0x1ca433`). Opcode 55
+  shows the witnesses who will speak well (obstacles of location 50).
 
 ## Dialogue ✅ text, voices and lip-sync / 🟡 the rest
 `DRAGENG.BIN` (also `DRAGFRA`, `DRAGGER`, `DRAGSPA`; chosen by the language setting at `0x1f7e6`).

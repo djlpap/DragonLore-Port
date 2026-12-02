@@ -8,14 +8,7 @@
 
 namespace dl {
 
-// 0x137dd: random(n) returns 0..n inclusive. 16-bit LCG seed = seed * 0xCBD1 + 1
-// (seed 25656 at start, never reseeded); the value is (high byte of the low word of
-// the 32-bit product's high half : high byte of the new seed), masked to n's bit
-// width and redrawn while > n.
-struct Rng {
-    uint16_t seed = 25656;
-    int next(int n);
-};
+// Rng (the game's dice, 0x137dd) is in world.h; World::rng is the one the game uses.
 
 // The character of the current location as a fighter: record +0x11 life (also
 // its strength in the rolls), +0x13 skill. Both are bytes; life is written back.

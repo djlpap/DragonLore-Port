@@ -106,7 +106,16 @@ std::string describeOp(const ScriptOp& o, bool action) {
     case 13: return (action ? "show obstacle " : "present: obstacle ") + a(1) + " of location " + a(0) + " frame " + a(2);
     case 14: return (action ? "remove obstacle " : "gone: obstacle ") + a(1) + " of location " + a(0);
     case 16: return (action ? "set weapon class " : "weapon class == ") + a(0);
-    case 15: return "character walks along path " + a(0) + "?";
+    case 29: return "the end of the game";
+    case 36: return "open the Spell Book at the first spell in global " + a(0);
+    case 41: return "the object destroyed last comes back to the cursor";
+    case 42: return "special: location 41 (a map)";
+    case 43: return "special: location 123 (a map)";
+    case 44: return "count location " + a(1) + " as the previous one";
+    case 51: return "the final trial";
+    case 54: return "two characters answer (random order)";
+    case 55: return "place the witnesses in the trial hall";
+    case 15: return "the character here walks along path " + a(0);
     case 20: return "talk to character " + a(0);
     case 26: return "the character here hands over object " + a(0);
     case 27: return (action ? "set the character here to type " : "the character here is type ") + a(0);
@@ -114,7 +123,7 @@ std::string describeOp(const ScriptOp& o, bool action) {
     case 21: return "say line " + a(0);
     case 17: return action ? "turn VID " + a(1) + " of location " + a(0) + " off" : "VID " + a(1) + " of location " + a(0) + " on";
     case 18: return action ? "turn VID " + a(1) + " of location " + a(0) + " on" : "VID " + a(1) + " of location " + a(0) + " off";
-    case 19: return action ? "set flag 0x1ca440" : "always";
+    case 19: return action ? "the object is used up" : "always";
     case 23: return action ? "the character here comes back" : "never";
     case 24: return action ? "the character here leaves" : "the character here is away";
     case 28: return "hurt the player (life - 50)";
@@ -140,7 +149,7 @@ std::string describeOp(const ScriptOp& o, bool action) {
     case 57: return "life + " + a(0);
     case 58: return "life = 0";
     case 60: return "not at location " + a(0) + " view " + a(1);
-    case 61: return "show message " + a(0);
+    case 61: return "the character here gets life " + a(0) + " and attacks";
     case 62: return "skip the next rule";
     default: break;
     }
@@ -211,6 +220,67 @@ void setObjectState(World& w, int n, int st) {
 }
 
 // Action handlers. Returns false for opcodes not implemented.
+// The final trial (opcode 51, 0x14af0): the judge (character 8) calls a witness for each
+// deed of global 39 not yet done; each says a good word (counted) or not, depending on global
+// 35 and the balance (variable +0x33). Enough good words (0x14a7a) and you are cleared.
+static void trial(World& w, ScriptResult& r) {
+    int g39 = w.globals[38], g35 = w.globals[34], g3 = w.globals[2], g12 = w.globals[11], bal = w.balance;
+    int need = 0;
+    for (int bit : {0x1, 0x2, 0x4, 0x8, 0x10, 0x20, 0x40}) if (!(g39 & bit)) need++;
+    if (!(g39 & 0x80)) need += 2;
+    for (int bit : {0x100, 0x200}) if (!(g39 & bit)) need++;
+    need = ((need + 2) >> 1) + 1;
+    int good = 0;
+    auto say = [&](int who, int line) { r.events.push_back({'S', who, line}); };
+    auto witness = [&](int judgeLine, int who, bool favourable, int goodLine, int badLine) {
+        say(8, judgeLine);
+        if (favourable) good++;
+        say(who, favourable ? goodLine : badLine);
+    };
+    say(8, 11);
+    if (g3 & 0x20) { good++; say(8, 12); }
+    if (!(g39 & 0x10)) witness(13, 7, bal > 156, 10, 11);
+    if (!(g39 & 0x02)) witness(14, 17, bal < 100, 5, 6);
+    if (!(g39 & 0x20)) witness(15, 14, (g35 & 4) != 0, 11, 12);
+    if (!(g39 & 0x01)) witness(17, 13, (g35 & 2) || (g12 != 2 && (g12 == 1 || bal >= 156)), 10, 11);
+    if (!(g39 & 0x80)) { witness(18, 23, (g35 & 8) != 0, 7, 8); witness(19, 24, (g35 & 0x10) != 0, 7, 8); }
+    if (!(g39 & 0x40)) witness(20, 16, (g35 & 1) || bal >= 100, 18, 19);
+    if (!(g39 & 0x08)) witness(25, 2, bal >= 100, 8, 9);
+    if (!(g39 & 0x100)) witness(26, 5, bal < 100, 6, 7);
+    if (!(g39 & 0x04)) witness(27, 6, bal < 156, 5, 6);
+    if (!(g39 & 0x200)) witness(28, 4, bal > 100, 6, 7);
+    if (good < need) {   // sound 0xd6, then main-loop mode 7: game over
+        say(8, 21);
+        w.endAfterTalk = 1;
+        return;
+    }
+    say(8, 22);
+    if (!(g39 & 0x40)) { say(16, 16); say(16, 17); }
+    w.endAfterTalk = 2;   // 0x22bac, flag 0x1ca433
+}
+
+// Opcode 55 (0x14887): the witnesses in location 50 (the trial hall), obstacles 1..10,
+// appear (state 1, frame 1) when they will speak for you; same tests as the trial.
+static void trialHall(World& w) {
+    int g39 = w.globals[38], g35 = w.globals[34], g12 = w.globals[11], bal = w.balance;
+    auto set = [&](int entry, bool on) {
+        if (Bytes* b = blockRecord(w, 50, entry)) { (*b)[0] = on ? 1 : 0; (*b)[4] = on ? 1 : 0; }
+    };
+    set(9, !(g39 & 0x10) && bal > 156);
+    set(2, !(g39 & 0x02) && bal < 100);
+    set(4, !(g39 & 0x20) && (g35 & 4));
+    bool b8 = false;
+    if (!(g39 & 0x01)) b8 = (g12 != 0 && (g35 & 2)) || (g12 != 2 && bal >= 156);
+    set(8, b8);
+    set(10, !(g39 & 0x80) && (g35 & 8));
+    set(10, !(g39 & 0x80) && (g35 & 0x10));   // the game sets entry 10 twice; the second test wins
+    set(5, !(g39 & 0x40) && ((g35 & 1) || bal >= 100));
+    set(7, !(g39 & 0x08) && bal >= 100);
+    set(1, !(g39 & 0x100) && bal < 100);
+    set(6, !(g39 & 0x04) && bal < 156);
+    set(3, !(g39 & 0x200) && bal > 100);
+}
+
 bool act(const ScriptOp& a, World& w, ScriptResult& r, bool& skipNext) {
     auto gi = [&](size_t i) -> uint16_t* { int n = arg(a, i); return n >= 1 && size_t(n) <= w.globals.size() ? &w.globals[size_t(n - 1)] : nullptr; };
     switch (a.op) {
@@ -283,7 +353,63 @@ bool act(const ScriptOp& a, World& w, ScriptResult& r, bool& skipNext) {
     case 34: r.gotoLocation = w.savedLocation; r.gotoView = w.savedView; return true;
     case 37: r.gotoView = arg(a, 1); return true;
     case 38: return true;  // redraw: the viewer redraws every frame
-    case 40: setObjectState(w, w.held, 0); w.held = 0; return true;
+    case 40: w.lastDestroyed = w.held; setObjectState(w, w.held, 0); w.held = 0; return true;   // 0x15a50
+    case 41:   // 0x15ab3: the object destroyed last comes back to the cursor
+        if (w.lastDestroyed) w.hold(w.lastDestroyed);
+        return true;
+    case 15:   // 0x1568a: the character here starts along path a (from its first point)
+        w.requestPath = arg(a, 0);
+        return true;
+    case 16: {   // 0x156b2: weapon class; classes above 30 are kept apart (+0x45)
+        int c = arg(a, 0);
+        if (c == 0) { w.weaponSecondary = 0; if (w.weaponClass > 30) w.weaponClass = 0; }
+        else if (c <= 30) w.weaponClass = c;
+        else { w.weaponSecondary = c; if (w.weaponClass == 0) w.weaponClass = c; }
+        return true;
+    }
+    case 19: w.objectUsed = true; return true;          // 0x15579
+    case 29: w.endAfterTalk = 2; return true;           // 0x15292: flag 0x1ca433, the end
+    case 36: {   // 0x15101: the Spell Book: location 121, the page of the first spell known
+        int n = arg(a, 0);
+        int v = n >= 1 && size_t(n) <= w.globals.size() ? w.globals[size_t(n - 1)] : 0;
+        for (int b = 0; b < 8; b++)
+            if (v & (1 << b)) { w.specialPlace = 121; r.gotoLocation = 121; r.gotoView = b + 1; break; }
+        return true;
+    }
+    case 42: case 43: {   // 0x1514b / 0x15174: locations 41 / 123, a view chosen by where you are (0x1519d)
+        static const std::vector<std::pair<int, std::vector<int>>> kViews = {
+            {1, {100}}, {2, {53}}, {3, {122, 46}}, {4, {37, 36}},
+            {5, {31, 32, 40, 42, 33, 34, 35, 43, 38, 39, 45}}, {6, {5, 4, 9, 7, 8, 13, 15, 3, 2, 1}},
+            {7, {6, 10, 16, 12, 11, 19, 18, 17, 23, 20, 21, 22, 24, 8, 15}},
+            {8, {39, 26, 112, 29, 27, 28, 30, 113, 114, 118, 119, 9, 7}}};
+        int view = 1;
+        for (auto& [v, locs] : kViews)
+            if (std::find(locs.begin(), locs.end(), w.location) != locs.end()) { view = v; break; }
+        int to = a.op == 42 ? 41 : 123;
+        w.specialPlace = to;
+        r.gotoLocation = to;
+        r.gotoView = view;
+        return true;
+    }
+    case 44: return true;   // 0x150dd: sets which location counts as the previous one (bookkeeping only)
+    case 51: trial(w, r); return true;
+    case 54: {   // 0x14f12: two characters answer, in an order the dice pick
+        uint16_t* g35 = &w.globals[34];
+        if (w.random(0x100) > 0x80) {
+            r.events.push_back({'S', 24, 5}); r.events.push_back({'S', 23, 5});
+            *g35 = uint16_t((*g35 | 8) & ~0x10);
+        } else {
+            r.events.push_back({'S', 23, 6}); r.events.push_back({'S', 24, 6});
+            *g35 = uint16_t((*g35 | 0x10) & ~8);
+        }
+        return true;
+    }
+    case 55: trialHall(w); return true;
+    case 61:   // 0x147ed: the character here gets life a and attacks
+        if (w.location >= 1 && size_t(w.location) <= w.monsters.size())
+            w.monsters[size_t(w.location - 1)][0x11] = uint8_t(std::min(int(arg(a, 0)), 255));
+        w.requestAttack = true;
+        return true;
     case 49: w.balance = std::max(0, w.balance - int(arg(a, 0))); return true;
     case 50: w.balance = std::min(256, w.balance + int(arg(a, 0))); return true;
     case 57: w.life = std::min(w.maxLife, w.life + int(int16_t(arg(a, 0)))); return true;
@@ -293,7 +419,6 @@ bool act(const ScriptOp& a, World& w, ScriptResult& r, bool& skipNext) {
     case 28: w.life -= 50; return true;                  // 0x152c2 (also plays a hurt sound)
     case 46: w.requestKill = true; return true;          // 0x15004: combat event 7
     case 59: w.requestAttack = true; return true;        // 0x14806
-    case 61: r.log.push_back("message " + std::to_string(arg(a, 0))); return true;
     case 62: skipNext = true; return true;
     default: return false;
     }

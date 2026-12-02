@@ -114,8 +114,11 @@ again, in the game's own save format (by default to `DLVIEW.S1` in the current
 folder; `--save-to FILE` picks another file). To use a save in the original game,
 copy it into the game's folder as `DRAGON.S1`..`DRAGON.S4`. Right-click (or I)
 opens the satchel screen: your figure with what you wear, and 20 slots; click a slot
-to put down or pick up an object, drop a weapon on yourself to wear it, right-click to
-close. Moving between locations needs
+to put down or pick up an object, right-click to close. Your figure has five zones as in
+the game: drop a weapon on the right hand, a shield on the left, armour on the body and
+so on, or click a zone with an empty hand to take off what is there. Dropping an object
+on your head uses it: a potion restores life, the Spell Book opens at the spells you
+know (right-click to close it again). Moving between locations needs
 `TMP.GAM` and the destination `.KFG`; doors and scripts need the `VARIABLE.*` and
 `COND.*` files.
 

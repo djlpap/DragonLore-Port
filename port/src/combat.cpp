@@ -74,8 +74,8 @@ int foeDamage(Rng& r, const World& w, const Foe& f, int location) {
         if (const Bytes* d = details(w, carried); d && (*d)[0x1c] != 0) base = weaponDamage(w, rd16(&(*d)[0x1f]));
     }
     int armour = 0;
-    if (const Bytes* d = details(w, w.armourObject); d && (*d)[0x12] != 0) armour += rd16(&(*d)[0x15]);
-    if (const Bytes* d = details(w, w.shieldObject); d && (*d)[0x17] != 0) armour += rd16(&(*d)[0x1a]);
+    if (const Bytes* d = details(w, w.equipObject[4]); d && (*d)[0x12] != 0) armour += rd16(&(*d)[0x15]);
+    if (const Bytes* d = details(w, w.equipObject[1]); d && (*d)[0x17] != 0) armour += rd16(&(*d)[0x1a]);
     int dmg = base + r.next(f.skill / 5) - armour;
     return dmg < 0 ? 0 : dmg;
 }
