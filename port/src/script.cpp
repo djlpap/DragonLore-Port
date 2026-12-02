@@ -121,8 +121,8 @@ std::string describeOp(const ScriptOp& o, bool action) {
     case 27: return (action ? "set the character here to type " : "the character here is type ") + a(0);
     case 45: return action ? "give object " + a(0) + " to the character here" : "holding object " + a(0) + " and the character here is type " + a(1);
     case 21: return "say line " + a(0);
-    case 17: return action ? "turn VID " + a(1) + " of location " + a(0) + " off" : "VID " + a(1) + " of location " + a(0) + " on";
-    case 18: return action ? "turn VID " + a(1) + " of location " + a(0) + " on" : "VID " + a(1) + " of location " + a(0) + " off";
+    case 17: return action ? "make VID " + a(1) + " of location " + a(0) + " clickable again (state 0)" : "VID " + a(1) + " of location " + a(0) + " is spent (state 1)";
+    case 18: return action ? "make VID " + a(1) + " of location " + a(0) + " spent (state 1)" : "VID " + a(1) + " of location " + a(0) + " is clickable (state 0)";
     case 19: return action ? "the object is used up" : "always";
     case 23: return action ? "the character here comes back" : "never";
     case 24: return action ? "the character here leaves" : "the character here is away";

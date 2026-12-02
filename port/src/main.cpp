@@ -1811,7 +1811,7 @@ struct Walk : Mode {
             break;
         }
         default:
-            t += std::string(hotspotKindName(h.kind())) + " " + std::to_string(h.entry()) + " (needs scripts)";
+            t += std::string(hotspotKindName(h.kind())) + " " + std::to_string(h.entry());
         }
         return t;
     }

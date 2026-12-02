@@ -156,7 +156,7 @@ Opcodes. "a, b, c" are the arguments; locations are `TMP.GAM` numbers, objects a
 | 14 | obstacle b of location a gone | remove it |
 | 15 | – | the character here starts along path a, from its first point (`0x1568a`); b unused |
 | 16 | weapon class == a | set weapon class a (`0x156b2`): 0 also clears +0x45 and drops a class above 30; a class above 30 goes to +0x45 and is used only with nothing in hand |
-| 17 / 18 | VID b of location a on / off | turn it off / on |
+| 17 / 18 | VID b of location a is spent (state 1) / clickable (state 0) | make it clickable again (state 0) / spent (state 1); a video hotspot answers only in state 0 (`0x18e3b`) |
 | 19 | always | the object is used up (flag `0x1ca440`): not worn after a use-on-self script |
 | 20 | – | talk to character a (dialogue block a) |
 | 21 | – | say line a |
@@ -217,8 +217,10 @@ print the same blow-by-blow report.
 - **`VARIABLE.ARM`** (loader `0x24285`): `u16 n` (33), n × {u16 `COND.ARM` script, u16 damage,
   u16 (equal to the damage except class 5, 15 against 10; never read), u16 reach} by weapon class.
   The script (1 for most weapons, 3 for class 7, 2 for class 29, 0 for none) runs each time a swing
-  ends (`0x18451` → `0x1442e`): in `BRUC` (98) any weapon plays animation 104 and leads to `BROC`
-  (77) view 45, and class 7 in `TUNE` (105) view 13 clears obstacle 1 and plays animation 230. The
+  ends (`0x18451` → `0x1442e`): in `BRUC` (98), which looks like the inside of a creature's mouth, any
+  weapon plays animation 104 (`BROCHE08.HNM`) and leads out to `BROC` (77) view 45; class 7 in `TUNE`
+  (105) view 13 digs away obstacle 1 (the earth), plays animation 230 (`TUNE.HNM`) and puts the
+  Spell Book (object 43) there to be taken, and makes VID 1 (the earth) spent. Both checked in the port. The
   damage (+2) is used for the player's blows and the character's (`0x1fc75`); reach (2000 or 3000) is compared with the character's x and z distance from the camera.
 - **Weapon records** (`TMP.GAM`, 113 bytes, by class, `0x1b302f`): `char name[13]` (`AR\` animation),
   at +0xd four swing zones {u16 first frame, u16 frames, s16 x, y, w, h}: a click inside a zone starts
