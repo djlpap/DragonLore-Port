@@ -641,11 +641,12 @@ Python reference `tools/actors.py`, port `port/src/actors.cpp`; `dlview actors L
   takes source column table[j] (an accumulator d = 219; for each source column d -= 220, and if
   d ≤ 0, d += step and the column is emitted, step = 320·220 / (320·220 / depth)). Nearer than
   220 it steps 16.16 fixed point by depth / 220 (`0x13ff2`). Colour 0 is transparent.
-- **Talking or fighting** (`0x19269`, `0x192df`, `0x13754`): over a character whose type talks
-  (one byte per type at `0x1c4469`: 6, 8, 10, 13..18, 22, 24..28, 30..32) and which is within 4 ×
-  its type's +0xd (3200 units) of the camera on both axes, or while holding an object, the cursor
-  is the talk cursor and a click runs its `CONDCLIC.MON` script, even with a weapon drawn; other
-  characters are fought with the weapon in hand.
+- **Clicking a character** (`0x191c9`, `0x192df`, `0x13754`): never while it fights (mode 1). With an
+  object in hand any character takes the click (to be given it: the bone for the dog in `NICH`,
+  `CONDCLIC.MON` 2); with an empty hand only one whose type talks (one byte per type at `0x1c4469`:
+  6, 8, 10, 13..18, 22, 24..28, 30..32) and which is within 4 × its type's +0xd (3200 units) of the
+  camera on both axes, with the talk cursor. The click runs its `CONDCLIC.MON` script. Otherwise the
+  hotspots under it count, and a weapon is swung with the right button.
 - **Occlusion** (`0x1861b`): after the character, every overlay whose depth (x 0x4000 / scale) is ≤
   the character's depth is drawn again over it.
 - **Edge smoothing** (`0x1f1cd` far, `0x1f372` near, when the view has a table for the character):

@@ -1278,11 +1278,13 @@ struct Walk : Mode {
                                            1, 1, 0, 0, 0, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1};
         return actor && actor->type >= 1 && actor->type <= 32 && kTalks[actor->type - 1];
     }
-    // 0x191c9..0x1928e: a left click on the character talks to it (or gives it the object
-    // held) if it is not fighting, talks, and is near enough or an object is held. Any other
-    // character is not clickable: the hotspots under it are (the cow and its rope).
+    // 0x191c9..0x1928e: a left click on the character gives it the object held, or with an
+    // empty hand talks to it if its type talks and it is near enough; never while it fights.
+    // Otherwise the hotspots under it count.
     bool characterInteracts() const {
-        return actor && !actor->dead() && !actor->fighting() && talkerType() && (world.held || canTalk());
+        // 0x192df: with an object in hand any character is clicked (to give it); with an
+        // empty hand only those that talk, and only near enough (0x13754).
+        return actor && !actor->dead() && !actor->fighting() && (world.held || (talkerType() && canTalk()));
     }
     bool canTalk() const {
         if (!talkerType()) return false;
