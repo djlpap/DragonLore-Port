@@ -1731,16 +1731,28 @@ struct Walk : Mode {
             const Bytes* r = world.record(world.blocks, locNumber, h.entry());
             return r && (*r)[0] != 0;
         }
+        if (h.kind() == Hotspot::kVideo) {   // 0x18e3b: only while its VARIABLE.VID state is 0
+            const Bytes* r = world.record(world.videos, locNumber, h.entry());
+            return !r || (*r)[0] == 0;
+        }
         return true;
     }
-    // Cursor shown over a hotspot (closed doors show the default cursor, 0x18f7c).
+    // Cursor shown over a hotspot (0x18d96 .. 0x19092); -1 = leave the cursor as it is.
     int cursorFor(const Hotspot& h) const {
-        if (h.kind() == Hotspot::kDoor) {
+        switch (h.kind()) {
+        case Hotspot::kDoor: {   // 0x18f7c: a door in state 1 shows the default cursor
             Door d;
             if (world.door(locNumber, h.door(), d) && d.state != 0) return kDefault;
+            return h.cursor;
         }
-        return h.cursor;
+        case Hotspot::kVideo:    // 0x18e54: not the hotspot's own cursor but look, use or back
+            if (locNumber == 0x51 || locNumber == 0x59) return kDefault;
+            return h.cursor == kBack ? kBack : h.cursor == kTalk ? kUse : kLook;
+        default:
+            return h.cursor;
+        }
     }
+
     const Hotspot* hotspotAt(int x, int y) const {
         // The engine tries hotspot kinds in this order and takes the first hit.
         static const Hotspot::Kind order[] = {Hotspot::kVideo, Hotspot::kObject, Hotspot::kBlock,
@@ -1748,7 +1760,9 @@ struct Walk : Mode {
         if (auto nn = navNode())
             for (auto k : order)
                 for (auto& h : nn->hotspots)
-                    if (h.kind() == k && h.contains(x, y) && active(h)) return &h;
+                    // 0x19077: with nothing in hand an obstacle is passed over (the hotspots
+                    // behind it count); it only takes an object used on it.
+                    if (h.kind() == k && h.contains(x, y) && active(h) && (k != Hotspot::kBlock || world.held)) return &h;
         return nullptr;
     }
     const Hotspot* moveWithCursor(int c) const {
@@ -1814,7 +1828,7 @@ struct Walk : Mode {
             else travel(d.location, d.view, d.animation);
             break;
         }
-        case Hotspot::kBlock: {  // 0x18872 -> 0x1458b
+        case Hotspot::kBlock: {  // 0x18872 -> 0x1458b (only reached with an object in hand)
             ScriptResult r = runScript(world.blockScripts, world.blockScript(locNumber, h.entry()), world);
             if (r.matched) apply(r, "obstacle script");
             else message = world.held ? "nothing happens" : describe(h);

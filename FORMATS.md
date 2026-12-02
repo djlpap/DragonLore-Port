@@ -755,6 +755,16 @@ bit `0x80` are drawn mirrored.
 | 4 | turn right | `SP\GAUCHE.SPR`, mirrored | 10 | sword | `SP\EPEE.SPR` |
 | 5 | turn left | `SP\GAUCHE.SPR` | 11 | satchel | `SP\SACOCHE.SPR` |
 
+Which cursor a hotspot shows, and whether it counts (hover code `0x18ac5`, in this order: the menu
+corner, the rune bar, dropped objects, the character, videos, objects, obstacles, doors, moves):
+- **Video** hotspots (`0x18d96`) count only while their `VARIABLE.VID` state is 0, and show not
+  their own cursor but: 7 → back (7), 1 → use (6), anything else → look (0); in locations 81 and 89
+  always the default cursor. (The cow in location 65 shows "use".)
+- **Objects** (`0x19092`) count while the object lies there (state 3), with their own cursor.
+- **Obstacles** (`0x18fc9`) count only with an object in hand (to use it on them); with an empty
+  hand the search goes on to the hotspots behind them (`0x19077`).
+- **Doors** (`0x18ebd`) show the default cursor while the door's state is 1, else their own.
+
 ## CD archives `DRAGON1` / `DRAGON2` ✅ (index checked against the real DRAGON1)
 ```
 u16 count (2621: a fixed table filling the first 64 KB; used slots first, then all-zero ones)
