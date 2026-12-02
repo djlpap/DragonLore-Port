@@ -624,14 +624,32 @@ struct Walk : Mode {
         Image img;
         try { img = actorHnm->frame(size_t(f - 1)); } catch (std::exception&) { return; }
         actorDraw = dl::drawActor(*actor, img, *trig, cameraFor(*nn, paths));
+        actorDrawn = actorDraw;   // as drawn (the overlays in front are drawn over it after)
         for (auto& o : cur.overlays)
             if (overlayInFront(o, paths, actorDraw.depth)) occlude(actorDraw, o);
     }
+    ActorDraw actorDrawn;
+    // The view's colour table for smoothing the character's edges (0x1c80b), per view.
+    Bytes smoothTable;
+    size_t smoothNode = size_t(-1);
+    int smoothType = -1;
+    const Bytes& smoothing() {
+        int t = actor ? actor->type : 0;
+        if (node != smoothNode || t != smoothType) {
+            smoothNode = node;
+            smoothType = t;
+            smoothTable.clear();
+            if (loc && t >= 1 && size_t(t) <= world.monsterTypes.size() && optSmooth)
+                smoothTable = loc->smoothingTable(node, world.monsterTypes[size_t(t - 1)]);
+        }
+        return smoothTable;
+    }
+    bool optSmooth = true;   // --no-smooth: hard edges (for comparing)
     // Draws the character between the overlays behind it and those in front (0x1861b).
     void drawActor(Bytes& scr) {
         placeActor();
         if (!actorDraw.visible) return;
-        blitActor(scr, actorDraw);
+        blitActorSmooth(scr, actorDrawn, smoothing());
         for (auto& o : cur.overlays)
             if (overlayInFront(o, paths, actorDraw.depth)) View::drawOverlay(scr, o);
     }
@@ -2517,6 +2535,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     std::string saveTo, saveDir;
     bool startMenu = false;
     bool barsOption = false;
+    bool smoothOption = true;
     std::string gotoOption;   // --goto LOCATION[:VIEW]
     std::vector<int> giveOptions;   // --give OBJECT (with --goto)
     struct Input { bool isKey; int x, y; std::string key; int wait = -1; };   // wait >= 0: run steps
@@ -2541,6 +2560,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             else if (a == "--save-dir") saveDir = value();
             else if (a == "--menu") startMenu = true;
             else if (a == "--bars") barsOption = true;
+            else if (a == "--no-smooth") smoothOption = false;
             else if (a == "--goto") gotoOption = value();
             else if (a == "--give") giveOptions.push_back(std::atoi(value().c_str()));
             else if (a == "--after") after = std::max(0, std::atoi(value().c_str()));
@@ -2885,6 +2905,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             if (!saveTo.empty()) w->savePath = saveTo;
             if (!saveDir.empty()) w->saveDir = saveDir;
             w->optBars = barsOption;
+            w->optSmooth = smoothOption;
             if (holdObject) w->world.hold(holdObject);   // test: an object on the cursor
             if (startMenu) w->openMenu(1);
             mode = std::move(w);

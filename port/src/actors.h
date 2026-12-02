@@ -192,6 +192,11 @@ ActorDraw drawActor(const Actor& a, const Image& frame, const Trig& t, const Cam
 ActorDraw drawAt(int x, int z, int height, int depthBias, const Image& frame, const Trig& t, const Camera& cam);
 // Puts the frame on a 320x200 screen.
 void blitActor(Bytes& screen, const ActorDraw& d);
+// The same with the game's edge smoothing (0x1f1cd / 0x1f372, when the view has a colour table
+// for the character): each row goes through a buffer; a pixel next to a transparent one on its
+// row is blended once with what is under it (table[under * 48 + pixel - 16]), one further in
+// twice; the others are copied from the next position in the buffer, as the game does.
+void blitActorSmooth(Bytes& screen, const ActorDraw& d, const Bytes& table);
 // 0x1861b: overlays nearer than the character are drawn again over it.
 bool overlayInFront(const Overlay& o, const LocationPaths& p, int actorDepth);
 // Clears the character's pixels that overlay o covers, so clicks there don't reach it.

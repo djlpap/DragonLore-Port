@@ -86,6 +86,10 @@ public:
     explicit Location(Bytes data);
     size_t nodeCount() const { return nodes_.size(); }
     View view(size_t node) const;  // node is 0-based
+    // The view's colour table for drawing character `typeName` (its first 3 letters are
+    // compared, 0x1c80b) with smoothed edges: 256 x 48 bytes, [background * 48 + pixel - 16].
+    // Empty if the view has none for it (then characters are drawn plainly).
+    Bytes smoothingTable(size_t node, const std::string& typeName) const;
     const std::vector<NavNode>& navigation() const { return nav_; }
     // Objects lying in the view, by object number (drawn while the object's
     // state is 3; TALES.EXE 0x1b5dc / 0x1b9f1).

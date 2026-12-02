@@ -564,10 +564,11 @@ u16 header_size, then u32 table (offsets are absolute in the file):
   [3] 0
   then 4 x u32 per node (node N at index 4+4*(N-1)):
   +0 view block      u32 size + data (loaded at 0x997f0, read at 0x24b1a)
-  +4 actor block     12-byte header {u16 size, 4-char name, u16 pad, u16 size2, 4-char name}
-                     + a 256 x 48 colour table for the location's character (e.g. FARM in
-                     CAB1): table[background * 48 + pixel - 16], used only by the engine's
-                     edge-smoothing draw mode (0x1ca431 = 1); the port draws without it   🟡
+  +4 actor block     12-byte header {u16 size, char name[4]} x 2, then the two colour tables
+                     (`0x1c8b0`); the one whose name matches the location's character type
+                     (3 bytes compared, `0x1c80b`) is loaded at 0x35a04 and turns on edge
+                     smoothing (`0x1ca431` = 1): 256 x 48 bytes, table[background * 48 +
+                     pixel - 16], used when drawing the character (see below)               ✅
   +8  objects        u16 n, n x {u16 object number, u32 file offset, u16 size}, then data:
                      u16 size, u16 x, u8 y, u8 -, u16 w, u8 h, u8 -, w*h raw pixels (0 = transparent)
                      drawn while the object's state is 3 (0x1b5dc, 0x1b9f1)               ✅
@@ -647,6 +648,12 @@ Python reference `tools/actors.py`, port `port/src/actors.cpp`; `dlview actors L
   characters are fought with the weapon in hand.
 - **Occlusion** (`0x1861b`): after the character, every overlay whose depth (x 0x4000 / scale) is ≤
   the character's depth is drawn again over it.
+- **Edge smoothing** (`0x1f1cd` far, `0x1f372` near, when the view has a table for the character):
+  each scaled row is written to a buffer (`0x1597f0`, the rows one after another), then for each
+  non-zero pixel with neighbours b[-2..+2] on its row: if b[-1] or b[+1] is 0, the screen pixel
+  becomes table[screen · 48 + pixel − 16]; else if b[-2] or b[+2] is 0, that twice
+  (table[table[screen·48 + p − 16]·48 + p − 16]); else it becomes b[+1] (the next pixel, as the
+  game does). Only the row is looked at, not the pixels above and below.
 
 ### Character behaviour ✅ (`0x12854`)
 Port: `Actor::update` in `port/src/actors.cpp` (`DLVIEW_ACTORLOG=1` traces it). About 20 times a

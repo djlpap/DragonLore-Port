@@ -1,5 +1,6 @@
 #include "actors.h"
 #include "world.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 
@@ -635,6 +636,34 @@ void blitActor(Bytes& screen, const ActorDraw& d) {
             if (c && x >= 0 && x < 320) screen[size_t(y * 320 + x)] = c;
         }
     }
+}
+
+void blitActorSmooth(Bytes& screen, const ActorDraw& d, const Bytes& table) {
+    if (!d.visible) return;
+    if (table.size() < 256 * 48) { blitActor(screen, d); return; }
+    int x0 = std::max(d.box.x, 0), x1 = std::min(d.box.x + d.box.w, 320);
+    int y0 = std::max(d.box.y, 0), y1 = std::min(d.box.y + d.box.h, 200);
+    int w = x1 - x0;
+    if (w <= 0 || y1 <= y0) return;
+    // The rows one after another, as in the game's buffer at 0x1597f0 (a zero either side).
+    std::vector<uint8_t> b(size_t(w) * size_t(y1 - y0) + 4, 0);
+    for (int y = y0; y < y1; y++)
+        for (int x = x0; x < x1; x++)
+            b[2 + size_t(y - y0) * size_t(w) + size_t(x - x0)] = d.pixels[size_t((y - d.box.y) * d.box.w + (x - d.box.x))];
+    auto blend = [&](uint8_t under, uint8_t px) -> uint8_t {
+        size_t i = size_t(under) * 48 + size_t(px) - 16;
+        return px >= 16 && i < table.size() ? table[i] : px;
+    };
+    size_t p = 2;
+    for (int y = y0; y < y1; y++)
+        for (int x = x0; x < x1; x++, p++) {
+            uint8_t cur = b[p];
+            if (!cur) continue;
+            uint8_t& dst = screen[size_t(y * 320 + x)];
+            if (!b[p - 1] || !b[p + 1]) dst = blend(dst, cur);
+            else if (!b[p + 2] || !b[p - 2]) dst = blend(blend(dst, cur), cur);
+            else dst = b[p + 1];
+        }
 }
 
 bool overlayInFront(const Overlay& o, const LocationPaths& p, int actorDepth) {

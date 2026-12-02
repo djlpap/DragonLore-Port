@@ -112,6 +112,7 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   --menu        with walk: start at the game's main menu
   --goto LOC[:VIEW] with game (and dragonlore): a new game at that location, no intro
   --give N      with game --goto: put object N in the satchel (repeatable)
+  --no-smooth   draw characters with hard edges (the game smooths them, as the port does by default)
   locations     list every location: number, name, character, views
   objects       list every object's number and name
   --bars        with walk (and dragonlore): enhanced, not in the original: life and mana bars (F2 toggles)

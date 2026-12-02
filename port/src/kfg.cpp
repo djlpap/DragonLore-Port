@@ -70,6 +70,27 @@ Span Location::globalBlock(int i) const {
     return s.sub(o + 4, s.u32(o));
 }
 
+Bytes Location::smoothingTable(size_t node, const std::string& name) const {
+    // Node +4 (0x1c8b0): {u16 size, char name[4]} x 2, then the two tables.
+    Span s(d_);
+    if (node >= nodes_.size()) return {};
+    size_t a = nodes_[node].actor;
+    if (a == 0 || a + 12 > s.n) return {};
+    auto same = [&](size_t o) {   // repz cmpsb, 3 bytes, then jcxz
+        int c = 3;
+        for (size_t i = 0; i < 3 && c; i++) {
+            c--;
+            char x = i < name.size() ? name[i] : 0;
+            if (char(s.u8(o + i)) != x) break;
+        }
+        return c == 0;
+    };
+    size_t n1 = s.u16(a), n2 = s.u16(a + 6);
+    if (n1 && same(a + 2)) return a + 12 + n1 <= s.n ? Bytes(s.p + a + 12, s.p + a + 12 + n1) : Bytes();
+    if (n2 && same(a + 8)) return a + 12 + n1 + n2 <= s.n ? Bytes(s.p + a + 12 + n1, s.p + a + 12 + n1 + n2) : Bytes();
+    return {};
+}
+
 View Location::view(size_t node) const {
     Span s(d_);
     uint32_t a = nodes_.at(node).view;
