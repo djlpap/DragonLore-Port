@@ -643,7 +643,9 @@ Python reference `tools/actors.py`, port `port/src/actors.cpp`; `dlview actors L
   220 it steps 16.16 fixed point by depth / 220 (`0x13ff2`). Colour 0 is transparent.
 - **Clicking a character** (`0x191c9`, `0x192df`, `0x13754`): never while it fights (mode 1). With an
   object in hand any character takes the click (to be given it: the bone for the dog in `NICH`,
-  `CONDCLIC.MON` 2); with an empty hand only one whose type talks (one byte per type at `0x1c4469`:
+  `CONDCLIC.MON` 2, which takes the bone, opens door 3, sets the dog on path 2 and plays
+  `A4\NICH.HNM`; the dog is put back at the gate (540, −9752) and walks off towards the barn,
+  away from view 130, and the plain path rules apply: from a view within its reach it waits); with an empty hand only one whose type talks (one byte per type at `0x1c4469`:
   6, 8, 10, 13..18, 22, 24..28, 30..32) and which is within 4 × its type's +0xd (3200 units) of the
   camera on both axes, with the talk cursor. The click runs its `CONDCLIC.MON` script. Otherwise the
   hotspots under it count, and a weapon is swung with the right button.
