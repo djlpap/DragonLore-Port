@@ -444,6 +444,8 @@ it up (`0x19304`), or swaps it with the object held (`0x188a4`). The entries are
 per-location lists.
 
 ## Screen effects and the stats screen ✅
+- **The weapon at rest**: frame 1 of the weapon's `AR\*.HNM` is a whole-screen frame with the
+  weapon held ready (the Curved Sword on the right); it is drawn whenever no swing plays.
 - **Leaving a location forward** (`0x19763`, `0x1edd0`): a forward hotspot (cursor 3) whose move
   names a location (byte +0xa) below 47 and plays no animation (+0xd) first zooms into the scene:
   15 frames, each clearing the screen and drawing it at depth 220, 204, ... (−16 a frame) through
@@ -451,7 +453,8 @@ per-location lists.
   Moves inside a location and turns cut straight to the next view. There is no timer in the loop: in
   a recording the whole zoom, ending on the black 15th frame, takes about 70 ms.
 - **Hurt** (`0x1f975` sets `0x1cafa8`; `0x249ec`, `0x1ec89`): the next frame shown is drawn at
-  depth 220, 212, 204, 212, as fast as the machine draws (too fast to show in a 30 fps recording);
+  depth 220, 212, 204, 212, as fast as the machine draws (a 30 fps recording of the dragon in PONT
+  catches one torn frame at about depth 208 for each blow that lands, none for a miss);
   for that frame a click in the satchel corner is ignored (`0x18b83`).
 - **Stats screen** (`0x1a6bb` → `0x1a718`): in the satchel, a click on your head with nothing
   held and nothing worn there. Over the satchel's black-and-white scene and your figure

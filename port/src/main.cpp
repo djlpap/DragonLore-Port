@@ -1462,7 +1462,7 @@ struct Walk : Mode {
         int d = foeDamage(rng, world, f, locNumber);
         world.life -= d;
         hurtFlash = 6;
-        jolt = 4;
+        jolt = 3;
         say(foeName() + " hits you: -" + std::to_string(d));
         runMonsterScript(world.tapeScripts, 0x23, "CONDTAPE script");
         if (world.life <= 0) { world.life = 0; playerDead = true; }
@@ -1577,8 +1577,9 @@ struct Walk : Mode {
         zoomThen = std::move(then);
     }
     bool zooming() const { return zoomAt < zoomDepths.size(); }
-    // A blow that hurts you (0x249ec, 0x1ec89, flag 0x1cafa8): the screen at depth 220, 212,
-    // 204, 212, then back to normal.
+    // A blow that lands on you (0x249ec, 0x1ec89, flag 0x1cafa8, set only when it hits): the screen
+    // at depth 220, 212, 204, 212, then back to normal. The game draws them back to back (a
+    // recording catches one torn frame at about 208); here one per frame shown, so it is seen.
     int jolt = 0;
     // ---- Objects dropped into the scene (right-click while holding one, 0x168ce).
     struct DroppedHit { ScreenBox box; size_t index; };
@@ -1856,7 +1857,6 @@ struct Walk : Mode {
             if (++zoomAt >= zoomDepths.size()) { zoomDepths.clear(); zoomAt = 0; if (zoomThen) zoomThen(); }
             return;
         }
-        if (jolt > 0) jolt--;
         // Characters: one animation frame per step, about 20 a second (measured in a recording).
         if (!talk && !anim && animQueue.empty() && world.endAfterTalk) {   // the trial's verdict (opcode 51)
             int e = world.endAfterTalk;
@@ -2024,10 +2024,11 @@ struct Walk : Mode {
                         if (overlayInFront(o, paths, spellDraw.depth)) View::drawOverlay(s.px, o);
             }
         }
-        if (jolt > 0) {   // 4 steps: 220, 212, 204, 212
-            static const int kJolt[5] = {0, 212, 204, 212, 220};
+        if (jolt > 0) {   // one jolt frame per frame shown: 212, 204, 212 (the 220 one is the plain view)
+            static const int kJolt[4] = {0, 212, 204, 212};
             Bytes src = s.px;
-            zoomScreen(s.px, src, kJolt[jolt]);
+            zoomScreen(s.px, src, kJolt[std::min(jolt, 3)]);
+            jolt--;
         }
         if (!showInventory) { sceneShot = s.px; scenePal = s.pal; }   // for conversations
         if (magic() && !cast.active()) {
