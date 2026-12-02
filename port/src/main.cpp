@@ -28,6 +28,8 @@
 //     locations     list every location (number, name, character, views if its KFG is here)
 //     objects       list every object's number and name
 //   --bars        (walk, game) enhanced: show life and mana bars (also F2 in the game)
+//   --steady-foes (walk, game) enhanced: a character doesn't lose its fight to blocked
+//                 side-steps (also F3 in the game)
 //     spr NAME      browse a sprite bank (.SPR, or CURSOR.BIN)
 //     sound NAME    play a .VOC / .MUS file or every sound in a .SND bank
 //   --shot FILE.bmp --after N   render N steps without a window, save a screenshot, exit
@@ -1039,6 +1041,8 @@ struct Walk : Mode {
     bool optSound = true, optMusic = true, optSpeech = true, optSubtitles = true;
     // Enhanced (not in the original): life and mana bars. F2 or --bars.
     bool optBars = false;
+    // Enhanced: characters don't lose their fight to blocked side-steps. F3 or --steady-foes.
+    bool optSteady = false;
     std::string saveDir = ".";
     std::string slotFile(int i) const { return saveDir + "/DRAGON.S" + std::to_string(i + 1); }
     bool slotUsed(int i) const { std::ifstream f(slotFile(i), std::ios::binary); return bool(f); }   // 0x119ea
@@ -1464,6 +1468,7 @@ struct Walk : Mode {
     // landed (combat event 5, 0x1f966).
     void actorTick() {
         if (!actor || playerDead || showInventory || !trig) return;
+        actor->steady = optSteady;
         actor->update(actorWorld());
         actorSound();
         if (std::getenv("DLVIEW_ACTORLOG")) {
@@ -2008,6 +2013,7 @@ struct Walk : Mode {
             return;
         }
         if (k == SDLK_F5) { saveGame(); return; }
+        if (k == SDLK_F3) { optSteady = !optSteady; message = optSteady ? "steady characters on" : "steady characters off"; return; }
         if (k == SDLK_F2) { optBars = !optBars; message = optBars ? "life and mana bars on" : "life and mana bars off"; return; }
         int want = k == SDLK_LEFT ? kTurnLeft : k == SDLK_RIGHT ? kTurnRight : k == SDLK_UP ? kForward
                  : k == SDLK_DOWN ? kBack : -1;
@@ -2576,6 +2582,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     std::string saveTo, saveDir;
     bool startMenu = false;
     bool barsOption = false;
+    bool steadyOption = false;
     bool smoothOption = true;
     std::string gotoOption;   // --goto LOCATION[:VIEW]
     std::vector<int> giveOptions;   // --give OBJECT (with --goto)
@@ -2602,6 +2609,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             else if (a == "--save-dir") saveDir = value();
             else if (a == "--menu") startMenu = true;
             else if (a == "--bars") barsOption = true;
+            else if (a == "--steady-foes") steadyOption = true;
             else if (a == "--no-smooth") smoothOption = false;
             else if (a == "--goto") gotoOption = value();
             else if (a == "--give") giveOptions.push_back(std::atoi(value().c_str()));
@@ -2924,6 +2932,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             if (!saveDir.empty()) w->saveDir = saveDir;
             if (!saveTo.empty()) w->savePath = saveTo;
             w->optBars = barsOption;
+            w->optSteady = steadyOption;
             if (!gotoOption.empty()) {   // --goto: a new game there, no intro or menu
                 int l = 0, v = 0;
                 std::string g = gotoOption, view;
@@ -2957,6 +2966,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             if (!saveTo.empty()) w->savePath = saveTo;
             if (!saveDir.empty()) w->saveDir = saveDir;
             w->optBars = barsOption;
+            w->optSteady = steadyOption;
             w->optSmooth = smoothOption;
             if (holdObject) w->world.hold(holdObject);   // test: an object on the cursor
             if (startMenu) w->openMenu(1);
@@ -3087,8 +3097,9 @@ int main(int argc, char** argv) { return dlviewMain(argc, argv, false, false); }
 #include <filesystem>
 // dragonlore: the game itself, as the original starts (the intro, then the main menu).
 //   dragonlore [--archive DRAGON1] [--archive DRAGON2] [--data DIR] [--save-dir DIR]
-//              [--scale N] [--fullscreen] [--bars]
+//              [--scale N] [--fullscreen] [--bars] [--steady-foes]
 // --bars (enhanced, not in the original): life and mana bars; F2 toggles them in the game.
+// --steady-foes (enhanced): a character does not lose its fight to blocked side-steps; F3.
 // --goto LOC[:VIEW]: a new game starting at that location (e.g. PONT, or PONT:5, or 3), with no
 //   intro; save from the game menu and the save works in the original too.
 // With no --archive or --data it looks for DRAGON1 and DRAGON2 next to the program, in the

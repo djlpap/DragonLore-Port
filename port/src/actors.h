@@ -133,6 +133,11 @@ struct Actor {
     int dropping = 0;       // 0x1cb016: the object animation 12 throws
     int aimKind = 0, aimIndex = 0;   // 0x1cb00e: 0 the camera, 1 the detour point, 2 a dropped object
     int detourX = 0, detourZ = 0;    // 0x1ca61d, 0x1ca61f
+    // Enhanced (not in the original, --steady-foes): a full stack drops its oldest entry
+    // instead of the new one, and a step that gets stuck beside you goes back to what the
+    // character was doing (fighting) instead of leaving it idle. The original can lose a
+    // fight this way: blocked side-steps fill the stack, and the fight mode is never saved.
+    bool steady = false;
     int aimX = 0, aimZ = 0;          // 0x1cb01a, 0x1cb01c
     bool dead() const { return state == 12 || state == 13; }
     bool fighting() const { return mode == 1; }

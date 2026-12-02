@@ -257,7 +257,10 @@ bool Actor::hasAnim(const ActorWorld& w, int anim) const {
 }
 
 void Actor::push() {   // 0x13de0: at most 7 (0x54 bytes)
-    if (stack.size() >= 7) return;
+    if (stack.size() >= 7) {
+        if (!steady) return;
+        stack.erase(stack.begin());   // enhanced: keep the newest
+    }
     SavedState st;
     st.mode = mode; st.state = state; st.counter = counter; st.z = z;
     st.anim = animationForState(state); st.facing = facing; st.tx = tx; st.tz = tz;
@@ -437,7 +440,11 @@ void Actor::modeLogic(const ActorWorld& w) {    // 0x1383b
         break;
     case 9:   // 0x12ce0: stuck
         state = 21;
-        if (near) { push(); counter = 0; mode = 4; }
+        if (near && steady) {   // enhanced: back to what it did before the step or detour
+            while (!stack.empty() && (mode == 9 || mode == 3 || mode == 8)) pop();
+            if (mode == 9 || mode == 3 || mode == 8) { mode = 4; state = 21; }
+            counter = 0;
+        } else if (near) { push(); counter = 0; mode = 4; }
         break;
     default:
         break;

@@ -57,12 +57,15 @@ or in an installed game's folder; it also looks at the root of drives D: to Z: f
 CD. Otherwise:
 ```
 dragonlore [--archive PATH/DRAGON1] [--archive PATH/DRAGON2] [--data DIR] [--save-dir DIR]
-           [--scale N] [--fullscreen] [--bars] [--goto LOC[:VIEW]]
+           [--scale N] [--fullscreen] [--bars] [--steady-foes] [--goto LOC[:VIEW]]
 ```
 Saves are `DRAGON.S1`..`DRAGON.S4` in the current folder (or `--save-dir`), in the game's own
 format, so they work with the original too. Esc opens the game menu, F11 or Alt+Enter switches
 fullscreen; F2 shows or hides life and mana bars (an enhancement, off by default as in the
-original). Everything below about `walk` applies to the game.
+original). F3 (or `--steady-foes`) turns on a fix the original doesn't have, also off by default: a
+character that has side-stepped into walls beside you many times can stop fighting back for good
+(its stack of modes fills up; see FORMATS.md), and with it on it keeps fighting. Everything below
+about `walk` applies to the game.
 
 To start somewhere else (for testing, or to make a save for the original without playing up
 to that point), give `--goto` a location name or number and optionally a view:
@@ -116,6 +119,7 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   locations     list every location: number, name, character, views
   objects       list every object's number and name
   --bars        with walk (and dragonlore): enhanced, not in the original: life and mana bars (F2 toggles)
+  --steady-foes with walk (and dragonlore): enhanced: characters don't lose their fight to blocked side-steps (F3 toggles)
   --hold N      with walk: start holding object N
   F11, Alt+Enter   fullscreen on/off (dlview and dragonlore)
   --weapon N    with walk, fight or game --goto: put weapon class N in the player's hand

@@ -713,7 +713,14 @@ within its reach (type +0xd, 800) of the camera on both axes (`0x1370e`), then t
   path (`0x132de`: position, the point's state, facing = state + 4, walk ending at point 2).
 - **Stack** (`0x13de0` push, `0x13e54` pop; depth `0x1ca5c7`, entries at `0x1bd54b`, at most 7):
   {u8 mode, u8 state, u16 counter, s16 z (not restored), u8 animation, u8 facing, s16 x, s16 z of
-  the walk's end}. Saved as record +0x2d (depth in bytes) and +0x2f.
+  the walk's end}. Saved as record +0x2d (depth in bytes) and +0x2f. A push onto a full stack
+  is dropped (`0x13de8`), but its pop still happens; nothing but a new game (`0x1aaf9`) empties it
+  otherwise. So a character beside you in a tight spot, whose steps keep getting stuck (mode 9
+  pushes itself, then mode 4), fills the stack with {4, 9} pairs. Then a blow no longer saves
+  "fighting": after the hurt animation it pops back to idle and never attacks. If you step away,
+  it pops onto a stuck entry and stands still until you come back (seen in CAT2 with the
+  skeleton). The port's `--steady-foes` (enhanced, off by default) drops the oldest entry instead,
+  and makes a step that gets stuck beside you pop back to what it was doing.
 - **Before the mode**: at life 0 (and not dying) the stack is emptied, mode 5, state 12
   (`0x13856`). A blow that reached it (`0x1cafa9` = 1, set by a swing that struck, a thrown
   object, or a spell) is handled unless it is busy in mode 5 (other than drawing or putting away
