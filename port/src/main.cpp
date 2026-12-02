@@ -24,7 +24,9 @@
 //   --menu        (walk) start at the game's main menu
 //   --hold N      (walk, run) start holding object N
 //   --goto LOC[:VIEW] (game) a new game at location LOC (name like PONT, or number), view VIEW
+//   --give N      (game, with --goto) put object N in the satchel; may be repeated
 //     locations     list every location (number, name, character, views if its KFG is here)
+//     objects       list every object's number and name
 //   --bars        (walk, game) enhanced: show life and mana bars (also F2 in the game)
 //     spr NAME      browse a sprite bank (.SPR, or CURSOR.BIN)
 //     sound NAME    play a .VOC / .MUS file or every sound in a .SND bank
@@ -2384,6 +2386,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     bool startMenu = false;
     bool barsOption = false;
     std::string gotoOption;   // --goto LOCATION[:VIEW]
+    std::vector<int> giveOptions;   // --give OBJECT (with --goto)
     struct Input { bool isKey; int x, y; std::string key; int wait = -1; };   // wait >= 0: run steps
     std::vector<Input> inputs;  // --click / --key / --wait, applied in order (headless)
     try {
@@ -2407,6 +2410,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             else if (a == "--menu") startMenu = true;
             else if (a == "--bars") barsOption = true;
             else if (a == "--goto") gotoOption = value();
+            else if (a == "--give") giveOptions.push_back(std::atoi(value().c_str()));
             else if (a == "--after") after = std::max(0, std::atoi(value().c_str()));
             else if (a == "--click") {
                 int x = 0, y = 0;
@@ -2453,6 +2457,11 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
         for (size_t i = 0; i < save->inventory.size(); i++)
             if (save->inventory[i]) std::printf(" [%zu] %s", i + 1, w.itemName(save->inventory[i]).c_str());
         std::printf("\n%zu objects, %zu globals\n", save->objects.size(), save->globals.size());
+        return 0;
+    }
+    if (cmd == "objects") {
+        World w = World::load(res);
+        for (size_t i = 0; i < w.items.size(); i++) std::printf("%3zu %s\n", i + 1, w.items[i].c_str());
         return 0;
     }
     if (cmd == "locations") {
@@ -2726,6 +2735,11 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
                 v = view.empty() ? 1 : std::atoi(view.c_str());
                 if (!l) { std::fprintf(stderr, "--goto: unknown location %s\n", gotoOption.c_str()); return 2; }
                 w->startNewGameAt(l, v);
+                for (int o : giveOptions) {   // --give: into the first free satchel slot, state 1
+                    if (o < 1 || size_t(o) > w->world.objects.size()) continue;
+                    for (auto& slot : w->world.inventory)
+                        if (!slot) { slot = uint8_t(o); w->world.objects[size_t(o - 1)][0] = 1; break; }
+                }
             } else {
                 w->openMenu(1);
                 w->playBoot();

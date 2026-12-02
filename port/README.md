@@ -69,7 +69,10 @@ to that point), give `--goto` a location name or number and optionally a view:
 ```
 dragonlore --goto PONT
 dragonlore --goto GRAN:183
+dragonlore --goto PONT --give 5 --give 1
 ```
+`--give N` (repeatable) puts object N in the satchel first, for example 5, the Curved Sword, and
+1, the Wooden Shield, so you can fight; `dlview objects` lists the numbers.
 This starts a new game there with no intro (an empty satchel and the story at its start). Save
 from the game menu (Esc, Save Game) or with F5; the `DRAGON.S1`..`S4` files work in the original
 game too: copy them into its folder. `dlview locations` lists every location's number, name and
@@ -108,7 +111,9 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   --save-dir DIR with walk: where the menus' DRAGON.S1..S4 slots are (default: current folder)
   --menu        with walk: start at the game's main menu
   --goto LOC[:VIEW] with game (and dragonlore): a new game at that location, no intro
+  --give N      with game --goto: put object N in the satchel (repeatable)
   locations     list every location: number, name, character, views
+  objects       list every object's number and name
   --bars        with walk (and dragonlore): enhanced, not in the original: life and mana bars (F2 toggles)
   --hold N      with walk: start holding object N
   F11, Alt+Enter   fullscreen on/off (dlview and dragonlore)
