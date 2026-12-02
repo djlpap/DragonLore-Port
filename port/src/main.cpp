@@ -645,10 +645,17 @@ struct Walk : Mode {
         base = save ? *save : SaveGame::newGame(res);
         if (save) {
             world.applySave(*save);
+            if (save->vars.size() >= 0x8f) {   // the options saved with it (0x1cb02d..)
+                optSound = save->vars[0x8b] != 0;
+                optMusic = save->vars[0x8c] != 0;
+                optSubtitles = save->vars[0x8d] == 0;
+                optSpeech = save->vars[0x8e] != 0;
+            }
             std::string kfg = name.empty() ? world.kfgName(save->location()) : name;
             if (kfg.empty()) throw std::runtime_error("save: unknown location " + std::to_string(save->location()) +
                                                      " (TMP.GAM not loaded)");
             loadLocation(kfg);
+            restoreActorVars(save->vars);
             go(size_t(std::max(save->view(), 1) - 1));
             message = "from save";
             return;
@@ -663,10 +670,75 @@ struct Walk : Mode {
     std::string savePath = "DLVIEW.S1";
     void saveGame() { saveGameTo(savePath); }
     void loadGame() { loadGameFrom(savePath); }
+    // The variables the game keeps besides the world (0x1cafa2.., 144 bytes), set as TALES.EXE
+    // has them when a game is saved from its menu (0x19599 keeps the main-loop mode, weapon
+    // class and cursor on opening the menu; 0x1ac1a puts them back on leaving it). Without
+    // these the original restarts from its logo (mode 0), loses the weapon, turns sound off,
+    // or crashes on a null cursor pointer.
+    static constexpr uint32_t kLoadBase = 0x15b000;   // where DOS/4GW put TALES.EXE in most saves seen
+    void fillGameVars(SaveGame& g) const {
+        Bytes& v = g.vars;
+        v.resize(144, 0);
+        auto put16 = [&](size_t o, int x) { v[o] = uint8_t(x); v[o + 1] = uint8_t(x >> 8); };
+        auto put32 = [&](size_t o, uint32_t x) { for (int i = 0; i < 4; i++) v[o + size_t(i)] = uint8_t(x >> (8 * i)); };
+        const Bytes* rec = locNumber >= 1 && size_t(locNumber) <= world.monsters.size() ? &world.monsters[size_t(locNumber - 1)] : nullptr;
+        v[0x04] = rec && rec->size() > 0x2b && ((*rec)[0x2b] & 1) ? 0 : 1;   // 0x1cafa6 (0x13181)
+        put32(0x13, 1);                               // 0x1cafb5: main-loop mode 1, playing
+        put32(0x17, uint32_t(world.weaponClass));     // 0x1cafb9: the weapon class, restored on leaving the menu
+        // 0x1cafbd / 0x1cafbf: the cursor before the menu and its animation (table 0x1c4583). As
+        // when the menu is opened from its corner: cursor 11, replaced as soon as the mouse is
+        // elsewhere, so a different load base in the original does no harm.
+        put16(0x1b, world.held ? world.held + 11 : 11);
+        put32(0x1d, kLoadBase + (world.held ? 0x1c45b3u : 0x1c4726u));
+        put16(0x37, world.startView ? world.startView : 69);                    // 0x1cafd9 (TMP.GAM)
+        put16(0x39, int(world.locations.empty() ? 124 : world.locations.size()));   // 0x1cafdb: locations
+        put16(0x4d, 10);                              // 0x1cafef: the menu's cursor
+        if (actor) {   // 0x1cb008.. as the character's step leaves them (0x13290, 0x20142)
+            put16(0x66, actor->pointCount);
+            put16(0x68, actor->path);
+            put16(0x6a, actor->point);
+            if (actor->mode == 6 || actor->mode == 7 || actor->mode == 8) {
+                uint32_t ax = 0x1ca848, az = 0x1ca84c;   // the camera
+                if (actor->aimKind == 1) { ax = 0x1ca61d; az = 0x1ca61f; }
+                if (actor->aimKind == 2) { ax = 0x1c2f59 + 16u * uint32_t(actor->aimIndex) + 2; az = ax + 4; }
+                put32(0x6c, kLoadBase + ax);
+                put32(0x70, kLoadBase + az);
+            }
+            put16(0x74, actor->dropping);             // 0x1cb016
+            v[0x76] = uint8_t(actor->fetch);          // 0x1cb018
+            v[0x77] = uint8_t(actor->arrived);        // 0x1cb019
+            put16(0x78, actor->aimX);
+            put16(0x7a, actor->aimZ);
+            put16(0x7c, actor->mode);
+        }
+        // 0x1cb02d..: sound, music, subtitles (1 = off), speech; 0x1cb031 in a special place.
+        v[0x8b] = optSound ? 1 : 0;
+        v[0x8c] = optMusic ? 1 : 0;
+        v[0x8d] = optSubtitles ? 0 : 1;
+        v[0x8e] = optSpeech ? 1 : 0;
+        v[0x8f] = world.specialPlace ? 1 : 0;
+    }
+    // The character's part of those variables, back from a save (its record has the rest).
+    void restoreActorVars(const Bytes& v) {
+        if (!actor || v.size() < 0x7e) return;
+        auto u16 = [&](size_t o) { return int(v[o] | v[o + 1] << 8); };
+        uint32_t ptr = uint32_t(v[0x6c] | v[0x6d] << 8 | v[0x6e] << 16) | uint32_t(v[0x6f]) << 24;
+        if (ptr) {   // what 0x1cb00e points at, whatever the load base was (a multiple of 0x1000)
+            if (((ptr - 0x1ca848u) & 0xfff) == 0) actor->aimKind = 0;
+            else if (((ptr - 0x1ca61du) & 0xfff) == 0) actor->aimKind = 1;
+            else { actor->aimKind = 2; actor->aimIndex = int(((ptr - 0x1c2f5bu) & 0xfff) / 16); }
+        }
+        actor->dropping = u16(0x74);
+        actor->fetch = v[0x76];
+        actor->arrived = v[0x77];
+        actor->aimX = int16_t(uint16_t(u16(0x78)));
+        actor->aimZ = int16_t(uint16_t(u16(0x7a)));
+    }
     bool saveGameTo(const std::string& path) {
         storeActor();   // 0x1aa24
         SaveGame g = base;
         world.storeInto(g);
+        fillGameVars(g);
         Bytes b = g.serialize();
         std::ofstream out(path, std::ios::binary);
         out.write(reinterpret_cast<const char*>(b.data()), std::streamsize(b.size()));
@@ -686,6 +758,12 @@ struct Walk : Mode {
             world = World::load(res);
             world.applySave(g);
             base = g;
+            if (g.vars.size() >= 0x8f) {   // the options saved with it (0x1cb02d..)
+                optSound = g.vars[0x8b] != 0;
+                optMusic = g.vars[0x8c] != 0;
+                optSubtitles = g.vars[0x8d] == 0;
+                optSpeech = g.vars[0x8e] != 0;
+            }
             actor.reset();
             swing = Swing();
             splash = Splash();
@@ -693,6 +771,7 @@ struct Walk : Mode {
             showInventory = searching = playerDead = false;
             locNumber = 0;
             loadLocation(kfg);
+            restoreActorVars(g.vars);
             go(size_t(std::max(g.view(), 1) - 1));
             say("loaded " + path);
             return true;

@@ -518,7 +518,15 @@ Variables (offset in the 144-byte block = address − `0x1cafa2`):
 | 0x52 | u16 | the weapon's `INVE0001.HNM` frame, copied from the object's details +0x1d |
 | 0x51..0x5f | 5 × {u8 object, u16 frame} | what you wear, each with the `INVE0001.HNM` frame drawn on your figure: +0x51 the weapon in hand (the frame is the object's details +0x1d, e.g. Curved Sword 10), +0x54 the shield (details +0x17 flag, +0x1a u16 protection), +0x57, +0x5a, +0x5d the armour (details +0x12 flag, +0x15 u16 protection) |
 | 0x4F | u16 | changes whenever something is taken (15 → 7 for the sword, 15 → 0 for the bone); meaning unknown |
-| 0x01, 0x13, 0x17 | | also changed when taking and equipping the Curved Sword; meaning unknown |
+| 0x04 | u8 | the location's character is present (`0x1cafa6`; record +0x2b bit 0 clear) |
+| 0x13 | u32 | the main-loop mode when the menu was opened (`0x19599`; 1 playing, 3 in the satchel), put back on leaving it (`0x1ac26`): 0 sends the game back to its start-up (the logos) |
+| 0x17 | u32 | the weapon class when the menu was opened, put back into +0x41 on leaving it |
+| 0x1b | u16 | the cursor type when the menu was opened (8 default, 11 the menu corner, 3 forward) |
+| 0x1d | u32 | that cursor's animation (`0x1c477b`, an entry of table `0x1c4583`) as a run-time address: the program's address + where DOS/4GW loaded it (0x15b000 or 0x177000 in the saves seen). The cursor code reads its frames through it (`0x196ae`); 0 makes it read low memory as frame numbers and crash ("Illegal read from 1000000"). It is replaced when the cursor type changes, so the port writes cursor 11 (the menu corner) with the 0x15b000 address, which is safe for any load base. |
+| 0x37, 0x39 | u16 | `TMP.GAM`'s start view (69) and number of locations (124) (`0x1cafd9`, `0x1cafdb`) |
+| 0x4d | u16 | the cursor type (`0x1cafef`; 10 while in the menu) |
+| 0x66..0x7c | | the character's step: +0x66 point count, +0x68 path, +0x6a point, +0x6c / +0x70 u32 run-time addresses of what it aims at (the camera's x and z, the detour point, or a dropped object), +0x74 the object it throws, +0x76 / +0x77 fetch and step flags, +0x78 / +0x7a where it aims, +0x7c its mode |
+| 0x8b..0x8f | u8 | options: sound, music, subtitles (1 = off), speech; +0x8f in a special place |
 
 Object details +0x1c: u8 flag (8 = can be equipped), +0x1d u16 value, +0x1f u16 class. For example
 Staff 4/0, Curved Sword 10/3, Double-Headed Axe 7/6, Moon Mace 11/9.
