@@ -173,9 +173,11 @@ bool paySpell(Rng& r, World& w, int n) {
 }
 
 bool spellHits(Rng& r, const World& w, int l) {
-    int v = r.next(0x80);
+    // 0x1fac5: random(128) is drawn, but the game then compares the bound left in bx (128), not
+    // the number, with the record's +0x15: only a character with more than 128 is ever hurt.
+    r.next(0x80);
     int res = l >= 1 && size_t(l) <= w.monsters.size() ? w.monsters[size_t(l - 1)][0x15] : 0;
-    return v < res;
+    return 0x80 < res;
 }
 
 int spellDamage(Rng& r, World& w, int n) {

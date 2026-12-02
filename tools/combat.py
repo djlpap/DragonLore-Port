@@ -154,8 +154,10 @@ class Game:
         return True
 
     def spell_hits(self, rng, location):
-        """0x1fac5: random(128) < the character's record +0x15."""
-        return rng.next(0x80) < self.monsters[location - 1][0x15]
+        """0x1fac5: random(128) is drawn, then 128 (the bound still in bx, not the number) is
+        compared with the character's record +0x15: only above 128 is it hurt."""
+        rng.next(0x80)
+        return 0x80 < self.monsters[location - 1][0x15]
 
     def spell_damage(self, rng, n):
         """0x1fb68 / 0x1fbcb."""

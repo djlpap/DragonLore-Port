@@ -118,7 +118,10 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   --bars        with walk (and dragonlore): enhanced, not in the original: life and mana bars (F2 toggles)
   --hold N      with walk: start holding object N
   F11, Alt+Enter   fullscreen on/off (dlview and dragonlore)
-  --weapon N    with walk or fight: put weapon class N in the player's hand (255 = Spell Book)
+  --weapon N    with walk, fight or game --goto: put weapon class N in the player's hand
+                (255 = Spell Book, 32 = the cow on its rope)
+  --global N=V  with walk or game --goto: set script variable N (1-based) to V, e.g. --global 2=1
+                as after taking the cow, so NICH door 2 (view 157) lets it through to PAT1
   --spells MASK with walk: the spells known (script global 15, 0xff = all)
   --spell N     with fight: cast spell N each round instead of striking
   --save FILE   use a save game's position and state (walk, run)

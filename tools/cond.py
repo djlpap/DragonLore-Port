@@ -91,7 +91,7 @@ def parse_file(d, warnings=None):
 # A '?' marks a meaning that is a guess. Args are u16; locations are 1-based
 # TMP.GAM numbers, objects are SMALLENG.BIN item numbers.
 NAMES = {
-    0: ('never (empty rule)', None),   # only in empty placeholder rules; no handler exists
+    0: ('never (empty rule)', 'nothing (no handler)'),   # only in empty placeholder rules; no handler exists
     1: ('holding object {0} on the cursor (0 = anything)', 'put object {0} on the cursor'),
     2: ('object {0} is gone (state 0)', 'remove object {0} (state 0)'),
     3: ('door {1} of location {0} is closed', 'close door {1} of location {0}'),
@@ -111,8 +111,8 @@ NAMES = {
     17: ('VID {1} of location {0} on', 'turn VID {1} of location {0} off'),
     18: ('VID {1} of location {0} off', 'turn VID {1} of location {0} on'),
     19: ('always', 'the object is used up'),
-    20: (None, 'op20 {0} (monster/combat?)'),
-    21: (None, 'op21 {0}'),
+    20: (None, 'talk to character {0}'),
+    21: (None, 'say line {0}'),
     23: ('never', 'the character here comes back'),
     24: ('the character here is away', 'the character here leaves'),
     25: ('object {0} in its place (state 3)', 'put object {0} back in its place (state 3)'),
@@ -139,11 +139,11 @@ NAMES = {
     46: (None, 'the character here dies'),
     47: ('holding something and global {0} < {1}', None),
     48: ('holding an equippable object', None),
-    49: (None, 'balance? - {0}'),
-    50: (None, 'balance? + {0}'),
+    49: (None, 'balance - {0}'),
+    50: (None, 'balance + {0}'),
     51: (None, 'the final trial'),
-    52: ('balance? < {0}', None),
-    53: ('balance? > {0}', None),
+    52: ('balance < {0}', None),
+    53: ('balance > {0}', None),
     54: (None, 'two characters answer (random order)'),
     55: (None, 'place the witnesses in the trial hall'),
     56: ('object {0} not in its place', None),

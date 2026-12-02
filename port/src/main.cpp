@@ -1504,7 +1504,16 @@ struct Walk : Mode {
         if (actor && !actor->dead()) actor->hitFlag = 1;
     }
     void swingTick() {
-        if (!swing.active() || !swing.step() || !swing.atHit()) return;
+        if (!swing.active()) return;
+        if (!swing.step()) {   // 0x18451: the swing is over: the weapon's COND.ARM script (0x1442e)
+            int wc = world.weaponClass;
+            if (wc >= 1 && size_t(wc) <= world.weapons.size() && world.weapons[size_t(wc - 1)][0]) {
+                ScriptResult r = runScript(world.armScripts, world.weapons[size_t(wc - 1)][0], world);
+                if (r.matched) apply(r, "weapon script");
+            }
+            return;
+        }
+        if (!swing.atHit()) return;
         placeActor();
         if (!actor || actor->dead() || !actorDraw.visible) return;
         const ScreenBox& b = actorDraw.box;
@@ -2554,6 +2563,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     bool smoothOption = true;
     std::string gotoOption;   // --goto LOCATION[:VIEW]
     std::vector<int> giveOptions;   // --give OBJECT (with --goto)
+    std::vector<std::pair<int, int>> globalOptions;   // --global N=V (test: a script variable, 1-based)
     struct Input { bool isKey; int x, y; std::string key; int wait = -1; };   // wait >= 0: run steps
     std::vector<Input> inputs;  // --click / --key / --wait, applied in order (headless)
     try {
@@ -2579,6 +2589,11 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             else if (a == "--no-smooth") smoothOption = false;
             else if (a == "--goto") gotoOption = value();
             else if (a == "--give") giveOptions.push_back(std::atoi(value().c_str()));
+            else if (a == "--global") {
+                int n = 0, v = 0;
+                if (std::sscanf(value().c_str(), "%d=%d", &n, &v) != 2) throw std::runtime_error("--global wants N=V");
+                globalOptions.push_back({n, v});
+            }
             else if (a == "--after") after = std::max(0, std::atoi(value().c_str()));
             else if (a == "--click") {
                 int x = 0, y = 0;
@@ -2908,6 +2923,9 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
                     for (auto& slot : w->world.inventory)
                         if (!slot) { slot = uint8_t(o); w->world.objects[size_t(o - 1)][0] = 1; break; }
                 }
+                if (weaponOption >= 0) w->world.weaponClass = weaponOption;   // test: a weapon in hand
+                for (auto [n, v] : globalOptions)
+                    if (n >= 1 && size_t(n) <= w->world.globals.size()) w->world.globals[size_t(n - 1)] = uint16_t(v);
             } else {
                 w->openMenu(1);
                 w->playBoot();
@@ -2918,6 +2936,8 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             auto w = std::make_unique<Walk>(res, name, mixer.get(), save.get());
             if (weaponOption >= 0) w->world.weaponClass = weaponOption;   // test: a weapon in hand
             if (spellsOption >= 0) w->world.globals[14] = uint16_t(spellsOption);   // test: known spells
+            for (auto [n, v] : globalOptions)
+                if (n >= 1 && size_t(n) <= w->world.globals.size()) w->world.globals[size_t(n - 1)] = uint16_t(v);
             if (!saveTo.empty()) w->savePath = saveTo;
             if (!saveDir.empty()) w->saveDir = saveDir;
             w->optBars = barsOption;

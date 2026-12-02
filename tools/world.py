@@ -19,7 +19,7 @@ def parse(d):
     w['monster_types'] = [d[p + 169 * i:p + 169 * (i + 1)] for i in range(n)]  # 169 bytes, MO\ name first
     p += 169 * n
     # 0x22fd4: per monster type, u16 c + c words, then 18 animation lists:
-    # u8 k, k x {u8 ?, u8 m (signed), |m| x 3 bytes}
+    # u8 k, k x {u8 frame, u8 m (signed), |m| x 3 bytes}
     anims = []
     for _ in range(n):
         c = u16(d, p); p += 2 + 2 * c

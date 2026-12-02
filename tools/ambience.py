@@ -12,7 +12,7 @@ from combat import Rng
 
 def parse(d):
     """Per location (124): 48 NUL-terminated names, then 4 channels: a 6-byte header
-    (u8 kind: 1 = random, u8 ?, u8 off, u8 handler, u8 ?, u8 interval in timer ticks) and
+    (u8 kind: 1 = random, u8 -, u8 off, u8 handler, u8 -, u8 interval in timer ticks; the - bytes are never read) and
     16 (random) or 64 entries, each a single 0 byte or {u8 sound, u8 volume, u8 extra}
     (extra = chance in % for a random channel)."""
     p, out = 0, []

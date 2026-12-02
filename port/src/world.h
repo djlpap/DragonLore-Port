@@ -152,6 +152,7 @@ struct World {
     // casting and for the impact) and VARIABLE.MAN {cost, damage, ?, COND.MAN script}.
     std::vector<struct Spell> spells;
     std::vector<std::array<int, 4>> spellTable;
+    std::vector<std::vector<ScriptRule>> armScripts;   // COND.ARM, run when a swing ends (VARIABLE.ARM +0)
     std::vector<std::vector<ScriptRule>> manScripts;   // COND.MAN   // "DAGE0001.HNM" (in AR\\)
     // Combat requests from scripts, picked up by the game loop (see combat.h).
     bool requestAttack = false;   // opcode 59: the character here attacks

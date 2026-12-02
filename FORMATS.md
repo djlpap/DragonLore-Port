@@ -70,21 +70,25 @@ These are the animated dragon cursors (look, talk, take, use, sword and so on) a
 
 ## Text
 - `SMALLxxx.BIN` ✅: a table of `(u16 string_offset, u16 x, u16 y, u16 0)` followed by `u16 length` + text strings, drawn at (x, y) as their top left (`0x1624d`), glyph values + 0x5d: 1..4 LIFE, MANA, WISDOM, VIOLENCE (the stats screen), then object n's name at n + 4 (at 110, 20).
-- `DRAGxxx.BIN` 🟡: dialogue. It starts with `u16 ?, u16 n_strings`, then `n` × (`u16 length` + text), then bytecode (most likely a conversation tree). The structure after that is not decoded yet.
+- `DRAGxxx.BIN` ✅: dialogue, per character its lines and their voices; see "Dialogue".
 
-## Game logic: state tables and scripts 🟡
+## Game logic: state tables and scripts ✅
 - `VARIABLE.{OBJ,BLK,VID,POR,MON,ARM,MAN,INV,VAR}`: starting state (see the save game section and below).
-- `COND.{POR,BLK,VID,OBJ,ARM,MAN,INV}`: condition/action scripts ✅ format, 🟡 meaning.
+- `COND.{POR,BLK,VID,OBJ,ARM,MAN,INV}`: condition/action scripts ✅ (what runs each one: the table below).
 - `COND{CLIC,TAPE,HIT,VEC,DEAD}.MON`: monster scripts in the same format ✅. `CONDCLIC.MON` runs
-  when you click a character; the script number is the character record's u16 at +0x0f.
-- `VARIABLE.MON` ✅ layout / 🟡 fields: characters ("monsters"), loader `0x2414a`:
+  when you click a character; the script number is the character record's u16 at +0x0f. `CONDVEC.MON` is
+  loaded too (`0x1bb30`) but is empty (2 bytes, no scripts).
+- `VARIABLE.MON` ✅: characters ("monsters"), loader `0x2414a`:
   `u16 n` (124, one per location), n × 45 bytes; in memory and in saves each record is padded with
   zeros to 131 bytes. +0x00 u8 character type (1-based `TMP.GAM` monster type, e.g. 8 =
   `FARM0001.HNM`; 0 = nobody), +0x0f u16 click script (`CONDCLIC.MON`), +0x1e u8 number of carried
   objects, +0x1f..+0x22 carried objects (the first is also its weapon in a fight), +0x23 u16
   `CONDTAPE.MON` script (it hit the player), +0x25 u16 `CONDHIT.MON` script (the player hit it),
-  +0x29 u16 `CONDDEAD.MON` script (it died), +0x11..+0x1d u8 stats (copied to `0x1ca5f9`..: +0x11
-  life, +0x12 maximum life, +0x13 skill, +0x15 resistance to magic ?, the rest ❌), +0x1a u8
+  +0x29 u16 `CONDDEAD.MON` script (it died), +0x11..+0x1d u8 stats (copied as words to `0x1ca5f9`..`0x1ca60f` by `0x13168`
+  and written back by `0x13065`): +0x11 life, +0x12 maximum life, +0x13 skill, +0x15 what a spell
+  must beat (see "Magic"). The others come in equal pairs in `VARIABLE.MON` (+0x13/+0x14,
+  +0x15/+0x16, +0x18/+0x19, +0x1b/+0x1c, like life and its maximum) but the game only loads and
+  stores them: no code reads +0x12, +0x14, +0x16..+0x19 or +0x1b..+0x1d. +0x1a u8
   behaviour mode (`0x1cb01e`, see "Character behaviour"). In memory and saves the record also keeps
   where the character is (`0x13065` writes it on leaving the location and on saving, `0x13168` reads
   it back): +0x01 u8 state (`0x1ca63d`), +0x02 path, +0x03 point, +0x04 facing, +0x05 s16 x and
@@ -92,7 +96,8 @@ These are the animated dragon cursors (look, talk, take, use, sword and so on) a
   u16 is the size of a stack of saved states at +0x2f, 12 bytes each, pushed when a fight starts
   (`0x13de0`): {u8 mode, u8 state, u16 counter, s16 z, u8 animation, u8 facing, s16 x, s16 z}
   (e.g. the farmer's idle state 21 at -437, -4073 in a save made as his fight began).
-  +0x2b u16 flags (bit 0 cleared when combat starts). The farmer is in `CAB1` (54), carrying
+  +0x2b u16 flags: bit 0 = away (opcodes 23 / 24, `0x15301` / `0x15350`; `0x13188` reads it on
+  entering); characters 25, 69, 70 and 99 start away. +0x27 u16 is 0 everywhere and never read. The farmer is in `CAB1` (54), carrying
   objects 31 and 41 that his script hands over. Position fields (`0x13168`): +0x02 u8 path
   (1..5, KFG block g0), +0x03 u8 point on it, +0x04 u8 facing, +0x09 s16 x, +0x0b s16 height
   above the floor (150 for the farmer), +0x0d s16 z. With a path, x, z and facing come from the
@@ -121,7 +126,10 @@ Which script runs (the script number is a u16 in the record):
 | clicking an obstacle | `VARIABLE.BLK` bytes 1–2 | `COND.BLK` | `0x1458b` |
 | clicking a VID hotspot | `VARIABLE.VID` bytes 1–2 | `COND.VID` | `0x146d5` |
 | taking / using an object | object record bytes 7–8 | `COND.OBJ` | `0x143e2`; then the object goes to the cursor unless opcode 30 ran |
-| weapons, monsters, items in the satchel | `ARM`, `MON`, `INV`, `MAN` tables | `COND.ARM`, `.INV`, `.MAN`, `COND*.MON` | `0x1442e`–`0x146aa` ❌ |
+| a swing of the weapon in hand ending | `VARIABLE.ARM` +0 of the weapon class | `COND.ARM` | `0x18451` → `0x1442e` (not with magic or an empty hand) |
+| clicking, hitting, being hit by, killing the character | `VARIABLE.MON` +0x0f, +0x25, +0x23, +0x29 | `CONDCLIC`, `CONDHIT`, `CONDTAPE`, `CONDDEAD.MON` | see "Character behaviour" and "Combat" |
+| using an object on your head | `VARIABLE.INV` entry 0, then the location's | `COND.INV` | `0x1a5ed` |
+| a spell ending | `VARIABLE.MAN` +6 | `COND.MAN` | `0x14668` |
 
 `COND.VID` (also on the CD, byte for byte) contains a 1 KB block of junk (mostly zeros) between
 scripts 41 and 42, at offset 3290. Running the game's loader (`0x23ebb`) under the emulator shows
@@ -172,11 +180,11 @@ Opcodes. "a, b, c" are the arguments; locations are `TMP.GAM` numbers, objects a
 | 46 | – | the character here dies (combat event 7) |
 | 47 | holding something and global a < b | – |
 | 48 | holding an equippable object | – |
-| 49 / 50 | – | balance? − a / + a (0..256) |
+| 49 / 50 | – | balance − a / + a (0..256; towards VIOLENCE / towards WISDOM) |
 | 51 | – | the final trial (see "The trial") |
 | 54 | – | characters 24 and 23 answer in an order picked by random(256) > 128, setting global 35 bit 8 or 16 (`0x14f12`) |
 | 55 | – | the witnesses appear in the trial hall (location 50, obstacles 1..10, `0x14887`) |
-| 52 / 53 | balance? < a / > a | – |
+| 52 / 53 | balance < a / > a | – |
 | 56 | object a not in its place | – |
 | 57 / 58 | – | life + a (up to the maximum) / life = 0 |
 | 59 | – | the character here attacks (unless dead) |
@@ -185,11 +193,11 @@ Opcodes. "a, b, c" are the arguments; locations are `TMP.GAM` numbers, objects a
 | 62 | – | skip the next rule |
 
 Variables used by scripts (offsets in the save's 144-byte block): life +0x23, maximum life
-+0x25, the 0..256 "balance?" meter +0x33 (starts at 128; giving the farmer his bowl adds 10, so it
-looks like the Wisdom/Force balance Chen Lai talks about), object on the cursor +0x4b (with the holding flag
++0x25, the 0..256 balance +0x33 between VIOLENCE (0) and WISDOM (256), drawn on the stats screen
+(starts at 128; giving the farmer his bowl adds 10), object on the cursor +0x4b (with the holding flag
 at +0x00).
 
-## Combat ✅ rules, weapon animations and magic / 🟡 the character's moves
+## Combat ✅ (the character's moves: "Character behaviour")
 Python reference `tools/combat.py`, port `port/src/combat.*`; `dlview fight LOC.KFG` and `combat.py`
 print the same blow-by-blow report.
 
@@ -206,8 +214,12 @@ print the same blow-by-blow report.
   carried object (details +0x1c flag, +0x1f class), else 20 (255 in location 46), + random(its skill
   / 5), less the armour (+0x5d) and shield (+0x54) protection; never below 0. Life reaching 0 ends
   the game (main-loop mode 7).
-- **`VARIABLE.ARM`** (loader `0x24285`): `u16 n` (33), n × {u16 kind ?, u16 damage, u16 ?, u16 reach}
-  by weapon class; reach (2000 or 3000) is compared with the character's x and z distance from the camera.
+- **`VARIABLE.ARM`** (loader `0x24285`): `u16 n` (33), n × {u16 `COND.ARM` script, u16 damage,
+  u16 (equal to the damage except class 5, 15 against 10; never read), u16 reach} by weapon class.
+  The script (1 for most weapons, 3 for class 7, 2 for class 29, 0 for none) runs each time a swing
+  ends (`0x18451` → `0x1442e`): in `BRUC` (98) any weapon plays animation 104 and leads to `BROC`
+  (77) view 45, and class 7 in `TUNE` (105) view 13 clears obstacle 1 and plays animation 230. The
+  damage (+2) is used for the player's blows and the character's (`0x1fc75`); reach (2000 or 3000) is compared with the character's x and z distance from the camera.
 - **Weapon records** (`TMP.GAM`, 113 bytes, by class, `0x1b302f`): `char name[13]` (`AR\` animation),
   at +0xd four swing zones {u16 first frame, u16 frames, s16 x, y, w, h}: a click inside a zone starts
   that swing (`0x183b7`); at +0x3d four {u16 hit frame, s16 x, y, w, h}: on the frame where frame + 2
@@ -258,7 +270,9 @@ print the same blow-by-blow report.
   location's bounds (g0 +2..+8) it bursts in the air (`0x17a8e`). Other spells play once, 880
   units ahead. Spell frames are drawn like characters (`0x16c42`, `0x237ca`) with their depth
   increased by a bias that starts at 256 and drops by 2 each cast (`0x1ca66f`). A struck
-  character is hurt if random(128) < its record +0x15 (`0x1fac5`); the damage is the spell's
+  character is hurt only if its record +0x15 is above 128 (`0x1fac5`: random(128) is drawn, but the
+  code then compares the bound still in `bx`, 128, not the number; of the 35 characters only
+  `MAGO` in location 46 and `EVER` in 99 have 255 there, so spells hurt no one else); the damage is the spell's
   damage + random(magic skill +0x2f / 5), and +0x29 and +0x31 rise by 1 (`0x1fbcb`). Then the
   spell's `COND.MAN` script runs (`0x14668`): Float crosses location 105, Teleport is the
   special trip to 123, Wind opens a door in the labyrinth, Fire burns an obstacle in location 63.
@@ -344,7 +358,8 @@ Python `tools/ambience.py`, port `port/src/ambience.*`; `dlview ambience LOC.KFG
 per location (124):
   48 x NUL-terminated name (an SD\ file: .MUS music or .VOC; "" = unused, a single 0 byte)
   4 channels:
-    u8 kind (1 = random), u8 ?, u8 off (1 = silent), u8 handler, u8 ?, u8 interval (timer ticks)
+    u8 kind (1 = random), u8 -, u8 off (1 = silent), u8 handler, u8 -, u8 interval (timer ticks)
+    (the 6 bytes are copied as they are, `0x1be7d`; bytes 1 and 4 are never read)
     16 entries (random) or 64 (sequence), each a single 0 byte or {u8 sound (1-based), u8 volume 0..127, u8 extra}
 ```
 - On entering a location (`0x20459`) whose names are not all empty (`0x206af`), its ambience
@@ -389,13 +404,13 @@ per location (124):
   main loop ends and the game quits to DOS (`0x11024`). On a loss: character 8 line 21,
   `A4\DOLCUT.HNM` (animation 0xd6), main-loop mode 7, the main menu.
 
-## Dialogue ✅ text, voices and lip-sync / 🟡 the rest
+## Dialogue ✅
 `DRAGENG.BIN` (also `DRAGFRA`, `DRAGGER`, `DRAGSPA`; chosen by the language setting at `0x1f7e6`).
 Loader `0x1f848`, parsers `0x166b9` / `0x166e3`. Reader: `tools/dialogue.py`, `port/src/dialogue.*`.
 ```
 u16 n_characters (29), then per character (numbered as the TMP.GAM heads):
   lines: u16 n, n x {u16 length, text (cp437)}
-  nodes: u16 n (= lines), n x {u16 k, u16 voice, 8 bytes ?, k x 4 bytes ?}
+  nodes: u16 n (= lines), n x {u16 k, u16 voice, 8 bytes, k x 4 bytes}
 ```
 - `voice` is a 1-based index into the `TMP.GAM` voice list. The clip is `L` + language letter +
   `\` + name (`LE\VOXAF01.VOC` for English, `0x16580`), and its lip-sync is the `.PLS` with the
@@ -414,7 +429,8 @@ u16 n_characters (29), then per character (numbered as the TMP.GAM heads):
 - During a conversation the scene stays behind the head in black and white (the head's frames
   are transparent around it, palette 1..78) and the subtitle is at the top of the screen in
   yellow (from screenshots of the original).
-- ❌ The node's other header bytes and its k × 4-byte entries.
+- Of a node the game reads only the voice (`0x125a3`, `0x1654e`); the loader (`0x166e3`) keeps the
+  other 8 bytes and the k × 4-byte entries but no code looks at them.
 
 ## Dropped objects ✅ (`0x168ce`, `0x15c09`)
 A right-click while holding an object drops it into the scene. Not where the location is in the
@@ -476,7 +492,7 @@ per-location lists.
   collision map's memory (`0x22f1b`) to load `AM\A<number>.SND`, which is not on the CD; the map
   stays blank (all walkable) until the location is entered again.
 
-## Save games (`DRAGON.S1`–`S4`) ✅ layout and writing / 🟡 meaning
+## Save games (`DRAGON.S1`–`S4`) ✅
 Writer at `0x1aed2`, reader at `0x1af6b`. A save is the game variables plus the live copies
 of the `VARIABLE.*` tables, in this order (offsets for the 27,377-byte saves seen so far).
 
@@ -500,10 +516,10 @@ in locations that have none.
 | 7554 | 747 | `VARIABLE.BLK` | same per-location layout as the file (5-byte records) |
 | 8301 | 680 | `VARIABLE.VID` | 3-byte records |
 | 8981 | 1218 | `VARIABLE.POR` | doors, 6-byte records |
-| 10199 | 2 + 131 × 124 | `VARIABLE.MON` (expanded) | ❌ |
+| 10199 | 2 + 131 × 124 | `VARIABLE.MON` (expanded) | characters, see "Game logic" (the 45-byte record, then where it is and its stack) ✅ |
 | 26445 | 2 + 8n | `VARIABLE.ARM` | weapons, see "Combat" ✅ |
-| 26711 | 80 | `VARIABLE.MAN` | spells, see "Magic" (the file has 2 more bytes in front) ✅ |
-| 26791 | 2 + 2 × 124 | `VARIABLE.INV` | ❌ |
+| 26711 | 80 | `VARIABLE.MAN` | spells: the file's first 80 bytes, as loaded (see "Other") ✅ |
+| 26791 | 2 + 2 × 124 | `VARIABLE.INV` | `COND.INV` script per location, entry 0 = anywhere (see "Using objects on yourself") ✅ |
 | 27041 | 2 + 2n | globals | `u16 n` (42) words; `VARIABLE.VAR` holds their names |
 | 27127 | varies | per-location lists | `u16 n` (124), per location `u16 m` + m × 16 bytes: the objects dropped there (see "Dropped objects") ✅ |
 
@@ -525,8 +541,15 @@ Variables (offset in the 144-byte block = address − `0x1cafa2`):
 | 0x51 | u8 | equipped object number (0 = none) |
 | 0x52 | u16 | the weapon's `INVE0001.HNM` frame, copied from the object's details +0x1d |
 | 0x51..0x5f | 5 × {u8 object, u16 frame} | what you wear, each with the `INVE0001.HNM` frame drawn on your figure: +0x51 the weapon in hand (the frame is the object's details +0x1d, e.g. Curved Sword 10), +0x54 the shield (details +0x17 flag, +0x1a u16 protection), +0x57, +0x5a, +0x5d the armour (details +0x12 flag, +0x15 u16 protection) |
-| 0x4F | u16 | changes whenever something is taken (15 → 7 for the sword, 15 → 0 for the bone); meaning unknown |
+| 0x4F | u16 | the satchel slot under the mouse, 1-based (`0x19bb8` via `0x19e12`; 0 = none, cleared when something goes to the cursor); hence 15 → 7 for the sword, 15 → 0 for the bone |
+| 0x01 | u8 | 1 = the character is frozen: its steps are skipped (`0x1cafa3`, `0x1285d`) |
 | 0x04 | u8 | the location's character is present (`0x1cafa6`; record +0x2b bit 0 clear) |
+| 0x06 | u8 | the character's blow landed on you (`0x1cafa8`, `0x1f97c`) |
+| 0x07 | u8 | a blow or spell reached the character: 1 pending, 2 handled (`0x1cafa9`, `0x13895`) |
+| 0x08, 0x09, 0x0a | u8 | the character is within its reach of the camera, within 4 × reach (may be talked to), and within 100 of what it fetches (`0x1370e`, `0x13754`, `0x1379d`) |
+| 0x0c | u8 | a swing is under way (`0x1cafae`, `0x1843a`) |
+| 0x47 | u32 | the spell being cast, 1..9 (`0x1cafe9`, set by `0x17706`) |
+| 0x62, 0x64 | u16 | the swing's frame counter and its `AR\` frame (`0x1cb004`, `0x1cb006`, `0x17d25`) |
 | 0x13 | u32 | the main-loop mode when the menu was opened (`0x19599`; 1 playing, 3 in the satchel), put back on leaving it (`0x1ac26`): 0 sends the game back to its start-up (the logos) |
 | 0x17 | u32 | the weapon class when the menu was opened, put back into +0x41 on leaving it |
 | 0x1b | u16 | the cursor type when the menu was opened (8 default, 11 the menu corner, 3 forward) |
@@ -545,20 +568,27 @@ Object states (byte 0 of the 11-byte record), from saves taken before and after 
   Taking the Bone changed it from 3 to 1 and put object 20 in slot 7.
 - 2 = taken but not in the satchel: taking and equipping the Curved Sword changed it from 3 to 2.
   55 objects already have state 2 at the start of the game.
-- 0, 4 and 5 also occur; meaning unknown.
+- 5 = held: on the cursor (`0x1a314`, `0x1a353`), or given to a character (opcode 45, `0x15091`;
+  a character picking one up, `0x13460`).
+- 4 = lying where it was dropped, in a location's dropped-object list (`0x1690d`, `0x16b14`; also
+  when a script gives an object and the satchel is full, `0x15466`). 10 objects start in this state.
+- 0 = not in the game (yet, or any more): opcode 2 removes an object this way and scripts bring
+  them in later; 8 objects start so (the Spell Book, 43, among them).
 
 `VARIABLE.OBJ` holds the starting values: `u16 n` (142), n × 11-byte states, n × 41-byte details
-(same layouts as in the save), then 1,278 bytes not decoded yet.
+(same layouts as in the save), then 142 NUL-terminated names, one per object, of the sprite it came
+from in Cryo's tools (`cab1.S01`, … `NULE.S08`; 1,278 bytes). The loader (`0x24755`) stops before
+them.
 
 Object numbers match the item names in `SMALLENG.BIN` (4 labels, then the items: 1 = A Wooden
 Shield, 2 = A Staff, …, 5 = Curved Sword) and the sprites in `CURSOR.BIN`.
 
-## Location (`*.KFG`, e.g. `OBRG.KFG` = the tavern) ✅ views and navigation / 🟡 the rest
+## Location (`*.KFG`, e.g. `OBRG.KFG` = the tavern) ✅
 A KFG file holds one location as a set of pre-rendered viewpoints ("nodes").
 The game builds the name by patching the `CAB1.KFG` template at `0x1c095`.
 ```
 u16 header_size, then u32 table (offsets are absolute in the file):
-  [0] g0: u32 size + data: character paths and the location scale (below)   ✅ paths / ❌ the rest
+  [0] g0: u32 size + data: character paths, the bounds and the location scale (below)   ✅
   [1] g1: u32 size + data, loaded at 0x30414: the navigation table (below)    ✅
   [2] g2: u32 size + data: the collision map, 8000 bytes (below)              ✅
   [3] 0
@@ -573,7 +603,7 @@ u16 header_size, then u32 table (offsets are absolute in the file):
                      u16 size, u16 x, u8 y, u8 -, u16 w, u8 h, u8 -, w*h raw pixels (0 = transparent)
                      drawn while the object's state is 3 (0x1b5dc, 0x1b9f1)               ✅
   +12 obstacles      u16 n, n x {u16 VARIABLE.BLK entry, u32 file offset, u16 size}, then data:
-                     u16 frames, frames x {u16 offset, u16 ?}; frame: u16 size, u16 x, u8 y,
+                     u16 frames, frames x u32 offset (the game reads the low word, `0x1ba64`); frame: u16 size, u16 x, u8 y,
                      u8 -, u16 w, u8 h, u8 -, packed image (HSQ or RLE/LZ) at +10
                      drawn while the BLK entry is active; frame = BLK record byte 4 (1-based,
                      0 or too large = 1) (0x1b643, 0x1ba34)                               ✅
@@ -605,12 +635,17 @@ Colours 16–95 come from the interface palette (`0x1ca732`), not from the KFG.
 ### Character paths (block g0) ✅
 Loader `0x1c5d5`:
 ```
-u16 n, s16 bounds[4], 8 bytes ?, n x u16 size, then the data those sizes cover   ❌
+u16 n, s16 bounds[4], 8 bytes, n x u16 size, then the data those sizes cover
+    (the loader skips the 8 bytes and the sized data, `0x1c607`..`0x1c61b`)
 5 x path, each present only if its u16 number matches (1..5):
     u16 number, u16 count, count x 16-byte point:
-      u16 a ?, u16 state, u16 map x ?, u16 map y ?, s16 x, s16 z, 4 x 0
+      u16, u16 state, u16, u16, s16 x, s16 z, 4 x 0
+      (only the state, x and z are read, `0x132de`; the other words look like map coordinates)
 u32 scale (low word; 0 means 0x4000), u8 flag (0x1ca44b)
 ```
+The flag is overwritten as soon as the location opens (`0x1c188`): 1 only if a `<name>.KF` file
+opens, from which each view is then read through an 8-byte index (`0x1c778`), else 0. Neither CD has
+`.KF` files, so from the CD it is always 0 and the views come from the KFG.
 Paths are copied to `0x1bb267` (0x322 bytes each, pointers at `0x1b301b`). Positions in the file
 are in location units; the engine multiplies camera and path coordinates (and overlay depths when
 it compares them) by `0x4000 / scale` (CAB1: scale 4006, about x4.1). A character's `state` at a
@@ -621,7 +656,8 @@ values play an animation (below). The character faces `(state + 4) & 7`.
 ### Characters in a view ✅
 Python reference `tools/actors.py`, port `port/src/actors.cpp`; `dlview actors LOC.KFG` and
 `actors.py` print the same report.
-- **Frames** (`0x134c7`): the 169-byte `TMP.GAM` monster type holds u16 +0x0d ?, u16 +0x0f walking
+- **Frames** (`0x134c7`): the 169-byte `TMP.GAM` monster type holds u16 +0x0d reach (see "Character
+  behaviour"), u16 +0x0f walking
   speed, then at +0x11 a (u16 first frame, u16 count) pair per animation 1..38. Frame numbers are
   1-based in `MO\<type>.HNM` (index = number - 1). Animations 1, 7 and 14 have `count` frames for each
   of 8 directions: frame = first + count x direction + counter, where direction =
@@ -734,9 +770,9 @@ over the view's hotspots; the first hotspot under the mouse wins:
 
 | Order | Pattern | Kind | Meaning |
 |---|---|---|---|
-| 1 | p10 = FF | video | `VARIABLE.VID` entry p11 (table `0x1c3ee3`, handler `0x146d5`) ❌ |
-| 2 | p9 = 0 and p10 = 0 | object | `VARIABLE.OBJ` object p11 (table `0x1c3ed7`) ❌ |
-| 3 | p9 = FF | obstacle | `VARIABLE.BLK` entry p11 (table `0x1c3edf`); only active while its state byte is non-zero. Its sprite comes from the view's +12 list, e.g. the spider webs on the road in `CARU` ❌ (what clicking does) |
+| 1 | p10 = FF | video | `VARIABLE.VID` entry p11 (table `0x1c3ee3`): its `COND.VID` script (handler `0x146d5`); see "Cursors" for when it is active |
+| 2 | p9 = 0 and p10 = 0 | object | `VARIABLE.OBJ` object p11 (table `0x1c3ed7`), active while the object's state is 3: its `COND.OBJ` script, then it goes to the cursor |
+| 3 | p9 = FF | obstacle | `VARIABLE.BLK` entry p11 (table `0x1c3edf`); only active while its state byte is non-zero and only with an object held. Its sprite comes from the view's +12 list, e.g. the spider webs on the road in `CARU`; clicking runs its `COND.BLK` script (`0x1458b`) |
 | 4 | p12 = FF, p10 = p11 = 0 | door | `VARIABLE.POR` door p9 (table `0x1c3ee7`): if the door's state is 0, go to its view/location/animation (handler `0x1980e`); a closed door shows the default cursor |
 | 5 | p11 = p12 = 0 | move | go to view p9 in location p10 (0 = this one), playing animation p13 first if non-zero (handler `0x1979b`) |
 
@@ -813,8 +849,9 @@ FABn: 4 bytes; FAB2+: 4 bytes; FAB3: u32
 ## Characters, voices and lip-sync ✅
 - `MO\*.HNM`: old-style HNM, full-body character animation (e.g. FARM, 356 frames).
 - `LP\*.LIP`: old-style HNM, close-up talking-head frames (e.g. DADY, 45 frames).
-- `LE\*.VOC`: voice line. The matching `LE\*.PLS` is `u32 fps (15), u32 n, n x {u8 mouth 1..6, u8 ?, u16 0}`.
-  The frame count matches the VOC length exactly. How the mouth value maps to a LIP frame is still ❌.
+- `LE\*.VOC`: voice line. The matching `LE\*.PLS` is `u32 fps (15), u32 n, n x {u8 mouth 1..6, u8 variant, u16 0}`.
+  The frame count matches the VOC length exactly. Byte 1 is the variant; how the mouth and the variant
+  pick a LIP frame is under "Dialogue".
 - `SD\*.SND`: character sound bank, `u16 n, n x {u32 offset, u32 size}`, each entry a complete VOC file.
 
 ## Folders on the CD
@@ -837,17 +874,18 @@ DRAGON1 has 1,648 files and DRAGON2 has 1,513. 1,282 names are on both; the 225 
 - `TRIG` ✅: sine/cosine table, 1,025 × (s16 sin, s16 cos) in 1.14 fixed point over a full circle.
 - `*.VOC`: standard Creative Voice files (22,222 Hz 8-bit for the voices).
 - `AMBI.BIN` ✅: music and background sounds per location; see "Ambience".
-- `VARIABLE.POR` ✅ (doors) and `VARIABLE.BLK` ✅ (layout only): per-location tables, loaders at `0x23f9a` and `0x245e9`:
+- `VARIABLE.POR` ✅ (doors) and `VARIABLE.BLK` ✅: per-location tables, loaders at `0x23f9a` and `0x245e9`:
   ```
   u16 n_locations (124), then per location: u16 k, k x u16 (skipped by the loader), k x record
-  POR record (6 bytes): u8 state (0 = open), u8 ?, u8 ?, u8 view, u8 location, u8 animation
-  BLK record (5 bytes): u8 state (non-zero = obstacle present), u8 ?, u8 ?, u8 ?, u8 frame to draw
+  POR record (6 bytes): u8 state (0 = open), u16 `COND.POR` script (`0x14563`), u8 view, u8 location, u8 animation
+  BLK record (5 bytes): u8 state (non-zero = obstacle present), u16 `COND.BLK` script (`0x145ab`),
+                        u8 (never read), u8 frame to draw
   ```
   These hold the starting values for a new game; save files hold the live state.
 - `TMP.GAM` ✅: the world table, loaded at `0x1bc3b`; parser `tools/world.py`. In order:
   - `u16` start location (54), `u16` start view (69), `u16 n` (124), then `n` × 13-byte location
     names (`OBRG.VUE` is 64).
-  - `u16 ?, u16 m`, then `m` × 13-byte animation names (`A4\`, 255).
+  - `u16` (0, skipped by the loader), `u16 m`, then `m` × 13-byte animation names (`A4\`, 255).
   - `u16 t` (32) × 169-byte monster types (`MO\` file name, then the animation table described
     under "Characters in a view"), then per type
     (`0x22fd4`) its sounds: `u16 c` + c words (numbers of loose sound files, for an installed game,
@@ -858,16 +896,20 @@ DRAGON1 has 1,648 files and DRAGON2 has 1,513. 1,282 names are on both; the 225 
     time), at volume ((65535 − 8·(|dx| + |dz|)) / 2, or 0x100 beyond) >> 8 from the camera (`0x230c2`).
   - `u16` (1,147) × 13-byte voice names (`VOXAF01.VOC`; dialogue voice numbers are 1-based).
   - `u16` (33) × 113-byte weapon records, by weapon class (see "Combat").
-  - `u16` (29) × 41-byte talking heads: `LP\` file name, 4 bytes ?, then at +0x11 six
+  - `u16` (29) × 41-byte talking heads: `LP\` file name, 4 zero bytes, then at +0x11 six
     (u16 first frame, u16 frames) pairs for the lip-sync.
   - `u16` (9) × 23-byte spells (count at `0x1ca69c`, pointers at `0x1b54e4`): `MN\` animation name
     (FLOT, FIRE, POIS, GLAC, HEAL, ELEC, POUS, VENT, TELE), then {u16 first frame, u16 frames} for
     the flight (or the whole spell) and for the impact (`0x17db9`; FIRE: 1, 10 and 10, 9), u16 0;
-    then 124 × 88 bytes, one per location (10,912 bytes): u16 ?, u16 n, n × {u16 sound number (the
+    then 124 × 88 bytes, one per location (10,912 bytes): u16, u16 n, n × {u16 sound number (the
     same numbering as the loose sound files of the character lists), u8 volume, u8 chance} - an
     older form of the per-location ambience. The game skips it: `0x231b6` walks the locations but
     overwrites its read pointer with a constant, and `AMBI.BIN` is used instead. ✅
-- `VARIABLE.MAN`: u16 0, then 10 × {u16 mana cost, u16 damage, u16 ?, u16 `COND.MAN` script} for
-  spells 1..9 (+ one spare), with no count (loader `0x244c6` takes it from `TMP.GAM`). FIRE: cost 5,
+- `VARIABLE.MAN`: u16 0, then 10 × {u16 mana cost, u16 damage, u16 (0, never read), u16 `COND.MAN`
+  script} for spells 1..9 (+ one spare), with no count (loader `0x244c6` takes it from `TMP.GAM`).
+  The game copies the file's first 80 bytes as 10 eight-byte entries from offset 0, then reads the
+  cost at entry n − 1 +2 (`0x1fae4`), the damage at entry n − 1 +4 (`0x1fcf9`) and the script at
+  entry n +0 (`0x14668`), which comes to the layout above read from offset 2. FIRE: cost 5,
   damage 5, script 8; GLAC: damage 40; HEAL: 10 (healing is not in the code found so far).
-- Not decoded yet: `xxxxxxxx.xxx*`.
+- `XXXXXXXX.XXX*`: entries of the archive index with a placeholder name (17 in `DRAGON1`, 8 in `DRAGON2`). The
+  game opens files by name, so it can never reach them; they are left alone.

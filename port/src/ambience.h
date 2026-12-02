@@ -9,8 +9,8 @@
 namespace dl {
 
 struct AmbienceChannel {
-    // Header (6 bytes): u8 kind (1 = random), u8 ?, u8 off (1 = silent), u8 handler
-    // (0 = cut and play, 1 = queue behind the playing sound), u8 ?, u8 interval (timer ticks).
+    // Header (6 bytes): u8 kind (1 = random), u8 (never read), u8 off (1 = silent), u8 handler
+    // (0 = cut and play, 1 = queue behind the playing sound), u8 (never read), u8 interval (timer ticks).
     int kind = 0, flag1 = 0, off = 0, handler = 0, byte4 = 0, interval = 0;
     struct Entry { int sound = 0, volume = 0, extra = 0; };   // sound 1-based, 0 = empty slot
     std::vector<Entry> entries;   // 16 for a random channel (extra = chance in %), 64 steps otherwise

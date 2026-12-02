@@ -119,6 +119,7 @@ World World::load(const Resources& res) {
     scripts("CONDHIT.MON", w.hitScripts);
     scripts("CONDDEAD.MON", w.deadScripts);
     scripts("COND.MAN", w.manScripts);
+    scripts("COND.ARM", w.armScripts);
     scripts("COND.INV", w.invScripts2);
     if (auto b = res.tryLoad("VARIABLE.INV")) {   // loader 0x2439f: u16 n, n x u16
         Span s(*b);
