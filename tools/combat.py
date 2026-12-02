@@ -136,7 +136,7 @@ class Game:
         return max(d, 0)
 
     def regenerate(self):
-        """0x1ab9c, about every 1.5 s: mana + 5, magic skill and skill + 1, up to their ceilings
+        """0x1ab9c, every 0.75 s (150 ticks of the 200 Hz timer): mana + 5, magic skill and skill + 1, up to their ceilings
         (+0x29, +0x31, +0x2d). Life is not regenerated; only scripts (opcode 57) heal."""
         self.mana = min(self.mana + 5, self.max_mana) if self.mana != self.max_mana else self.mana
         if self.magic_skill != self.max_magic_skill:

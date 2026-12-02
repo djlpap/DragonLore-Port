@@ -268,8 +268,15 @@ struct PlayHnm4 : Mode {
         }
         fireCues();
     }
-    // Assumes the engine's 100 Hz timer: 200 / rate ticks per frame.
-    double stepsPerSecond() const override { return haveCues && cues.rate ? cues.rate / 2.0 : 12.5; }
+    // The game's timer runs at 200 Hz (PIT divisor 0x1745, 0x2556a). A frame waits `ticks`
+    // ticks (0x2385b): 200 / rate (integer) from the cue file (0x11ddf, 0x11ea4); without one,
+    // the last value set: 6 at start-up, 8 for the intro (0x11b3a).
+    int defaultTicks = 6;
+    int ticksPerFrame() const {
+        if (haveCues && cues.rate) return std::max(1, 200 / int(cues.rate));
+        return defaultTicks;
+    }
+    double stepsPerSecond() const override { return 200.0 / ticksPerFrame(); }
     void key(SDL_Keycode k) override {
         if (k == SDLK_SPACE) paused = !paused;
         if (k == SDLK_RIGHT) { paused = true; if (!v.next()) { v.rewind(); v.next(); } }
@@ -280,7 +287,9 @@ struct PlayHnm4 : Mode {
             std::memcpy(&s.px[size_t(y) * kW], &v.image()[size_t(y) * v.width()], size_t(std::min(kW, v.width())));
     }
     std::string title() const override {
-        return name + "  frame " + std::to_string(v.frameIndex()) + "/" + std::to_string(v.frameCount()) +
+        char fps[32];
+        std::snprintf(fps, sizeof fps, "  %.1f fps", stepsPerSecond());
+        return name + "  frame " + std::to_string(v.frameIndex()) + "/" + std::to_string(v.frameCount()) + fps +
                (haveCues ? "  (with sound cues)" : "");
     }
 };
@@ -729,8 +738,18 @@ struct Walk : Mode {
         if (menuAfterAnim) { int p = menuAfterAnim; menuAfterAnim = 0; openMenu(p); }
     }
     int menuAfterAnim = 0;   // open this menu page once the animations have played
-    void finishAnimation() {
+    // An animation ended (skipped = by a click or key).
+    void finishAnimation(bool skipped = false) {
         anim.reset();
+        if (filmGroup) {
+            if (skipped) {
+                if (mixer) for (int id : filmSounds) mixer->stop(id);
+                filmSounds.clear();
+                while (!films.empty() && films.front().group == filmGroup) films.erase(films.begin());
+            }
+            nextFilm();
+            return;
+        }
         nextAnimation();
     }
     // Applies what a script asked for: animations, then a move (if any).
@@ -945,22 +964,54 @@ struct Walk : Mode {
     }
     bool introPlaying = false;
     // The intro (A4\\INTRO.HNM with SD\\INTROE.VOC), then the main menu; a key or click skips it.
-    void playIntro() {
-        menuAfterAnim = 1;
+    // ---- Films (the game's own sequences, played before the menu or the game):
+    // {A4\\ video, sound played with it, frame delay in 200 Hz ticks, group}. A click or key
+    // skips the rest of the film's group (0x11acd: each logo alone; 0x11b2e: the whole intro).
+    struct Film { std::string video; std::vector<std::string> sounds; int ticks; int group; };
+    std::vector<Film> films;
+    std::vector<int> filmSounds;   // sounds started by the current group
+    int filmGroup = 0;
+    void playFilms(std::vector<Film> list, int menuAfter) {
+        menuAfterAnim = menuAfter;
         pending = {0, int(node) + 1};
         animQueue.clear();
-        if (auto d = res.tryLoad("A4\\INTRO.HNM"); d && Hnm4::detect(*d)) {
-            anim = std::make_unique<PlayHnm4>(std::move(*d), "A4\\INTRO.HNM", res, optSound ? mixer : nullptr);
-            anim->loop = false;
-            if (auto v = res.tryLoad("SD\\INTROE.VOC"); v && mixer && optSound) {
-                try { mixer->play(std::make_shared<const Pcm>(decodeVoc(*v)), 127); } catch (std::exception&) {}
-            }
-            introPlaying = true;
-        } else {
-            say("A4\\INTRO.HNM not available");
-            nextAnimation();
-        }
+        films = std::move(list);
+        nextFilm();
     }
+    void nextFilm() {
+        while (!films.empty()) {
+            Film f = films.front();
+            films.erase(films.begin());
+            auto d = res.tryLoad("A4\\" + f.video);
+            if (!d || !Hnm4::detect(*d)) { say("A4\\" + f.video + " not available"); continue; }
+            anim = std::make_unique<PlayHnm4>(std::move(*d), "A4\\" + f.video, res, optSound ? mixer : nullptr);
+            anim->loop = false;
+            anim->defaultTicks = f.ticks;
+            if (f.group != filmGroup) filmSounds.clear();
+            filmGroup = f.group;
+            if (mixer && optSound)
+                for (auto& sn : f.sounds)
+                    if (auto v = res.tryLoad("SD\\" + sn)) {
+                        try { filmSounds.push_back(mixer->play(std::make_shared<const Pcm>(decodeVoc(*v)), 127)); } catch (std::exception&) {}
+                    }
+            introPlaying = true;
+            return;
+        }
+        filmGroup = 0;
+        nextAnimation();   // arrives and opens the menu asked for
+    }
+    // As the game starts (0x11acd, then 0x11b2e): the Cryo and Mindscape logos, then the intro:
+    // the title sequence in the game's language with its narration (SD\\INTROE.VOC), music
+    // (SD\\DRAG01.VOC, 0x21fa6) starting with it and going on over the castle (INTRO.HNM).
+    static std::vector<Film> introFilms() {
+        return {{"INTENG.HNM", {"INTROE.VOC", "DRAG01.VOC"}, 8, 3}, {"INTRO.HNM", {}, 8, 3}};
+    }
+    void playBoot() {
+        std::vector<Film> f = {{"CRYO.HNM", {}, 6, 1}, {"MIND.HNM", {}, 6, 2}};
+        for (auto& x : introFilms()) f.push_back(x);
+        playFilms(f, 1);
+    }
+    void playIntro() { playFilms(introFilms(), 1); }
 
     // ---- Ambience (AMBI.BIN, ambience.h): each location's music and background sounds,
     // started on entering it (0x20459) and run while sound is on (0x231a7). Music (.MUS)
@@ -1406,13 +1457,13 @@ struct Walk : Mode {
             if (anim->finished) finishAnimation();
             return;
         }
-        // Characters move at about 10 engine ticks per second (an estimate).
+        // Characters: one animation frame per step, about 20 a second (measured in a recording).
         if (!talk && !anim && animQueue.empty() && world.endAfterTalk) {   // the trial's verdict (opcode 51)
             int e = world.endAfterTalk;
             world.endAfterTalk = 0;
             say(e == 1 ? "the trial is lost: the game is over" : "the end: you are cleared");
-            menuAfterAnim = 1;
-            travel(0, int(node) + 1, e == 1 ? std::vector<int>{0xd6} : std::vector<int>{});   // DOLCUT.HNM (0x14eb9)
+            if (e == 2) playFilms({{"ENDING.HNM", {"DRAGMUS2.VOC"}, 8, 4}}, 1);   // 0x22bc2: the ending
+            else { menuAfterAnim = 1; travel(0, int(node) + 1, std::vector<int>{0xd6}); }   // DOLCUT.HNM (0x14eb9)
             return;
         }
         if (playerDead && !talk && !anim) {   // main-loop mode 7 (0x1aa45): MORT01.HNM, then the main menu
@@ -1427,10 +1478,10 @@ struct Walk : Mode {
             return;
         }
         rng.next(0xFFFF);                       // 0x10fa8: every pass of the main loop
-        ambienceTicks += 5;                     // 20 steps a second on the 100 Hz timer
+        ambienceTicks += 10;                    // 20 steps a second on the 200 Hz timer
         if (optSound) { AmbienceHost h = ambienceHost(); ambiencePlayer.update(ambienceTicks, h); }
-        if (tick % 30 == 0) world.regenerate();   // 0x1ab9c: about every 1.5 s
-        if (tick % 2 == 0) actorTick();
+        if (tick % 15 == 0) world.regenerate();   // 0x1ab9c: every 150 ticks of the 200 Hz timer, 0.75 s
+        actorTick();   // about 20 frames a second, as measured in a recording of the original
         if (splash.active()) splash.step();
         magicTick();
         swingTick();
@@ -1450,7 +1501,7 @@ struct Walk : Mode {
     void click(int x, int y) override {
         mx = x; my = y;
         if (talk) { talk->click(x, y); if (talk->done) { talk.reset(); nextAnimation(); } return; }
-        if (anim) { finishAnimation(); return; }  // click skips
+        if (anim) { finishAnimation(true); return; }  // click skips
         if (menuPage) { menuClick(x, y); return; }
         if (showInventory) { satchelClick(x, y); return; }
         if (playerDead) return;
@@ -1484,7 +1535,7 @@ struct Walk : Mode {
             return;
         }
         if (anim) {
-            if (k == SDLK_SPACE || k == SDLK_RETURN) finishAnimation();
+            if (k == SDLK_SPACE || k == SDLK_RETURN || k == SDLK_ESCAPE) finishAnimation(true);
             return;
         }
         if (k == SDLK_ESCAPE) {   // scan code 1 (0x25609): the in-game menu; Esc again leaves it
@@ -2025,7 +2076,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     }
     if (cmd == "ambience") {
         // A location's music and background sounds, then which play over the first seconds
-        // (same report as tools/ambience.py): the game's dice, 5 timer ticks a step.
+        // (same report as tools/ambience.py): the game's dice, 10 ticks of the 200 Hz timer a step.
         World w = World::load(res);
         auto ab = res.tryLoad("AMBI.BIN");
         if (!ab) { std::printf("AMBI.BIN not available\n"); return 1; }
@@ -2039,7 +2090,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             if (L.names[i].empty()) continue;
             std::string f = "SD\\" + L.names[i];
             auto d = res.tryLoad(f);
-            if (d) try { Pcm p = decodeVoc(*d); lengths[i] = int(int64_t(p.samples.size()) * 100 / p.rate); } catch (std::exception&) {}
+            if (d) try { Pcm p = decodeVoc(*d); lengths[i] = int(int64_t(p.samples.size()) * 200 / p.rate); } catch (std::exception&) {}
             std::printf("  sound %zu %s %s\n", i + 1, L.names[i].c_str(),
                         lengths[i] < 0 ? "(not available)" : (std::to_string(lengths[i]) + " ticks").c_str());
         }
@@ -2068,7 +2119,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
         host.stop = [&](int id) { ends.erase(id); };
         AmbiencePlayer player;
         player.enter(L, host);
-        for (now = 0; now <= seconds * 100; now += 5) player.update(now, host);
+        for (now = 0; now <= seconds * 200; now += 10) player.update(now, host);   // the 200 Hz timer, 20 steps a second
         return 0;
     }
     if (cmd == "fight") {
@@ -2266,7 +2317,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             auto w = std::make_unique<Walk>(res, kfg, mixer.get(), nullptr);
             if (!saveDir.empty()) w->saveDir = saveDir;
             w->openMenu(1);
-            w->playIntro();
+            w->playBoot();
             mode = std::move(w);
         }
         else if (cmd == "walk") {

@@ -88,7 +88,7 @@ struct World {
     int endAfterTalk = 0;            // opcode 51: 1 = the trial is lost (game over), 2 = won (the end)
     std::vector<int> invScripts;     // VARIABLE.INV: COND.INV script per location, [0] = anywhere
     std::vector<std::vector<ScriptRule>> invScripts2;   // COND.INV
-    // 0x1ab9c, about every 1.5 s (150 ticks of the 100 Hz timer): mana + 5, magic skill
+    // 0x1ab9c, every 0.75 s (150 ticks of the 200 Hz timer): mana + 5, magic skill
     // and skill + 1, each up to its ceiling.
     void regenerate();
     int speaker = 0;                      // dialogue character (opcode 20)

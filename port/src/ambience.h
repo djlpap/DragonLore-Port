@@ -41,7 +41,7 @@ public:
     // sounds stop, every channel restarts); one without keeps the current one.
     // Returns true if the ambience changed.
     bool enter(const AmbienceLocation& loc, AmbienceHost& host);
-    // Advances to timer tick `now` (100 per second).
+    // Advances to timer tick `now` (200 per second: the game programs the PIT to 200 Hz).
     void update(int now, AmbienceHost& host);
     const AmbienceLocation* current() const { return have_ ? &loc_ : nullptr; }
 

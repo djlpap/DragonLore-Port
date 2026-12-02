@@ -40,7 +40,7 @@ def parse(d):
 
 
 def voc_ticks(d):
-    """Length of a VOC file in 100 Hz timer ticks (as port/src/sound.cpp decodes it)."""
+    """Length of a VOC file in ticks of the game's 200 Hz timer (as port/src/sound.cpp decodes it)."""
     p = d[20] | d[21] << 8
     rate, n = 0, 0
     while p < len(d) and d[p]:
@@ -50,7 +50,7 @@ def voc_ticks(d):
         elif t == 2:
             n += size
         p = b + size
-    return n * 100 // rate if rate else -1
+    return n * 200 // rate if rate else -1
 
 
 class Player:
@@ -150,7 +150,7 @@ def main():
 
     host = Host()
     p = Player(L, host)
-    for now in range(0, seconds * 100 + 1, 5):
+    for now in range(0, seconds * 200 + 1, 10):
         host.now = now
         p.update(now)
 

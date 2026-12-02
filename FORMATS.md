@@ -260,7 +260,7 @@ print the same blow-by-blow report.
   damage + random(magic skill +0x2f / 5), and +0x29 and +0x31 rise by 1 (`0x1fbcb`). Then the
   spell's `COND.MAN` script runs (`0x14668`): Float crosses location 105, Teleport is the
   special trip to 123, Wind opens a door in the labyrinth, Fire burns an obstacle in location 63.
-- **Regeneration** (`0x1ab9c`): about every 1.5 s (each 150 ticks of the 100 Hz timer, `0x238e2`)
+- **Regeneration** (`0x1ab9c`): every 0.75 s (each 150 ticks of the 200 Hz timer, `0x238e2`)
   mana + 5 up to +0x29, magic skill + 1 up to +0x31, skill + 1 up to +0x2d. Life does not come back.
   The main loop also draws random(0xFFFF) on every pass (`0x10fa8`), so the dice depend on timing.
 - **Heal**: no code in `TALES.EXE` gives life back except opcode 57 in scripts; the Heal spell has
@@ -279,6 +279,21 @@ print the same blow-by-blow report.
   its colours passed through a remap table (`0x1b2eb4`). Clicking a dead character opens the same
   screen in mode 5 with its body in place of your figure and its carried objects at x = 50,
   y = 60 + 40·i (`0x19b38`, `0x19f36`).
+
+## Timing ✅
+The game programs the PC timer to 200 Hz (PIT divisor `0x1745` = 5957, `0x2556a`); the interrupt
+handler (`0x256d0`) adds 1 to a counter each time. A video frame waits `0x1ca86e` ticks
+(`0x2385b`): 200 / rate from the video's cue file (`0x11ddf`), 8 for the intro and the ending,
+6 at start-up. Characters' animations advance about 20 frames a second (measured in a recording
+of the original); the sequencer, regeneration and video timings above use the 200 Hz ticks.
+
+## Start-up, intro and ending films ✅
+At start (`0x11acd`) the game plays `A4\CRYO.HNM` and `A4\MIND.HNM` (Mindscape), each skipped by
+a click; then the intro (`0x11b2e`, also View Intro): `A4\INTENG.HNM` (`INTFRA`, `INTGER` in
+French and German) with the narration `SD\INTROE.VOC` (`INTROF`, `INTROG`) and the music
+`SD\DRAG01.VOC` streamed from its start (`0x21f6a`, `0x21fa6`) over `A4\INTRO.HNM`; a click skips
+the whole intro. Then the main menu. Being cleared at the trial plays `A4\ENDING.HNM` with the music
+`SD\DRAGMUS2.VOC` (`0x22bc2`).
 
 ## Menus (`MENU0001.HNM`) ✅
 Code `0x1107c` (loads the file, `0x111dd`), pages at `0x1cacc2`: per page `u32 n`, n × {u32 frame
@@ -318,7 +333,7 @@ per location (124):
   replaces the current one: the sounds stop and the channels start again. A location without
   names (8 of them) keeps the previous ambience. Music (`.MUS`) is loaded only with Music on and
   the other sounds only with Sound on (`0x20521`); with Sound off nothing runs (`0x231a7`).
-- Each channel takes a step every `interval` ticks of the 100 Hz timer (`0x1229c`). A random
+- Each channel takes a step every `interval` ticks of the 200 Hz timer (`0x1229c`). A random
   channel rolls random(100) for each entry in turn and plays the first whose chance (`extra`) is
   higher (`0x1248f`). A sequence plays its 64 slots in turn (`0x12450`, empty slots just pass).
 - Handler 0 (`0x223ad`) stops the channel's sound and plays the new one; handler 1 (`0x223e2`,
@@ -611,7 +626,7 @@ Two buffers alternate by frame parity (`0x1ca859`).
 ## Sound cues (`A4\*.GLD`) ✅
 Plays sound effects alongside the HNM4 animation of the same name (parser at `0x11d99`, `cryo.read_gld`).
 ```
-["FAB1".."FAB3"] u32 frames, u16 rate (ticks per frame = 200 / rate)
+["FAB1".."FAB3"] u32 frames, u16 rate (ticks per frame = 200 / rate, so `rate` frames a second)
 FABn: 4 bytes; FAB2+: 4 bytes; FAB3: u32
 48 NUL-terminated file names (empty slot = one 0 byte)
 4 tracks: u32 n, n x {u16 frame, u8 sound 1..48, u8 volume 0..127}

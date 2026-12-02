@@ -51,7 +51,8 @@ isn't installed.
 ## dragonlore: the game
 
 `dragonlore` (`dragonlore.exe` on Windows, a window with no console) starts as the original
-does: the intro, then the main menu. Put it next to the CD archives `DRAGON1` and `DRAGON2`,
+does: the Cryo and Mindscape logos, the intro, then the main menu (a click skips a logo or the
+intro). Put it next to the CD archives `DRAGON1` and `DRAGON2`,
 or in an installed game's folder; it also looks at the root of drives D: to Z: for a mounted
 CD. Otherwise:
 ```
@@ -154,7 +155,7 @@ attacked it fights back, and its blows take your life. Life bars appear at the t
 on the left). A character whose life runs out dies, its death script runs (the farmer's
 opens a door and costs balance), and clicking the body shows it with what it
 carried, to take. Mana and fighting skill come back slowly over time (about every
-1.5 seconds); life does not, only potions and other scripts restore it. With the Spell Book in hand, a bar of four runes appears at the bottom. Each rune
+0.75 seconds); life does not, only potions and other scripts restore it. With the Spell Book in hand, a bar of four runes appears at the bottom. Each rune
 clicked costs 5 mana; three runes spell a spell (Fire is 1 2 1, Ice 1 3 4, Teleport
 1 3 2 and so on, see `../FORMATS.md`), and a click on the scene casts it, if you have
 learnt it (script global 15; `--spells 0xff` knows them all). Spells that fly hit the
