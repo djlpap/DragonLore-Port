@@ -32,7 +32,23 @@ LocationPaths LocationPaths::read(const Location& loc) {
     r.scale = s ? int(s) : 0x4000;
     r.minX = r.toEngine(bounds[0]); r.maxX = r.toEngine(bounds[1]);   // 0x1c694: rescaled like the cameras
     r.minZ = r.toEngine(bounds[2]); r.maxZ = r.toEngine(bounds[3]);
+    Span w = loc.globalBlock(2);
+    if (w.n >= 8000) r.wallMap.assign(w.p, w.p + 8000);
     return r;
+}
+
+bool LocationPaths::blocked(int x, int z) const {
+    if (wallMap.size() < 8000) return false;
+    auto s16 = [](int v) { return int(int16_t(uint16_t(v))); };
+    int cw = int(uint16_t(maxX - minX)) / 320, ch = int(uint16_t(maxZ - minZ)) / 200;
+    if (cw == 0) cw = 1;
+    if (ch == 0) ch = 1;
+    int col = std::abs(s16(x) - s16(minX)) / cw;
+    int row = 200 - std::abs(s16(z) - s16(minZ)) / ch;
+    int index = int(uint16_t(uint16_t(row * 40) + (col >> 3)));
+    // Outside the map the game reads whatever memory follows; count it as blocked.
+    if (index >= 8000) return true;
+    return (wallMap[size_t(index)] & (0x80 >> (col & 7))) != 0;
 }
 
 Trig::Trig(const Bytes* file) {
@@ -288,6 +304,10 @@ void stepDropped(DroppedObject& o, const Trig& t, const LocationPaths& p, const 
         stepAlong(t, o.facing, speed, dx, dz);
         o.height = s16wrap(o.height + o.vz);
         o.vz++;
+        if (p.blocked(o.x + dx, o.z + dz)) {   // 0x22dcb: a wall ahead turns it by 3 eighths
+            o.facing = (o.facing + 3) & 7;
+            stepAlong(t, o.facing, speed, dx, dz);
+        }
         o.x = s16wrap(o.x + dx);
         o.z = s16wrap(o.z + dz);
         // 0x15dbc: off the character (within 800 units, unless already below -20)...

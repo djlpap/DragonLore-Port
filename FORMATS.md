@@ -421,8 +421,8 @@ Object 108 is just let go of. Otherwise the object's state becomes 4 and an entr
 It starts 880 units ahead of the camera (`0x1e945`), moved sideways by 4 × (mouse x + w/2 − 160).
 Each pass of the main loop (not in the satchel) runs the kind's handler (table `0x1c4249`):
 thrown (`0x15cc7`) moves 150 units (`0x1ca6de`) along its facing (sin/cos at `0x1e9a4`), height +=
-speed, speed + 1; it turns by 3 eighths off the walls (collision map at `0x1197f0`, `0x22dcb`; not in
-the port), off the character within 800 units unless above −20 (`0x15dbc`), and off the camera
+speed, speed + 1; if the cell it moves into is blocked in the collision map (`0x22dcb`) it turns by
+3 eighths first; then it turns the same way off the character within 800 units unless above −20 (`0x15dbc`), and off the camera
 within 400 (`0x15e38`). Falling (`0x15c8d`) moves 60 units and 10 down. Resting (`0x15c69`) stays.
 Then (`0x1681a`) past height 140 it rests; outside the location's bounds it turns and moves back.
 It is drawn (`0x167c0`) at its depth like a character, but without the camera's height:
@@ -507,7 +507,7 @@ The game builds the name by patching the `CAB1.KFG` template at `0x1c095`.
 u16 header_size, then u32 table (offsets are absolute in the file):
   [0] g0: u32 size + data: character paths and the location scale (below)   ✅ paths / ❌ the rest
   [1] g1: u32 size + data, loaded at 0x30414: the navigation table (below)    ✅
-  [2] g2: u32 size + data (8000 bytes of 0xFF in OBRG; a map?)                ❌
+  [2] g2: u32 size + data: the collision map, 8000 bytes (below)              ✅
   [3] 0
   then 4 x u32 per node (node N at index 4+4*(N-1)):
   +0 view block      u32 size + data (loaded at 0x997f0, read at 0x24b1a)
@@ -525,6 +525,12 @@ u16 header_size, then u32 table (offsets are absolute in the file):
                      0 or too large = 1) (0x1b643, 0x1ba34)                               ✅
 the table ends at the first entry that is 0 or >= g0
 ```
+Collision map (g2, read into `0x1197f0` by `0x22c4e` / `0x1c038`): the location from above as
+320 × 200 bits, 40 bytes a row, high bit first; a set bit is blocked. A point (x, z) in engine
+units falls in column |x − minX| / ((maxX − minX) / 320) and row 200 − |z − minZ| / ((maxZ − minZ) / 200)
+(16-bit arithmetic, divisors at least 1; `0x22cb8`, `0x22dcb`), with the bounds from g0. In `CAB1`
+the walkable farmyard is a blob in the lower right with the cabin and other obstacles cut out; `OBRG` is all
+set. Thrown objects use it (below); `0x22d2a` tests the character's moves the same way.
 View block:
 ```
 u16 overlay_table_offset (T)

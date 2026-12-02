@@ -771,8 +771,7 @@ struct Walk : Mode {
         anim.reset();
         if (filmGroup) {
             if (skipped) {
-                if (mixer) for (int id : filmSounds) mixer->stop(id);
-                filmSounds.clear();
+                stopFilmSounds();
                 while (!films.empty() && films.front().group == filmGroup) films.erase(films.begin());
             }
             nextFilm();
@@ -1000,6 +999,10 @@ struct Walk : Mode {
     struct Film { std::string video; std::vector<std::string> sounds; int ticks; int group; };
     std::vector<Film> films;
     std::vector<int> filmSounds;   // sounds started by the current group
+    void stopFilmSounds() {
+        if (mixer) for (int id : filmSounds) mixer->stop(id);
+        filmSounds.clear();
+    }
     int filmGroup = 0;
     void playFilms(std::vector<Film> list, int menuAfter) {
         menuAfterAnim = menuAfter;
@@ -1017,7 +1020,7 @@ struct Walk : Mode {
             anim = std::make_unique<PlayHnm4>(std::move(*d), "A4\\" + f.video, res, optSound ? mixer : nullptr);
             anim->loop = false;
             anim->defaultTicks = f.ticks;
-            if (f.group != filmGroup) filmSounds.clear();
+            if (f.group != filmGroup) stopFilmSounds();   // a group's sounds end with it
             filmGroup = f.group;
             if (mixer && optSound)
                 for (auto& sn : f.sounds)
@@ -1028,6 +1031,7 @@ struct Walk : Mode {
             return;
         }
         filmGroup = 0;
+        stopFilmSounds();  // the intro's music stops with the intro, not at the menu
         nextAnimation();   // arrives and opens the menu asked for
     }
     // As the game starts (0x11acd, then 0x11b2e): the Cryo and Mindscape logos, then the intro:

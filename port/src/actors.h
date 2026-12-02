@@ -27,6 +27,12 @@ struct LocationPaths {
     int minX = -32768, maxX = 32767, minZ = -32768, maxZ = 32767;   // g0 +2..+8, engine units
     // Location units -> engine units (x 0x4000 / scale, truncated like idiv).
     int toEngine(int v) const { return int(int64_t(v) * 0x4000 / scale); }
+    // KFG block g2: the location seen from above as 320 x 200 bits (40 bytes a row, high bit
+    // first), loaded at 0x1197f0; a set bit is blocked. Empty if the block is missing.
+    Bytes wallMap;
+    // 0x22dcb: is the point (16-bit engine units) on a blocked cell? Cells are
+    // (maxX - minX) / 320 wide and (maxZ - minZ) / 200 deep; rows count from the far end.
+    bool blocked(int x, int z) const;
     static LocationPaths read(const Location& loc);
 };
 
@@ -127,7 +133,7 @@ DroppedObject dropObject(int object, int mx, int my, int w, int h, const Camera&
 // One tick of its handler (table 0x1c4249): 0x15cc7 thrown (150 a tick, arcing; bounces off
 // the character and the camera), 0x15c8d falling (60 a tick, 10 down), 0x15c69 resting;
 // then 0x1681a: past height 140 it rests, outside the location's bounds it turns back.
-// (The game also bounces thrown objects off the walls of a collision map; not done here.)
+// A thrown object turns off blocked cells of the collision map (LocationPaths::blocked).
 void stepDropped(DroppedObject& o, const Trig& t, const LocationPaths& p, const Camera& cam,
                  bool foeHere, int foeX, int foeZ);
 // 0x167c0 / 0x16c42 / 0x236b7: drawn like a character but without the camera height:
