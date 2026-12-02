@@ -276,6 +276,26 @@ print the same blow-by-blow report.
   screen in mode 5 with its body in place of your figure and its carried objects at x = 50,
   y = 60 + 40·i (`0x19b38`, `0x19f36`).
 
+## Menus (`MENU0001.HNM`) ✅
+Code `0x1107c` (loads the file, `0x111dd`), pages at `0x1cacc2`: per page `u32 n`, n × {u32 frame
+(0-based), u32 action}; each button's rectangle is its frame's (`0x115b7`). Frame 0 is the title
+picture (320×200); every button has 4 frames (dim → bright) at the same place.
+
+| Page | Buttons (0-based first frame → what it does) |
+|---|---|
+| 1 main | 1 View Intro (`A4\INTRO.HNM`), 5 Start Game, 9 Load Game (→ 2), 13 Options (→ 5), 17 Quit Game |
+| 2 load | 4 slots, 37 Exit; a slot loads `DRAGON.Sn` (`0x1af6b`) |
+| 3 save | 4 slots, 37 Exit; a slot writes `DRAGON.Sn` (`0x1aed2`) and goes back |
+| 4 in game | 57 Continue, 61 Load Game, 65 Save Game, 69 Options, 73 Restart, 17 Quit Game |
+| 5 options | Sound, Music, Speech, Subtitles (on: 77, 81, 85, 89; off: 93, 97, 101, 105), 37 Exit |
+
+A slot shows "Saved Game n" (frames 41, 45, 49, 53) if `DRAGON.Sn` exists and "Empty" (21, 25, 29,
+33) if not (`0x119ea`). The option flags are at `0x1cb02d`.. (sound, music, subtitles, speech;
+the subtitles flag is 1 when they are off). The game opens page 4 on Esc (scan code 1, `0x25609`)
+or on a right-click in the top-left corner (x < 48, y < 32, where the cursor is sprite 11,
+`0x18b10`); a death (main-loop mode 7, `0x1aa45`) returns to page 1. A new game starts at the
+location and view given by `TMP.GAM`'s first two words (54 = CAB1, view 69; `0x1bc5f`).
+
 ## Dialogue ✅ text, voices and lip-sync / 🟡 the rest
 `DRAGENG.BIN` (also `DRAGFRA`, `DRAGGER`, `DRAGSPA`; chosen by the language setting at `0x1f7e6`).
 Loader `0x1f848`, parsers `0x166b9` / `0x166e3`. Reader: `tools/dialogue.py`, `port/src/dialogue.*`.
@@ -572,7 +592,8 @@ DRAGON1 has 1,648 files and DRAGON2 has 1,513. 1,282 names are on both; the 225 
   ```
   These hold the starting values for a new game; save files hold the live state.
 - `TMP.GAM` 🟡: the world table, loaded at `0x1bc3b`; parser `tools/world.py`. In order:
-  - `u16 a, u16 b, u16 n` (54, 69, 124), then `n` × 13-byte location names (`OBRG.VUE` is 64).
+  - `u16` start location (54), `u16` start view (69), `u16 n` (124), then `n` × 13-byte location
+    names (`OBRG.VUE` is 64).
   - `u16 ?, u16 m`, then `m` × 13-byte animation names (`A4\`, 255).
   - `u16 t` (32) × 169-byte monster types (`MO\` file name, then the animation table described
     under "Characters in a view"), then per type

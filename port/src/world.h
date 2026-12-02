@@ -47,6 +47,7 @@ struct World {
     StateTable videos;                    // VARIABLE.VID, 3-byte records: state, u16 script
     std::vector<uint16_t> globals = std::vector<uint16_t>(42);  // script variables
     int location = 0, view = 0;           // where the player is (1-based)
+    int startLocation = 0, startView = 0; // TMP.GAM's first two words: where a new game begins
     int savedLocation = 0, savedView = 0; // opcodes 33 / 34
     int held = 0;                         // object on the cursor (0 = none)
     // Variables +0x23 life, +0x25 maximum life, +0x2b fighting skill, +0x2d its ceiling,

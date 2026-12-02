@@ -39,6 +39,8 @@ Done:
   and the player's death; weapon swings and blood from `AR\*.HNM`; magic with the Spell Book:
   the rune bar, spells recognised from three runes, mana, flying and bursting spells from `MN\*.HNM`,
   and their `COND.MAN` scripts; mana and skill regeneration.
+- The game's menus (`MENU0001.HNM`): the main menu, the game menu (Esc), loading and saving in
+  the four `DRAGON.S1`..`S4` slots, options, the intro, and a new game at the farm.
 - Saving and loading games in the game's own format: saves the port writes are byte-for-byte
   what the game writes for the same state (all 8 saves seen so far rewrite identically).
 - The satchel screen as the game draws it (right-click): your figure with what you wear, the
@@ -46,8 +48,8 @@ Done:
 - `dlview`, which plays videos, lets you walk around a location, and browses sprites and sounds.
 
 Next:
-- The game's menus (`MENU0001.HNM`), the exact timing and movement of characters, the
-  remaining opcodes and state tables.
+- The exact timing and movement of characters, music (`AMBI.BIN`), the remaining opcodes and
+  state tables.
 
 ## How the decoders are checked
 

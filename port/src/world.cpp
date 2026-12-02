@@ -33,6 +33,8 @@ World World::load(const Resources& res) {
     if (auto g = res.tryLoad("TMP.GAM")) {
         // Loader at 0x1bc3b, in order (tools/world.py):
         Span s(*g);
+        w.startLocation = s.u16(0);   // 0x1bc5f: variables +0x35 and +0x37
+        w.startView = s.u16(2);
         unsigned n = s.u16(4);
         size_t p = 6;
         for (unsigned i = 0; i < n; i++, p += 13) w.locations.push_back(name13(s, p));   // locations

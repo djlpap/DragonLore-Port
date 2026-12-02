@@ -74,6 +74,8 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   --wait N      with --shot: run N steps between clicks and keys
   --rclick X,Y  with --shot: right-click at X,Y
   --save-to FILE with walk: where F5 saves and F9 loads (default DLVIEW.S1)
+  --save-dir DIR with walk: where the menus' DRAGON.S1..S4 slots are (default: current folder)
+  --menu        with walk: start at the game's main menu
   --weapon N    with walk or fight: put weapon class N in the player's hand (255 = Spell Book)
   --spells MASK with walk: the spells known (script global 15, 0xff = all)
   --spell N     with fight: cast spell N each round instead of striking
@@ -90,14 +92,20 @@ build/dlview --archive D:/DRAGON1 walk OBRG.KFG
 build/dlview --archive D:/DRAGON1 --archive E:/DRAGON2 list KFG
 ```
 
-Keys: Esc quits, Space pauses (or replays a sound), Left/Right step through frames,
+Keys: Esc quits (in `walk` it opens the game menu; Quit Game leaves), Space pauses (or replays a sound), Left/Right step through frames,
 views, sprite pages or sound clips. In `loc`, O toggles the furniture overlays. In
 old-format videos, T toggles transparency and A toggles accumulating frames.
 
 In `walk`, the mouse shows the game's animated cursor for the hotspot under it and a
 click follows it; the window title says what the hotspot does. The arrow keys turn
 and step, H outlines the hotspots (red = inactive), and
-PgUp/PgDn step through the views in file order. F5 saves the game and F9 loads it
+PgUp/PgDn step through the views in file order. Esc (or a right-click in the
+top-left corner) opens the game menu: Continue, Load Game, Save Game, Options, Restart
+and Quit Game; the load and save pages use the game's four slots, `DRAGON.S1`..`S4`, in
+the current folder (or `--save-dir DIR`), so you can point it at the original game's
+folder. `--menu` starts at the game's main menu (View Intro, Start Game, ...). Options
+switch the sound effects, speech and subtitles (music is not played yet). Dying returns
+to the main menu. F5 saves the game and F9 loads it
 again, in the game's own save format (by default to `DLVIEW.S1` in the current
 folder; `--save-to FILE` picks another file). To use a save in the original game,
 copy it into the game's folder as `DRAGON.S1`..`DRAGON.S4`. Right-click (or I)

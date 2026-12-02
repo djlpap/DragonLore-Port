@@ -18,6 +18,8 @@
 //   --spells MASK (walk) the spells known (script global 15; 0xff = all)
 //   --spell N     (fight) cast spell N (1..9) each round instead of striking
 //   --save-to FILE (walk) where F5 saves and F9 loads (default DLVIEW.S1)
+//   --save-dir DIR (walk) where the menus' DRAGON.S1..S4 are (default: the current folder)
+//   --menu        (walk) start at the game's main menu
 //     spr NAME      browse a sprite bank (.SPR, or CURSOR.BIN)
 //     sound NAME    play a .VOC / .MUS file or every sound in a .SND bank
 //   --shot FILE.bmp --after N   render N steps without a window, save a screenshot, exit
@@ -161,6 +163,8 @@ struct Mode {
     virtual void click(int, int) {}
     virtual void rightClick(int, int) {}
     virtual bool ownsCursor() const { return false; }  // hide the system cursor
+    virtual bool handlesEscape() const { return false; }  // Esc goes to the mode instead of quitting
+    bool quitRequested = false;
     virtual void render(Screen& s) = 0;
     virtual std::string title() const = 0;
 };
@@ -375,6 +379,7 @@ struct Talk : Mode {
     std::string text;
     bool done = false;
     Font font;
+    bool subtitles = true;
 
     Talk(const Resources& r, const World& w, Mixer* m, std::vector<std::pair<int, int>> ls)
         : res(r), world(w), mixer(m), lines(std::move(ls)), font(r) {
@@ -452,7 +457,7 @@ struct Talk : Mode {
             if (mouth.w) s.blit(mouth.pixels.data(), mouth.x, mouth.y, mouth.w, mouth.h, !mouth.fullScreen);
         }
         // Subtitle at the bottom (where the game puts it is not confirmed yet).
-        font.draw(s, text);
+        if (subtitles) font.draw(s, text);
     }
     std::string title() const override {
         if (done) return "conversation over";
@@ -580,24 +585,27 @@ struct Walk : Mode {
     // started from (or a new game's), so what the port does not track is kept as it was.
     SaveGame base;
     std::string savePath = "DLVIEW.S1";
-    void saveGame() {
+    void saveGame() { saveGameTo(savePath); }
+    void loadGame() { loadGameFrom(savePath); }
+    bool saveGameTo(const std::string& path) {
         SaveGame g = base;
         world.storeInto(g);
         Bytes b = g.serialize();
-        std::ofstream out(savePath, std::ios::binary);
+        std::ofstream out(path, std::ios::binary);
         out.write(reinterpret_cast<const char*>(b.data()), std::streamsize(b.size()));
-        if (!out) { say("could not write " + savePath); return; }
+        if (!out) { say("could not write " + path); return false; }
         base = g;
-        say("saved to " + savePath);
+        say("saved to " + path);
+        return true;
     }
-    void loadGame() {
-        std::ifstream in(savePath, std::ios::binary);
-        if (!in) { say("no save at " + savePath); return; }
+    bool loadGameFrom(const std::string& path) {
+        std::ifstream in(path, std::ios::binary);
+        if (!in) { say("no save at " + path); return false; }
         Bytes b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         try {
             SaveGame g = SaveGame::parse(b);
             std::string kfg = world.kfgName(g.location());
-            if (kfg.empty() || !res.tryLoad(kfg)) { say("can't load: location " + std::to_string(g.location()) + " not available"); return; }
+            if (kfg.empty() || !res.tryLoad(kfg)) { say("can't load: location " + std::to_string(g.location()) + " not available"); return false; }
             world = World::load(res);
             world.applySave(g);
             base = g;
@@ -609,9 +617,11 @@ struct Walk : Mode {
             locNumber = 0;
             loadLocation(kfg);
             go(size_t(std::max(g.view(), 1) - 1));
-            say("loaded " + savePath);
+            say("loaded " + path);
+            return true;
         } catch (std::exception& e) {
-            say(savePath + ": " + e.what());
+            say(path + ": " + e.what());
+            return false;
         }
     }
 
@@ -677,7 +687,8 @@ struct Walk : Mode {
                     ls.push_back({animQueue.front().a, animQueue.front().b});
                     animQueue.erase(animQueue.begin());
                 }
-                talk = std::make_unique<Talk>(res, world, mixer, std::move(ls));
+                talk = std::make_unique<Talk>(res, world, optSpeech ? mixer : nullptr, std::move(ls));
+                talk->subtitles = optSubtitles;
                 return;
             }
             int a = animQueue.front().a;
@@ -687,7 +698,7 @@ struct Walk : Mode {
             if (!data) { message = "(animation " + (file.empty() ? std::to_string(a) : file) + " not available)"; continue; }
             try {
                 if (Hnm4::detect(*data)) {
-                    anim = std::make_unique<PlayHnm4>(std::move(*data), Resources::normalize(file), res, mixer);
+                    anim = std::make_unique<PlayHnm4>(std::move(*data), Resources::normalize(file), res, optSound ? mixer : nullptr);
                     anim->loop = false;
                     return;
                 }
@@ -815,6 +826,127 @@ struct Walk : Mode {
     std::unique_ptr<Hnm> weaponHnm;   // AR\ animation of the weapon in hand, if available
     int weaponHnmClass = -1;
     bool playerDead = false;
+
+    // ---- Menus (MENU0001.HNM, 0x1107c). Pages (0x1cacc2) list {frame, action}; each
+    // button's frames f..f+3 brighten while the mouse is on it, at the frame's own place.
+    // 1 main, 2 load, 3 save, 4 in game (Esc, or right-click in the top-left corner,
+    // 0x19575), 5 options. Death returns to the main menu (main-loop mode 7, 0x1aa45).
+    enum MenuAction { mIntro, mStart, mLoadPage, mOptions, mQuit, mLoadSlot, mSaveSlot, mBack,
+                      mContinue, mSavePage, mRestart, mSound, mMusic, mSpeech, mSubtitles };
+    struct MenuButton { int frame; MenuAction action; int slot; };
+    std::unique_ptr<Hnm> menuHnm;
+    int menuPage = 0, menuPrev = 0, menuHover = -1, menuGlow = 0;
+    bool optSound = true, optMusic = true, optSpeech = true, optSubtitles = true;
+    std::string saveDir = ".";
+    std::string slotFile(int i) const { return saveDir + "/DRAGON.S" + std::to_string(i + 1); }
+    bool slotUsed(int i) const { std::ifstream f(slotFile(i), std::ios::binary); return bool(f); }   // 0x119ea
+    std::vector<MenuButton> menuButtons() const {
+        std::vector<MenuButton> b;
+        auto add = [&](int frame, MenuAction a, int slot = 0) { b.push_back(MenuButton{frame, a, slot}); };
+        switch (menuPage) {
+        case 1: add(1, mIntro); add(5, mStart); add(9, mLoadPage); add(13, mOptions); add(17, mQuit); break;
+        case 2: case 3:   // slots: "Saved Game n" if DRAGON.Sn exists, else "Empty" (0x118d4, 0x1198d)
+            for (int i = 0; i < 4; i++) add(slotUsed(i) ? 41 + 4 * i : 21 + 4 * i, menuPage == 2 ? mLoadSlot : mSaveSlot, i);
+            add(37, mBack);
+            break;
+        case 4: add(57, mContinue); add(61, mLoadPage); add(65, mSavePage); add(69, mOptions); add(73, mRestart); add(17, mQuit); break;
+        case 5:   // on frames 77.., off frames 93.. (0x117f3..0x11862)
+            add(optSound ? 77 : 93, mSound); add(optMusic ? 81 : 97, mMusic); add(optSpeech ? 85 : 101, mSpeech);
+            add(optSubtitles ? 89 : 105, mSubtitles); add(37, mBack);
+            break;
+        }
+        return b;
+    }
+    Image menuFrame(int index) const {   // 0-based
+        if (!menuHnm || index < 0 || size_t(index) >= menuHnm->frameCount()) return Image();
+        try { return menuHnm->frame(size_t(index)); } catch (std::exception&) { return Image(); }
+    }
+    int menuButtonAt(int x, int y) const {
+        auto b = menuButtons();
+        for (size_t i = 0; i < b.size(); i++) {
+            Image f = menuFrame(b[i].frame);
+            if (f.w && x >= f.x && x < f.x + f.w && y >= f.y && y < f.y + f.h) return int(i);
+        }
+        return -1;
+    }
+    void openMenu(int page) {
+        if (!menuHnm)
+            if (auto d = res.tryLoad("MENU0001.HNM")) {
+                try { menuHnm = std::make_unique<Hnm>(std::move(*d)); } catch (std::exception&) {}
+            }
+        if (!menuHnm) { say("MENU0001.HNM not available"); return; }
+        if (page != menuPage) menuPrev = menuPage;
+        menuPage = page;
+        menuHover = -1;
+        showInventory = searching = false;
+    }
+    void startNewGame() {
+        world = World::load(res);
+        base = SaveGame::newGame(res);
+        actor.reset();
+        swing = Swing();
+        splash = Splash();
+        cast = SpellCast();
+        playerDead = false;
+        locNumber = 0;
+        int l = world.startLocation ? world.startLocation : 54, v = world.startView ? world.startView : 1;
+        std::string kfg = world.kfgName(l);
+        if (kfg.empty() || !res.tryLoad(kfg)) { say("can't start: " + (kfg.empty() ? "location " + std::to_string(l) : kfg) + " not available"); return; }
+        loadLocation(kfg);
+        go(size_t(v - 1));
+        menuPage = 0;
+        say("new game");
+    }
+    void menuClick(int x, int y) {
+        int i = menuButtonAt(x, y);
+        if (i < 0) return;
+        MenuButton b = menuButtons()[size_t(i)];
+        switch (b.action) {
+        case mIntro:
+            if (auto d = res.tryLoad("A4\\INTRO.HNM"); d && Hnm4::detect(*d)) {
+                anim = std::make_unique<PlayHnm4>(std::move(*d), "A4\\INTRO.HNM", res, optSound ? mixer : nullptr);
+                anim->loop = false;
+                if (auto v = res.tryLoad("SD\\INTROE.VOC"); v && mixer && optSound) {
+                    try { mixer->play(std::make_shared<const Pcm>(decodeVoc(*v)), 127); } catch (std::exception&) {}
+                }
+                pending = {0, int(node) + 1};
+                introPlaying = true;
+            } else say("A4\\INTRO.HNM not available");
+            break;
+        case mStart: case mRestart: startNewGame(); break;
+        case mLoadPage: openMenu(2); break;
+        case mSavePage: openMenu(3); break;
+        case mOptions: openMenu(5); break;
+        case mQuit: quitRequested = true; break;
+        case mContinue: menuPage = 0; break;
+        case mBack: menuPage = menuPrev; menuPrev = 0; break;   // Exit: to the page that opened this one
+        case mLoadSlot:
+            if (!slotUsed(b.slot)) { say("slot " + std::to_string(b.slot + 1) + " is empty"); break; }
+            if (loadGameFrom(slotFile(b.slot))) menuPage = 0;
+            break;
+        case mSaveSlot:
+            if (saveGameTo(slotFile(b.slot))) menuPage = menuPrev;   // 0x118ad: back to the page before
+            break;
+        case mSound: optSound = !optSound; break;
+        case mMusic: optMusic = !optMusic; break;
+        case mSpeech: optSpeech = !optSpeech; break;
+        case mSubtitles: optSubtitles = !optSubtitles; break;
+        }
+    }
+    bool introPlaying = false;
+    void drawMenu(Screen& s) {
+        s.pal = Palette();
+        if (menuHnm) s.pal.merge(menuHnm->palette());
+        std::fill(s.px.begin(), s.px.end(), uint8_t(0));
+        Image bg = menuFrame(0);
+        if (bg.w) s.blit(bg.pixels.data(), bg.x, bg.y, bg.w, bg.h, false);
+        auto b = menuButtons();
+        for (size_t i = 0; i < b.size(); i++) {
+            int f = b[i].frame + (int(i) == menuHover ? std::min(menuGlow, 3) : 0);
+            Image img = menuFrame(f);
+            if (img.w) s.blit(img.pixels.data(), img.x, img.y, img.w, img.h, false);
+        }
+    }
     int hurtFlash = 0;
     Camera camera() const { auto nn = navNode(); return nn ? cameraFor(*nn, paths) : Camera(); }
     std::string foeName() const {
@@ -1150,6 +1282,10 @@ struct Walk : Mode {
             return;
         }
         // Characters move at about 10 engine ticks per second (an estimate).
+        if (menuPage) {   // the game stands still behind the menus
+            if (menuHover >= 0 && menuGlow < 3) menuGlow++;
+            return;
+        }
         rng.next(0xFFFF);                       // 0x10fa8: every pass of the main loop
         if (tick % 30 == 0) world.regenerate();   // 0x1ab9c: about every 1.5 s
         if (tick % 2 == 0) actorTick();
@@ -1161,11 +1297,19 @@ struct Walk : Mode {
     double stepsPerSecond() const override { return anim ? anim->stepsPerSecond() : 20.0; }
     double talkAcc = 0;
     bool ownsCursor() const override { return true; }
-    void mouseMove(int x, int y) override { mx = x; my = y; }
+    void mouseMove(int x, int y) override {
+        mx = x; my = y;
+        if (menuPage) {
+            int h = menuButtonAt(x, y);
+            if (h != menuHover) { menuHover = h; menuGlow = 0; }
+        }
+    }
+    bool handlesEscape() const override { return true; }
     void click(int x, int y) override {
         mx = x; my = y;
         if (talk) { talk->click(x, y); if (talk->done) { talk.reset(); nextAnimation(); } return; }
         if (anim) { finishAnimation(); return; }  // click skips
+        if (menuPage) { menuClick(x, y); return; }
         if (showInventory) { satchelClick(x, y); return; }
         if (playerDead) return;
         placeActor();
@@ -1196,6 +1340,13 @@ struct Walk : Mode {
             if (k == SDLK_SPACE || k == SDLK_RETURN) finishAnimation();
             return;
         }
+        if (k == SDLK_ESCAPE) {   // scan code 1 (0x25609): the in-game menu; Esc again leaves it
+            if (menuPage == 4) menuPage = 0;
+            else if (menuPage) menuPage = menuPrev;
+            else openMenu(4);
+            return;
+        }
+        if (menuPage) return;
         if (k == SDLK_F9) { loadGame(); return; }
         if (playerDead) {
             if (k == SDLK_RETURN) restart();
@@ -1217,6 +1368,7 @@ struct Walk : Mode {
     void render(Screen& s) override {
         if (talk) { talk->render(s); return; }
         if (anim) { anim->render(s); return; }
+        if (menuPage) { drawMenu(s); drawCursor(s, kDefault); return; }
         s.pal = Palette();
         s.pal.merge(cur.palette);
         s.px = cur.composite();
@@ -1275,8 +1427,13 @@ struct Walk : Mode {
             }
         }
         if (magic()) drawBar(s, 4, 8, world.mana, world.maxMana, nearest(s.pal, 40, 60, 220));   // mana
-        if (playerDead) {
+        if (playerDead) {   // main-loop mode 7 (0x1aa45): back to the main menu
+            playerDead = false;
+            say("you are dead");
+            openMenu(1);
+            if (menuPage) { drawMenu(s); return; }
             font.draw(s, "You are dead. Enter starts a new game, Esc quits.", 90);
+            playerDead = true;
             return;
         }
         if (showHotspots)
@@ -1315,6 +1472,11 @@ struct Walk : Mode {
         const Hotspot* h = showInventory ? nullptr : hotspotAt(mx, my);
         int c = h ? cursorFor(*h) : kDefault;
         if (!showInventory && actorDraw.hit(mx, my)) c = kTalk;
+        if (!showInventory && mx < 0x30 && my < 0x20) c = kSatchel;   // 0x18b3c: the menu corner
+        drawCursor(s, c);
+    }
+    // The animated cursor sprite (colours 1..15) at the mouse.
+    void drawCursor(Screen& s, int c) const {
         if (c < 0 || c >= kCursorCount || !cursors[size_t(c)]) c = kDefault;
         if (!cursors[size_t(c)] || cursors[size_t(c)]->size() == 0) return;
         const SpriteBank& bank = *cursors[size_t(c)];
@@ -1451,7 +1613,8 @@ struct Walk : Mode {
     }
     void rightClick(int x, int y) override {
         mx = x; my = y;
-        if (talk || anim || playerDead) return;
+        if (talk || anim || playerDead || menuPage) return;
+        if (x < 0x30 && y < 0x20 && !showInventory) { openMenu(4); return; }   // 0x18b10: the top-left corner
         if (showInventory) { showInventory = false; searching = false; return; }   // 0x195d6: mode 3/5 -> 4/6
         openSatchel(false);
     }
@@ -1459,6 +1622,13 @@ struct Walk : Mode {
     std::string title() const override {
         if (talk) return talk->title();
         if (anim) return anim->title() + "  (click or Space skips)";
+        if (menuPage) {
+            static const char* names[] = {"", "main menu", "load a game", "save the game", "game menu", "options"};
+            std::string t = std::string("Dragon Lore: ") + names[menuPage];
+            if (menuPage == 2 || menuPage == 3) t += " (" + saveDir + "/DRAGON.S1..S4)";
+            if (!message.empty()) t += "  " + message;
+            return t + "  (Esc goes back)";
+        }
         if (showInventory) {
             std::string t = "satchel:";
             for (int i = 0; i < 20; i++)
@@ -1602,7 +1772,8 @@ int main(int argc, char** argv) {
     std::string shot, cmd, arg, arg2, savePath;
     int holdObject = 0;
     int weaponOption = -1, spellsOption = -1, spellOption = 0;
-    std::string saveTo;
+    std::string saveTo, saveDir;
+    bool startMenu = false;
     struct Input { bool isKey; int x, y; std::string key; int wait = -1; };   // wait >= 0: run steps
     std::vector<Input> inputs;  // --click / --key / --wait, applied in order (headless)
     try {
@@ -1622,6 +1793,8 @@ int main(int argc, char** argv) {
             else if (a == "--spells") spellsOption = int(std::strtol(value().c_str(), nullptr, 0));
             else if (a == "--spell") spellOption = std::atoi(value().c_str());
             else if (a == "--save-to") saveTo = value();
+            else if (a == "--save-dir") saveDir = value();
+            else if (a == "--menu") startMenu = true;
             else if (a == "--after") after = std::max(0, std::atoi(value().c_str()));
             else if (a == "--click") {
                 int x = 0, y = 0;
@@ -1864,6 +2037,8 @@ int main(int argc, char** argv) {
             if (weaponOption >= 0) w->world.weaponClass = weaponOption;   // test: a weapon in hand
             if (spellsOption >= 0) w->world.globals[14] = uint16_t(spellsOption);   // test: known spells
             if (!saveTo.empty()) w->savePath = saveTo;
+            if (!saveDir.empty()) w->saveDir = saveDir;
+            if (startMenu) w->openMenu(1);
             mode = std::move(w);
         }
         else if (cmd == "talk") {
@@ -1930,7 +2105,7 @@ int main(int argc, char** argv) {
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = false;
             if (e.type == SDL_KEYDOWN) {
-                if (e.key.keysym.sym == SDLK_ESCAPE) running = false;
+                if (e.key.keysym.sym == SDLK_ESCAPE && !mode->handlesEscape()) running = false;
                 try { mode->key(e.key.keysym.sym); }
                 catch (std::exception& ex) { std::fprintf(stderr, "%s\n", ex.what()); }
             }
@@ -1958,6 +2133,7 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "%s\n", ex.what());
             running = false;
         }
+        if (mode->quitRequested) running = false;
         std::string t = mode->title();
         if (t != lastTitle) { SDL_SetWindowTitle(win, t.c_str()); lastTitle = t; }
         screen.toArgb(argb.data());
