@@ -2045,10 +2045,11 @@ struct Walk : Mode {
             jolt--;
         }
         if (!showInventory) { sceneShot = s.px; scenePal = s.pal; }   // for conversations
-        if (magic() && !cast.active()) {
+        if (magic() && !cast.active() && !world.specialPlace) {   // 0x17951: not in a special place
             loadRunes();
             if (size_t(runeSlot) < runeBanks.size() && runeBanks[size_t(runeSlot)])
                 s.pal.merge(runeBanks[size_t(runeSlot)]->palette());
+            s.pal.put(0, 0, 0, 0);   // the rune banks' colour 0 (green) is only their transparency
             for (int k = 0; k < 4; k++)
                 if (const Sprite* sp = runeSprite(k))
                     s.blit(sp->pixels.data(), 5 + 38 * k, 170, sp->w, sp->h, true);
@@ -2225,15 +2226,24 @@ struct Walk : Mode {
     void useOnSelf() {
         world.objectUsed = false;
         int obj = world.held;
+        bool moved = false;
         auto run = [&](size_t entry) -> bool {
             if (entry >= world.invScripts.size() || !world.invScripts[entry]) return false;
             ScriptResult r = runScript(world.invScripts2, world.invScripts[entry], world);
-            if (r.matched) apply(r, "COND.INV script");
+            if (r.matched) {
+                moved = moved || r.gotoLocation || r.gotoView || world.specialPlace;
+                apply(r, "COND.INV script");
+            }
             return r.matched;
         };
-        if (!run(0)) {
-            if (locNumber >= 0 && run(size_t(locNumber))) return;
-        }
+        // 0x1a5ed: the script for anywhere; if it matched, a special place (the map, the Spell
+        // Book) or object 95 ends it there; if not, the location's script. Going elsewhere
+        // leaves the satchel.
+        auto leave = [&]() { if (moved) { showInventory = false; searching = false; } };
+        if (run(0)) {
+            if (world.specialPlace || obj == 95) { leave(); return; }
+        } else if (locNumber >= 0 && run(size_t(locNumber))) { leave(); return; }
+        if (moved) { leave(); return; }
         if (!world.held || world.held != obj) return;   // the script took or changed it
         if (world.objectUsed || size_t(obj) > world.objectDetails.size() || !world.objectDetails[size_t(obj - 1)][0x21]) {
             message = world.itemName(obj);
