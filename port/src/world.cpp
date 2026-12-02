@@ -229,12 +229,13 @@ void World::applySave(const SaveGame& save) {
     life = rd16(&save.vars[0x23]);
     maxLife = rd16(&save.vars[0x25]);
     skill = rd16(&save.vars[0x2b]);
-    experience = rd16(&save.vars[0x2d]);
+    maxSkill = rd16(&save.vars[0x2d]);
     mana = rd16(&save.vars[0x27]);
     maxMana = rd16(&save.vars[0x29]);
     magicSkill = rd16(&save.vars[0x2f]);
-    magicExperience = rd16(&save.vars[0x31]);
+    maxMagicSkill = rd16(&save.vars[0x31]);
     shieldObject = save.vars[0x54];
+    for (size_t k = 0; k < 5; k++) equipFrame[k] = rd16(&save.vars[0x52 + 3 * k]);
     armourObject = save.vars[0x5d];
     balance = rd16(&save.vars[0x33]);
     held = save.vars[0] ? rd16(&save.vars[0x4b]) : 0;  // 0x1cafa2 holding flag, 0x1cafed object
@@ -261,11 +262,14 @@ std::string World::equipHeld() {
     if (!held || size_t(held) > objectDetails.size()) return "";
     const Bytes& d = objectDetails[size_t(held - 1)];
     if (d[0x1c] != 8) return itemName(held) + " can't be equipped";
+    int old = weapon;
     weapon = held;
-    weaponValue = rd16(&d[0x1d]);
+    weaponValue = rd16(&d[0x1d]);   // the INVE0001.HNM frame of the weapon in hand
     weaponClass = rd16(&d[0x1f]);
+    equipFrame[0] = weaponValue;
     std::string t = "equipped " + itemName(held);
-    held = 0;  // stays in state 2
+    held = old;  // both stay in state 2; the previous weapon goes to the cursor
+    if (old) t += ", holding " + itemName(old);
     return t;
 }
 
@@ -322,6 +326,12 @@ namespace dl {
 
 int World::monsterType(int l) const {
     return l >= 1 && size_t(l) <= monsters.size() ? monsters[size_t(l - 1)][0] : 0;
+}
+
+void World::regenerate() {
+    if (mana != maxMana) mana = std::min(mana + 5, maxMana);
+    if (magicSkill != maxMagicSkill) magicSkill = std::min(magicSkill + 1, maxMagicSkill);
+    if (skill != maxSkill) skill = std::min(skill + 1, maxSkill);
 }
 
 int World::monsterField(int l, size_t off) const {

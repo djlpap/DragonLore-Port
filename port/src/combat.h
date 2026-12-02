@@ -30,7 +30,7 @@ bool playerHits(Rng& r, const World& w, const Foe& f);
 // 0x1f9d5: does the character's blow land?
 bool foeHits(Rng& r, const World& w, const Foe& f);
 // 0x1fb68: damage of the player's blow: weapon damage (VARIABLE.ARM +2 for the
-// weapon class) + random(skill / 5). Raises maximum life and experience by 1 (up to 255).
+// weapon class) + random(skill / 5). Raises maximum life and the skill ceiling (+0x2d) by 1 (up to 255).
 int playerDamage(Rng& r, World& w);
 // 0x1fb1d: damage of the character's blow: the damage of the weapon it carries
 // (first carried object, record +0x1f; 20 if none, 255 in location 46) + random(skill / 5),

@@ -92,19 +92,19 @@ class Game:
         n = struct.unpack_from('<H', obj, 0)[0]
         self.details = [obj[2 + 11 * n + 41 * i:2 + 11 * n + 41 * i + 41] for i in range(n)]
         self.world = world.parse(rd('TMP.GAM'))
-        self.life = self.max_life = self.skill = self.experience = 64
+        self.life = self.max_life = self.skill = self.max_skill = 64
         self.weapon_class = 0
-        self.mana = self.max_mana = self.magic_skill = self.magic_experience = 64
+        self.mana = self.max_mana = self.magic_skill = self.max_magic_skill = 64
         man = rd('VARIABLE.MAN')   # no count; records from offset 2: cost, damage, ?, COND.MAN script
         self.spells = [struct.unpack_from('<4h', man, o) for o in range(2, len(man) - 7, 8)]
         self.shield = self.armour = 0
         if save:
             v = save[24:24 + 144]
             u = lambda o: struct.unpack_from('<H', v, o)[0]
-            self.life, self.max_life, self.skill, self.experience = u(0x23), u(0x25), u(0x2b), u(0x2d)
+            self.life, self.max_life, self.skill, self.max_skill = u(0x23), u(0x25), u(0x2b), u(0x2d)
             self.weapon_class = struct.unpack_from('<I', v, 0x41)[0]
             self.mana, self.max_mana = u(0x27), u(0x29)
-            self.magic_skill, self.magic_experience = u(0x2f), u(0x31)
+            self.magic_skill, self.max_magic_skill = u(0x2f), u(0x31)
             self.shield, self.armour = v[0x54], v[0x5d]
             # the save's character records (131 bytes each) replace VARIABLE.MON
             m = save[self.mon_offset(save):]
@@ -131,9 +131,18 @@ class Game:
         d = base + rng.next(self.skill // 5)
         if self.max_life < 255:
             self.max_life += 1
-        if self.experience < 255:
-            self.experience += 1
+        if self.max_skill < 255:
+            self.max_skill += 1
         return max(d, 0)
+
+    def regenerate(self):
+        """0x1ab9c, about every 1.5 s: mana + 5, magic skill and skill + 1, up to their ceilings
+        (+0x29, +0x31, +0x2d). Life is not regenerated; only scripts (opcode 57) heal."""
+        self.mana = min(self.mana + 5, self.max_mana) if self.mana != self.max_mana else self.mana
+        if self.magic_skill != self.max_magic_skill:
+            self.magic_skill = min(self.magic_skill + 1, self.max_magic_skill)
+        if self.skill != self.max_skill:
+            self.skill = min(self.skill + 1, self.max_skill)
 
     def pay_spell(self, rng, n):
         """0x1fadb: one roll (unused), then the spell's cost."""
@@ -153,8 +162,8 @@ class Game:
         d = (self.spells[n - 1][1] if 1 <= n <= len(self.spells) else 0) + rng.next(self.magic_skill // 5)
         if self.max_mana < 255:
             self.max_mana += 1
-        if self.magic_experience < 255:
-            self.magic_experience += 1
+        if self.max_magic_skill < 255:
+            self.max_magic_skill += 1
         return max(d, 0)
 
     def foe_damage(self, rng, foe_skill, location):
@@ -219,7 +228,7 @@ def fight(g, location, spell=0):
             out.append(line + '; you die')
             break
         out.append(line)
-    out.append(f'rng seed {rng.seed}, maximum life {g.max_life}, experience {g.experience}, '
+    out.append(f'rng seed {rng.seed}, maximum life {g.max_life}, maximum skill {g.max_skill}, '
                f'mana {g.mana}/{g.max_mana}')
     return out
 

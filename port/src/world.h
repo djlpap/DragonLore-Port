@@ -49,12 +49,20 @@ struct World {
     int location = 0, view = 0;           // where the player is (1-based)
     int savedLocation = 0, savedView = 0; // opcodes 33 / 34
     int held = 0;                         // object on the cursor (0 = none)
-    // Variables +0x23 life, +0x25 maximum life, +0x2b skill, +0x2d experience (?), +0x33 balance
-    // (0..256, starts at 128). A new game starts with 64 in each (the saves made at the start).
-    int life = 64, maxLife = 64, skill = 64, experience = 64, balance = 128;
+    // Variables +0x23 life, +0x25 maximum life, +0x2b fighting skill, +0x2d its ceiling,
+    // +0x33 balance (0..256, starts at 128). A new game starts with 64 in each (0x1ab02).
+    // A blow that lands raises the maximum life and the skill ceiling; the skill itself
+    // climbs towards its ceiling over time (regenerate()).
+    int life = 64, maxLife = 64, skill = 64, maxSkill = 64, balance = 128;
     int shieldObject = 0, armourObject = 0;   // +0x54, +0x5d: objects worn (see combat.h)
-    // +0x27 mana, +0x29 maximum mana, +0x2f magic skill, +0x31 magic experience (?).
-    int mana = 64, maxMana = 64, magicSkill = 64, magicExperience = 64;
+    // +0x27 mana, +0x29 maximum mana, +0x2f magic skill, +0x31 its ceiling.
+    int mana = 64, maxMana = 64, magicSkill = 64, maxMagicSkill = 64;
+    // Equipment (variables +0x51..+0x5f): 5 x {u8 object, u16 INVE0001.HNM frame}: the
+    // weapon (also `weapon` / `weaponValue`), the shield (+0x54), +0x57, +0x5a, the armour (+0x5d).
+    std::array<int, 5> equipFrame{};
+    // 0x1ab9c, about every 1.5 s (150 ticks of the 100 Hz timer): mana + 5, magic skill
+    // and skill + 1, each up to its ceiling.
+    void regenerate();
     int speaker = 0;                      // dialogue character (opcode 20)
     // Characters ("monsters"), one record per location (VARIABLE.MON: 45 bytes
     // in the file, 131 in memory / saves). +0 type (TMP.GAM monster type, 0 =

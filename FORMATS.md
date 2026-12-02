@@ -258,8 +258,23 @@ print the same blow-by-blow report.
   damage + random(magic skill +0x2f / 5), and +0x29 and +0x31 rise by 1 (`0x1fbcb`). Then the
   spell's `COND.MAN` script runs (`0x14668`): Float crosses location 105, Teleport is the
   special trip to 123, Wind opens a door in the labyrinth, Fire burns an obstacle in location 63.
-- Right-clicking opens the satchel screen (main-loop modes 2..6, `0x19a74`); clicking a dead
-  character opens it with the character's objects. The port uses I and a click instead.
+- **Regeneration** (`0x1ab9c`): about every 1.5 s (each 150 ticks of the 100 Hz timer, `0x238e2`)
+  mana + 5 up to +0x29, magic skill + 1 up to +0x31, skill + 1 up to +0x2d. Life does not come back.
+  The main loop also draws random(0xFFFF) on every pass (`0x10fa8`), so the dice depend on timing.
+- **Heal**: no code in `TALES.EXE` gives life back except opcode 57 in scripts; the Heal spell has
+  `COND.MAN` script 0 and plays in place, so it only shows its animation (its table damage is 10).
+- **Leaving a location** ends a fight there: in a save made after leaving, the character's mode
+  (+0x1a) is 0 and its stack (+0x2d) empty.
+- **Satchel screen** (right-click: main-loop modes 1 → 2 → 3, right-click again → 4 → 1; `0x19a74`,
+  `0x195d6`). `INVE0001.HNM` (palette 192..255): frame 1 is your figure, then the frames of what you
+  wear (+0x5b, +0x5e, +0x52, +0x58, +0x55; frame 38, a bare hand, if +0x52 is 0) at their own
+  positions (`0x1a891`); frames 46.. are the characters' bodies (type + 0x26). The 20 satchel slots
+  (the save's first 20 bytes, `0x1c3333`) are 5 rows of 4 centred at x = 140 + 50·column,
+  y = 20 + 40·row (`0x19ee1`); each object is frame number − 1 of `OBJE0001.HNM` (142 frames, one
+  per object, palette 1..128) drawn at half size, every other pixel and row, centred (`0x17105`),
+  its colours passed through a remap table (`0x1b2eb4`). Clicking a dead character opens the same
+  screen in mode 5 with its body in place of your figure and its carried objects at x = 50,
+  y = 60 + 40·i (`0x19b38`, `0x19f36`).
 
 ## Dialogue ✅ text, voices and lip-sync / 🟡 the rest
 `DRAGENG.BIN` (also `DRAGFRA`, `DRAGGER`, `DRAGSPA`; chosen by the language setting at `0x1f7e6`).
@@ -313,19 +328,18 @@ Variables (offset in the 144-byte block = address − `0x1cafa2`):
 |---|---|---|
 | 0x21 | u16 | pending combat event (see "Combat") |
 | 0x23 | u16 | life |
-| 0x25 | u16 | maximum life (+1 for each blow that lands, up to 255) |
-| 0x27, 0x29 | u16 | mana and maximum mana (64 at the start; maximum +1 for each spell that hurts) |
-| 0x2b | u16 | fighting skill (64 at the start) |
-| 0x2d | u16 | experience ? (+1 for each blow that lands) |
-| 0x2f, 0x31 | u16 | magic skill and magic experience ? (64 at the start) |
+| 0x25 | u16 | maximum life (+1 for each blow that lands, up to 255). Life itself is never regenerated; only scripts heal (opcode 57) |
+| 0x27, 0x29 | u16 | mana and maximum mana (64 at the start; maximum +1 for each spell that hurts; mana +5 per regeneration) |
+| 0x2b | u16 | fighting skill (64 at the start; +1 per regeneration, up to +0x2d) |
+| 0x2d | u16 | the skill's ceiling (+1 for each blow that lands; a save after one landed blow shows +0x25, +0x2b and +0x2d all 64 → 65) |
+| 0x2f, 0x31 | u16 | magic skill (+1 per regeneration) and its ceiling (+1 for each spell that hurts) |
 | 0x33 | u16 | the 0..256 balance meter |
 | 0x35 | u16 | current location (1-based, `TMP.GAM` order) |
 | 0x3B | u16 | current view (1-based) |
 | 0x41 | u32 | weapon class, copied from the object's details +0x1f when equipping (`0x1a409`) |
 | 0x51 | u8 | equipped object number (0 = none) |
-| 0x52 | u16 | weapon value, copied from the object's details +0x1d (probably damage) |
-| 0x54 | u8 | shield object (details +0x17 flag, +0x1a u16 protection) |
-| 0x5d | u8 | armour object (details +0x12 flag, +0x15 u16 protection) |
+| 0x52 | u16 | the weapon's `INVE0001.HNM` frame, copied from the object's details +0x1d |
+| 0x51..0x5f | 5 × {u8 object, u16 frame} | what you wear, each with the `INVE0001.HNM` frame drawn on your figure: +0x51 the weapon in hand (the frame is the object's details +0x1d, e.g. Curved Sword 10), +0x54 the shield (details +0x17 flag, +0x1a u16 protection), +0x57, +0x5a, +0x5d the armour (details +0x12 flag, +0x15 u16 protection) |
 | 0x4F | u16 | changes whenever something is taken (15 → 7 for the sword, 15 → 0 for the bone); meaning unknown |
 | 0x01, 0x13, 0x17 | | also changed when taking and equipping the Curved Sword; meaning unknown |
 

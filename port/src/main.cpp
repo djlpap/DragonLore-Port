@@ -23,6 +23,7 @@
 //   --click X,Y   (with --shot) click at screen position X,Y first; may be repeated
 //   --key NAME    (with --shot) press a key first, e.g. Right, PageDown; may be repeated
 //   --wait N      (with --shot) run N steps between the clicks and keys
+//   --rclick X,Y  (with --shot) right-click at X,Y
 //
 // Keys: Esc quit, Space pause, Left/Right previous/next (frame, node, sprite page),
 //       O toggle overlays (loc), T toggle transparency, A toggle accumulate (old HNM).
@@ -157,6 +158,7 @@ struct Mode {
     virtual void key(SDL_Keycode) {}
     virtual void mouseMove(int, int) {}   // screen coordinates, 320x200
     virtual void click(int, int) {}
+    virtual void rightClick(int, int) {}
     virtual bool ownsCursor() const { return false; }  // hide the system cursor
     virtual void render(Screen& s) = 0;
     virtual std::string title() const = 0;
@@ -573,6 +575,10 @@ struct Walk : Mode {
     }
 
     void loadLocation(const std::string& file) {
+        // Leaving ends a fight: the character goes back to what it was doing (0x13e54);
+        // a save made after leaving shows mode 0 and an empty state stack.
+        if (loc && actor && actor->engaged && locNumber >= 1 && size_t(locNumber) <= world.monsters.size())
+            world.monsters[size_t(locNumber - 1)][0x1a] = 0;
         loc = std::make_unique<Location>(res.load(file));
         locFile = Resources::normalize(file);
         locNumber = world.locationNumber(locFile);
@@ -910,20 +916,6 @@ struct Walk : Mode {
         hitPoint(swing, x0, x1, y0, y1, px, py);
         if (playerStrikes()) splash = Splash::start(world, px, py);
     }
-    // Clicking a dead character takes what it carried, one object at a time (0x1a0c7).
-    void searchBody() {
-        Bytes& r = world.monsters[size_t(locNumber - 1)];
-        for (size_t i = 0x1f; i <= 0x22; i++) {
-            if (!r[i]) continue;
-            if (world.held) { say("your hands are full"); return; }
-            int o = r[i];
-            r[i] = 0;
-            world.hold(o);
-            say("took " + world.itemName(o));
-            return;
-        }
-        say("nothing more to take");
-    }
     void restart() {
         std::string file = locFile;
         world = World::load(res);
@@ -1117,6 +1109,8 @@ struct Walk : Mode {
             return;
         }
         // Characters move at about 10 engine ticks per second (an estimate).
+        rng.next(0xFFFF);                       // 0x10fa8: every pass of the main loop
+        if (tick % 30 == 0) world.regenerate();   // 0x1ab9c: about every 1.5 s
         if (tick % 2 == 0) actorTick();
         if (splash.active()) splash.step();
         magicTick();
@@ -1135,7 +1129,7 @@ struct Walk : Mode {
         if (playerDead) return;
         placeActor();
         bool onActor = actorDraw.hit(x, y);
-        if (onActor && actor->state == 13) { searchBody(); return; }
+        if (onActor && actor->state == 13) { openSatchel(true); return; }
         if (onActor && actor->state == 12) return;
         const Hotspot* h = hotspotAt(x, y);
         if (magic()) {
@@ -1171,7 +1165,7 @@ struct Walk : Mode {
             if (auto h = moveWithCursor(want)) follow(*h);
         }
         if (k == SDLK_h) showHotspots = !showHotspots;
-        if (k == SDLK_i) showInventory = !showInventory;
+        if (k == SDLK_i) { if (showInventory) showInventory = searching = false; else openSatchel(false); }
         if (k == SDLK_e && world.held) message = world.equipHeld();
         if (k == SDLK_t) clickCharacter();  // shortcut: same as clicking the character
         if (k == SDLK_PAGEDOWN) go((node + 1) % loc->nodeCount());
@@ -1255,7 +1249,7 @@ struct Walk : Mode {
                             if (x >= 0 && x < kW && y >= 0 && y < kH) s.px[size_t(y) * kW + x] = col;
                 }
             }
-        if (showInventory) { drawInventory(s); return; }
+        if (showInventory) drawInventory(s);
         // Cursor: the hotspot's animated sprite, with its 15 colours in palette slots 1..15
         // (views use 96..255, characters 16..63, weapons, runes and spells 64..95).
         // Only the Wind spell's animation also uses low slots; no cursor while it plays.
@@ -1298,73 +1292,125 @@ struct Walk : Mode {
             }
         s.blit(px.data(), mx - sp.w / 2, my - sp.h / 2, sp.w, sp.h, true);
     }
-    // Satchel screen: 20 slots in a 5 x 4 grid, replacing the view. Each slot
-    // gets 12 palette entries (16 + 12 * slot); an icon's colours beyond its 12
-    // most used map to the nearest of those.
-    static constexpr int kCellW = 62, kCellH = 46, kGridX = (kW - 5 * kCellW) / 2, kGridY = (kH - 4 * kCellH) / 2;
-    // Satchel: clicking a slot puts the held object there or picks its object up.
+    // ---- Satchel screen (right-click, 0x19a74; or I). As the game draws it: your figure
+    // from INVE0001.HNM with what you wear (0x1a891), and the 20 satchel slots in 5 rows of 4
+    // (0x19ee1), each object drawn at half size from OBJE0001.HNM (0x17105). Opened on a dead
+    // character (0x19afb), its body and the objects it carried replace your figure (0x19f36).
+    std::unique_ptr<Hnm> inveHnm, objeHnm;
+    bool interfaceLoaded = false;
+    bool searching = false;
+    void loadInterface() {
+        if (interfaceLoaded) return;
+        interfaceLoaded = true;
+        for (auto [name, ptr] : {std::pair{"INVE0001.HNM", &inveHnm}, std::pair{"OBJE0001.HNM", &objeHnm}})
+            if (auto d = res.tryLoad(name)) {
+                try { *ptr = std::make_unique<Hnm>(std::move(*d)); } catch (std::exception&) {}
+            }
+    }
+    static int slotX(int i) { return 140 + 50 * (i % 4); }
+    static int slotY(int i) { return 20 + 40 * (i / 4); }
+    static int bodyY(int j) { return 60 + 40 * j; }
+    static bool near(int x, int y, int cx, int cy) { return std::abs(x - cx) <= 25 && std::abs(y - cy) <= 20; }
+    int slotAt(int x, int y) const {
+        for (int i = 0; i < 20; i++) if (near(x, y, slotX(i), slotY(i))) return i;
+        return -1;
+    }
+    int bodySlotAt(int x, int y) const {
+        for (int j = 0; j < 4; j++) if (near(x, y, 50, bodyY(j))) return j;
+        return -1;
+    }
+    void openSatchel(bool body) {
+        loadInterface();
+        searching = body;
+        showInventory = true;
+        message.clear();
+    }
     void satchelClick(int x, int y) {
-        int c = (x - kGridX) / kCellW, r = (y - kGridY) / kCellH;
-        if (x < kGridX || y < kGridY || c < 0 || c >= 5 || r < 0 || r >= 4) return;
-        size_t i = size_t(r * 5 + c);
-        int there = world.inventory[i];
-        if (world.held) {
-            if (there) { message = "slot " + std::to_string(i + 1) + " is taken"; return; }
-            world.inventory[i] = uint8_t(world.held);
-            world.objects[size_t(world.held - 1)][0] = 1;
-            message = "put " + world.itemName(world.held) + " in slot " + std::to_string(i + 1);
-            world.held = 0;
-        } else if (there) {
-            world.hold(there);
-            message = "holding " + world.itemName(there);
+        if (int i = slotAt(x, y); i >= 0) {
+            int there = world.inventory[size_t(i)];
+            if (world.held) {   // put the held object here, taking what was there
+                int h = world.held;
+                world.inventory[size_t(i)] = uint8_t(h);
+                world.objects[size_t(h - 1)][0] = 1;
+                world.held = 0;
+                if (there) world.hold(there);
+                message = "put " + world.itemName(h) + " in the satchel" + (there ? ", holding " + world.itemName(there) : "");
+            } else if (there) {
+                world.hold(there);
+                message = "holding " + world.itemName(there);
+            }
+            return;
+        }
+        if (searching) {
+            if (int j = bodySlotAt(x, y); j >= 0 && !world.held) {
+                Bytes& r = world.monsters[size_t(locNumber - 1)];
+                if (int o = r[0x1f + size_t(j)]) {
+                    r[0x1f + size_t(j)] = 0;
+                    world.hold(o);
+                    message = "took " + world.itemName(o);
+                }
+            }
+            return;
+        }
+        if (x < 125 && world.held) message = world.equipHeld();   // drop it on yourself: wear it
+    }
+    void drawIcon(Screen& s, int obj, int cx, int cy) const {
+        if (!objeHnm || obj < 1 || size_t(obj) > objeHnm->frameCount()) return;
+        Image f;
+        try { f = objeHnm->frame(size_t(obj - 1)); } catch (std::exception&) { return; }
+        int w = f.w / 2, h = f.h / 2;
+        if (w <= 0 || h <= 0) return;
+        Bytes px(size_t(w) * size_t(h));
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                uint8_t v = f.pixels[size_t(2 * y) * size_t(f.w) + size_t(2 * x)];
+                px[size_t(y) * size_t(w) + size_t(x)] = v ? uint8_t(std::min(v + 15, 191)) : 0;   // colours 1..128 -> 16..143
+            }
+        s.blit(px.data(), cx - f.w / 4, cy - f.h / 4, w, h, true);
+    }
+    void drawInventory(Screen& s) {
+        loadInterface();
+        s.pal = Palette();
+        s.pal.put(0, 0, 0, 0);
+        std::fill(s.px.begin(), s.px.end(), uint8_t(0));
+        if (objeHnm)   // the object icons' colours, moved up past the cursor's 1..15
+            for (int i = 1; i <= 128; i++)
+                if (objeHnm->palette().set[size_t(i)]) {
+                    const uint8_t* c = &objeHnm->palette().rgb[size_t(i) * 3];
+                    s.pal.put(i + 15, c[0] >> 2, c[1] >> 2, c[2] >> 2);
+                }
+        if (inveHnm) s.pal.merge(inveHnm->palette());   // 192..255
+        auto inve = [&](int number) {
+            if (!inveHnm || number < 1 || size_t(number) > inveHnm->frameCount()) return;
+            try {
+                Image f = inveHnm->frame(size_t(number - 1));
+                if (f.w) s.blit(f.pixels.data(), f.x, f.y, f.w, f.h, true);
+            } catch (std::exception&) {}
+        };
+        if (searching) {
+            inve(world.monsterType(locNumber) + 0x26);   // the body (0x19b38)
+            const Bytes& r = world.monsters[size_t(locNumber - 1)];
+            for (int j = 0; j < 4; j++) drawIcon(s, r[0x1f + size_t(j)], 50, bodyY(j));
+        } else {
+            inve(1);   // 0x1a891: you, then what you wear, then a bare hand if nothing is in it
+            for (size_t k : {3u, 4u, 0u, 2u, 1u}) inve(k == 0 ? world.weaponValue : world.equipFrame[k]);
+            if (!world.weaponValue) inve(0x26);
+        }
+        uint8_t edge = nearest(s.pal, 60, 55, 50);
+        for (int i = 0; i < 20; i++) {
+            int x0 = slotX(i) - 23, y0 = slotY(i) - 18;
+            for (int x = x0; x <= x0 + 46; x += 46)
+                for (int y = y0; y <= y0 + 36; y++) s.px[size_t(y) * kW + size_t(x)] = edge;
+            for (int y = y0; y <= y0 + 36; y += 36)
+                for (int x = x0; x <= x0 + 46; x++) s.px[size_t(y) * kW + size_t(x)] = edge;
+            drawIcon(s, world.inventory[size_t(i)], slotX(i), slotY(i));
         }
     }
-    void drawInventory(Screen& s) const {
-        const int cw = kCellW, ch = kCellH, x0 = kGridX, y0 = kGridY;
-        s.pal = Palette();
-        s.pal.put(1, 6, 5, 4);     // background
-        s.pal.put(2, 30, 24, 14);  // slot frames
-        std::fill(s.px.begin(), s.px.end(), uint8_t(1));
-        for (int i = 0; i < 20; i++) {
-            int cx = x0 + (i % 5) * cw, cy = y0 + (i / 5) * ch;
-            for (int x = cx; x < cx + cw; x++) { s.px[size_t(cy) * kW + x] = 2; s.px[size_t(cy + ch - 1) * kW + x] = 2; }
-            for (int y = cy; y < cy + ch; y++) { s.px[size_t(y) * kW + cx] = 2; s.px[size_t(y) * kW + cx + cw - 1] = 2; }
-            int n = world.inventory[size_t(i)];
-            if (n < 1 || size_t(n) > icons.size() || icons[size_t(n - 1)].size() == 0) continue;
-            const SpriteBank& bank = icons[size_t(n - 1)];
-            const Sprite& sp = bank[0];
-            const Palette& ip = bank.palette();
-            int count[256] = {};
-            for (uint8_t v : sp.pixels) if (v) count[v]++;
-            std::vector<int> used;
-            for (int c = 1; c < 256; c++) if (count[c]) used.push_back(c);
-            std::sort(used.begin(), used.end(), [&](int l, int r) { return count[l] > count[r]; });
-            size_t keep = std::min<size_t>(used.size(), 12);
-            int base = 16 + 12 * i;
-            for (size_t k = 0; k < keep; k++) {
-                const uint8_t* rgb = &ip.rgb[size_t(used[k]) * 3];
-                s.pal.put(base + int(k), rgb[0] >> 2, rgb[1] >> 2, rgb[2] >> 2);
-            }
-            uint8_t map[256] = {};
-            for (size_t u = 0; u < used.size(); u++) {
-                const uint8_t* a = &ip.rgb[size_t(used[u]) * 3];
-                size_t pick = 0;
-                long bestd = -1;
-                for (size_t k = 0; k < keep; k++) {
-                    const uint8_t* b = &ip.rgb[size_t(used[k]) * 3];
-                    long d = 0;
-                    for (int c = 0; c < 3; c++) d += long(a[c] - b[c]) * (a[c] - b[c]);
-                    if (bestd < 0 || d < bestd) { bestd = d; pick = k; }
-                }
-                map[used[u]] = uint8_t(base + int(pick));
-            }
-            int w = std::min(sp.w, cw - 4), hh = std::min(sp.h, ch - 4);
-            int sx = (sp.w - w) / 2, sy = (sp.h - hh) / 2;  // crop large icons around the centre
-            Bytes clip(size_t(w) * hh);
-            for (int y = 0; y < hh; y++)
-                for (int x = 0; x < w; x++) clip[size_t(y) * w + x] = map[sp.pixels[size_t(y + sy) * sp.w + x + sx]];
-            s.blit(clip.data(), cx + (cw - w) / 2, cy + (ch - hh) / 2, w, hh, true);
-        }
+    void rightClick(int x, int y) override {
+        mx = x; my = y;
+        if (talk || anim || playerDead) return;
+        if (showInventory) { showInventory = false; searching = false; return; }   // 0x195d6: mode 3/5 -> 4/6
+        openSatchel(false);
     }
 
     std::string title() const override {
@@ -1377,7 +1423,8 @@ struct Walk : Mode {
             if (world.weapon) t += "  | equipped: " + world.itemName(world.weapon);
             if (world.held) t += "  | holding: " + world.itemName(world.held);
             if (!message.empty()) t += "  " + message;
-            return t + "  (click a slot; I closes)";
+            return t + (searching ? "  (click its objects to take them; right-click closes)"
+                                  : "  (click a slot; drop a weapon on yourself to wear it; right-click or I closes)");
         }
         std::string t = locFile;
         if (locNumber) t += " (#" + std::to_string(locNumber) + ")";
@@ -1535,6 +1582,10 @@ int main(int argc, char** argv) {
                 int x = 0, y = 0;
                 if (std::sscanf(value().c_str(), "%d,%d", &x, &y) != 2) throw std::runtime_error("--click wants X,Y");
                 inputs.push_back({false, x, y, {}});
+            } else if (a == "--rclick") {
+                int x = 0, y = 0;
+                if (std::sscanf(value().c_str(), "%d,%d", &x, &y) != 2) throw std::runtime_error("--rclick wants X,Y");
+                inputs.push_back({true, x, y, "\x01right"});
             } else if (a == "--key") {
                 inputs.push_back({true, 0, 0, value()});
             } else if (a == "--wait") {
@@ -1624,7 +1675,7 @@ int main(int argc, char** argv) {
             if (w.life <= 0) { std::printf("; you die\n"); break; }
             std::printf("\n");
         }
-        std::printf("rng seed %u, maximum life %d, experience %d, mana %d/%d\n", rng.seed, w.maxLife, w.experience,
+        std::printf("rng seed %u, maximum life %d, maximum skill %d, mana %d/%d\n", rng.seed, w.maxLife, w.maxSkill,
                     w.mana, w.maxMana);
         return 0;
     }
@@ -1796,6 +1847,7 @@ int main(int argc, char** argv) {
             for (auto& in : inputs) {
                 if (in.wait >= 0) { for (int i = 0; i < in.wait; i++) mode->step(); continue; }
                 if (!in.isKey) { mode->click(in.x, in.y); continue; }
+                if (in.key == "\x01right") { mode->rightClick(in.x, in.y); continue; }
                 SDL_Keycode k = SDL_GetKeyFromName(in.key.c_str());
                 if (k == SDLK_UNKNOWN) throw std::runtime_error("unknown key name: " + in.key);
                 mode->key(k);
@@ -1836,12 +1888,13 @@ int main(int argc, char** argv) {
                 try { mode->key(e.key.keysym.sym); }
                 catch (std::exception& ex) { std::fprintf(stderr, "%s\n", ex.what()); }
             }
-            if (e.type == SDL_MOUSEMOTION || (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT)) {
+            if (e.type == SDL_MOUSEMOTION || (e.type == SDL_MOUSEBUTTONDOWN && (e.button.button == SDL_BUTTON_LEFT || e.button.button == SDL_BUTTON_RIGHT))) {
                 int lx = e.type == SDL_MOUSEMOTION ? e.motion.x : e.button.x;
                 int ly = e.type == SDL_MOUSEMOTION ? e.motion.y : e.button.y;
                 int sx = std::clamp(lx, 0, kW - 1), sy = std::clamp(ly * 5 / 6, 0, kH - 1);  // undo 4:3 stretch
                 try {
                     if (e.type == SDL_MOUSEMOTION) mode->mouseMove(sx, sy);
+                    else if (e.button.button == SDL_BUTTON_RIGHT) mode->rightClick(sx, sy);
                     else mode->click(sx, sy);
                 } catch (std::exception& ex) { std::fprintf(stderr, "%s\n", ex.what()); }
             }

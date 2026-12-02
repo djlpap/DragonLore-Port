@@ -38,12 +38,14 @@ Done:
   `CONDHIT`/`CONDTAPE`/`CONDDEAD.MON` scripts, characters hurt, parrying, dying and searched,
   and the player's death; weapon swings and blood from `AR\*.HNM`; magic with the Spell Book:
   the rune bar, spells recognised from three runes, mana, flying and bursting spells from `MN\*.HNM`,
-  and their `COND.MAN` scripts.
+  and their `COND.MAN` scripts; mana and skill regeneration.
+- The satchel screen as the game draws it (right-click): your figure with what you wear, the
+  satchel's 20 slots, and dead characters' bodies and belongings.
 - `dlview`, which plays videos, lets you walk around a location, and browses sprites and sounds.
 
 Next:
-- The satchel screen as the game draws it (right-click), the exact timing and movement of
-  characters, what Heal does, the remaining opcodes and state tables.
+- The exact timing and movement of characters, the remaining opcodes and state tables, saving
+  games, and the game's menus.
 
 ## How the decoders are checked
 

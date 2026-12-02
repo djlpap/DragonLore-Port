@@ -72,6 +72,7 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   --click X,Y   with --shot: click at X,Y (320x200 screen) first; may be repeated
   --key NAME    with --shot: press a key first (SDL key name, e.g. Right, PageDown)
   --wait N      with --shot: run N steps between clicks and keys
+  --rclick X,Y  with --shot: right-click at X,Y
   --weapon N    with walk or fight: put weapon class N in the player's hand (255 = Spell Book)
   --spells MASK with walk: the spells known (script global 15, 0xff = all)
   --spell N     with fight: cast spell N each round instead of striking
@@ -94,8 +95,11 @@ old-format videos, T toggles transparency and A toggles accumulating frames.
 
 In `walk`, the mouse shows the game's animated cursor for the hotspot under it and a
 click follows it; the window title says what the hotspot does. The arrow keys turn
-and step, H outlines the hotspots (red = inactive), I opens the satchel, and
-PgUp/PgDn step through the views in file order. Moving between locations needs
+and step, H outlines the hotspots (red = inactive), and
+PgUp/PgDn step through the views in file order. Right-click (or I)
+opens the satchel screen: your figure with what you wear, and 20 slots; click a slot
+to put down or pick up an object, drop a weapon on yourself to wear it, right-click to
+close. Moving between locations needs
 `TMP.GAM` and the destination `.KFG`; doors and scripts need the `VARIABLE.*` and
 `COND.*` files.
 
@@ -109,7 +113,9 @@ it; where you click picks the swing, as in the game. A blow that reaches the cha
 runs its hit script and the game's dice decide whether it is hurt or parries; once
 attacked it fights back, and its blows take your life. Life bars appear at the top (yours
 on the left). A character whose life runs out dies, its death script runs (the farmer's
-opens a door and costs balance), and clicking the body takes what it carried. With the Spell Book in hand, a bar of four runes appears at the bottom. Each rune
+opens a door and costs balance), and clicking the body shows it with what it
+carried, to take. Mana and fighting skill come back slowly over time (about every
+1.5 seconds); life does not, only potions and other scripts restore it. With the Spell Book in hand, a bar of four runes appears at the bottom. Each rune
 clicked costs 5 mana; three runes spell a spell (Fire is 1 2 1, Ice 1 3 4, Teleport
 1 3 2 and so on, see `../FORMATS.md`), and a click on the scene casts it, if you have
 learnt it (script global 15; `--spells 0xff` knows them all). Spells that fly hit the
@@ -121,9 +127,8 @@ life runs out, Enter starts a new game. Combat messages are also printed on the 
 The weapon swing (`AR\*.HNM`) is drawn over the view, and a blow that does damage
 leaves a blood splash where it struck. Characters need `MO\*.HNM`, `TMP.GAM`,
 `VARIABLE.MON` and `TRIG`. Characters that follow longer paths walk along them, but
-the timing (about 10 steps a second) is an estimate. Taking an object puts it on the cursor, as in the game. In the satchel, click a slot
-to put the held object there or to pick an object up; E equips the held object if it
-is a weapon. Clicking a door, obstacle or other hotspot runs its script, so holding
+the timing (about 10 steps a second) is an estimate. Taking an object puts it on the cursor, as in the game. E (or dropping it on
+yourself in the satchel) equips the held object if it is a weapon. Clicking a door, obstacle or other hotspot runs its script, so holding
 the right object opens locked doors and clears obstacles, and conversations play
 with the speaker's talking head, voice and subtitles. Script opcodes whose meaning
 isn't known yet are skipped and reported on the console. Objects lying in a view

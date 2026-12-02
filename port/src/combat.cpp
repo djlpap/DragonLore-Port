@@ -59,7 +59,7 @@ int playerDamage(Rng& r, World& w) {
     if (base == 0) return 0;   // no weapon in hand: the blow does nothing (0x1fcdb)
     int d = base + r.next(w.skill / 5);
     if (w.maxLife < 255) w.maxLife++;
-    if (w.experience < 255) w.experience++;
+    if (w.maxSkill < 255) w.maxSkill++;
     return d < 0 ? 0 : d;
 }
 
@@ -182,7 +182,7 @@ int spellDamage(Rng& r, World& w, int n) {
     auto rec = spellRecord(w, n);
     int d = (rec ? (*rec)[1] : 0) + r.next(w.magicSkill / 5);
     if (w.maxMana < 255) w.maxMana++;
-    if (w.magicExperience < 255) w.magicExperience++;
+    if (w.maxMagicSkill < 255) w.maxMagicSkill++;
     return d < 0 ? 0 : d;
 }
 
