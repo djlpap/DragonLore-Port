@@ -150,7 +150,7 @@ def main():
 
     host = Host()
     p = Player(L, host)
-    for now in range(0, seconds * 200 + 1, 10):
+    for now in range(0, seconds * 200 + 1):   # every tick: the game updates it on each main-loop pass (0x23066)
         host.now = now
         p.update(now)
 

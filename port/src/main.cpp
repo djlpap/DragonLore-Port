@@ -881,8 +881,8 @@ struct Walk : Mode {
         cast = SpellCast::launch(world, n, c.x, c.z, c.facing, spellBias);
         say("casting " + world.spells[size_t(n - 1)].name.substr(0, 4));
     }
-    void magicTick() {
-        if (runeFlip) {   // 0x17ba3
+    void magicTick(bool runeDue) {
+        if (runeFlip && runeDue) {   // 0x17ba3, every 8 ticks
             if (++runeFlip == 5) runeSlot = std::min(runeSlot + 1, 2);
             if (runeFlip >= 10) runeFlip = 0;
         }
@@ -1364,7 +1364,9 @@ struct Walk : Mode {
                          actor->facing, int(actor->near), actor->stack.size(), Foe::of(world, locNumber).life,
                          int(int16_t(uint16_t(c.x))), int(int16_t(uint16_t(c.z))));
         }
-        if (blowLanded) {
+    }
+    void landBlow() {
+        if (blowLanded && actor) {
             blowLanded = false;
             Foe f = Foe::of(world, locNumber);
             int d = playerDamage(rng, world);
@@ -1480,7 +1482,8 @@ struct Walk : Mode {
         }
     }
     // Leaving a location forward (0x1edd0): each frame clears the screen and draws the scene at
-    // depth 220, 204, ... 12 (its 15th frame, at -4, draws nothing that shows), then the move.
+    // depth 220, 204, ... 12; the 15th, at -4, draws nothing: a black screen, then the move.
+    // A recording shows the whole zoom in about 70 ms.
     std::vector<int> zoomDepths;
     size_t zoomAt = 0;
     Bytes zoomSrc;
@@ -1488,7 +1491,7 @@ struct Walk : Mode {
     std::function<void()> zoomThen;
     void startZoom(std::function<void()> then) {
         zoomDepths.clear();
-        for (int d = 220; d > 0; d -= 16) zoomDepths.push_back(d);
+        for (int d = 220; d > -20; d -= 16) zoomDepths.push_back(d);   // 15 frames; the last (-4) is black
         zoomAt = 0;
         zoomSrc = sceneShot;
         zoomPal = scenePal;
@@ -1733,11 +1736,30 @@ struct Walk : Mode {
         }
     }
 
+    // ---- Timing. The game counts a 200 Hz timer (0x256d0) and runs its main loop
+    // (0x10fa8) as fast as the machine allows; some parts wait for their own number of
+    // ticks since they last ran: characters 8 (0x23988), swings 6 (0x238b5), the rune bar
+    // and the cursor 8 (0x2395b, 0x23888), regeneration 150 (0x238e2). The rest - the dice,
+    // combat events, dropped objects, spells in flight, the blood, the ambience - runs on
+    // every pass. Here a step is one timer tick with kPassesPerTick passes of the loop:
+    // a thrown object lands within 0.1 s in a recording, so the loop ran several hundred
+    // times a second there.
+    static constexpr int kPassesPerTick = 2;
+    struct Gate {   // 0x23988 and its kin: due once `period` ticks have passed
+        int last = 0;
+        bool due(int now, int period) {
+            if (now - last < period) return false;
+            last = now;
+            return true;
+        }
+    };
+    Gate actorGate, swingGate, runeGate, cursorGate, regenGate;
+    int cursorFrame = 0;
     void step() override {
         tick++;
         if (talk) {
-            // The conversation runs at its own rate; approximate by stepping at 15/20.
-            talkAcc += 15.0 / 20.0;
+            // The conversation runs at its own rate (the .PLS frame rate).
+            talkAcc += talk->stepsPerSecond() / 200.0;
             while (talkAcc >= 1.0 && talk) {
                 talkAcc -= 1.0;
                 talk->step();
@@ -1750,7 +1772,8 @@ struct Walk : Mode {
             if (anim->finished) finishAnimation();
             return;
         }
-        if (zooming()) {   // no timer in the game's loop: one frame a step here
+        if (cursorGate.due(int(tick), 8)) cursorFrame++;
+        if (zooming()) {   // no timer in the game's loop: one frame a tick here (15 in 75 ms)
             if (++zoomAt >= zoomDepths.size()) { zoomDepths.clear(); zoomAt = 0; if (zoomThen) zoomThen(); }
             return;
         }
@@ -1772,21 +1795,26 @@ struct Walk : Mode {
             return;
         }
         if (menuPage) {   // the game stands still behind the menus
-            if (menuHover >= 0 && menuGlow < 3) menuGlow++;
+            if (menuHover >= 0 && menuGlow < 3 && tick % 8 == 0) menuGlow++;
             return;
         }
-        rng.next(0xFFFF);                       // 0x10fa8: every pass of the main loop
-        ambienceTicks += 10;                    // 20 steps a second on the 200 Hz timer
-        if (optSound) { AmbienceHost h = ambienceHost(); ambiencePlayer.update(ambienceTicks, h); }
-        if (tick % 15 == 0) world.regenerate();   // 0x1ab9c: every 150 ticks of the 200 Hz timer, 0.75 s
-        actorTick();   // about 20 frames a second, as measured in a recording of the original
-        droppedTick();
-        if (splash.active()) splash.step();
-        magicTick();
-        swingTick();
-        if (hurtFlash > 0) hurtFlash--;
+        ambienceTicks = int(tick);
+        if (hurtFlash > 0 && tick % 10 == 0) hurtFlash--;
+        for (int pass = 0; pass < kPassesPerTick; pass++) mainLoopPass();
     }
-    double stepsPerSecond() const override { return anim ? anim->stepsPerSecond() : 20.0; }
+    void mainLoopPass() {   // 0x10fa8 .. 0x11001
+        int now = int(tick);
+        rng.next(0xFFFF);
+        if (regenGate.due(now, 150)) world.regenerate();   // 0x1ab9c
+        landBlow();                                         // combat event 5 (0x1f90a)
+        droppedTick();                                      // 0x15c09
+        if (actorGate.due(now, 8)) actorTick();             // 0x12854 (and its sounds, 0x23066)
+        if (optSound) { AmbienceHost h = ambienceHost(); ambiencePlayer.update(ambienceTicks, h); }
+        magicTick(runeGate.due(now, 8));                    // 0x179df spells, 0x17951 the rune bar
+        if (splash.active()) splash.step();                 // 0x18422
+        if (swingGate.due(now, 6)) swingTick();             // 0x1843a
+    }
+    double stepsPerSecond() const override { return anim ? anim->stepsPerSecond() : 200.0; }
     double talkAcc = 0;
     bool ownsCursor() const override { return true; }
     void mouseMove(int x, int y) override {
@@ -1996,7 +2024,7 @@ struct Walk : Mode {
         if (!cursors[size_t(c)] || cursors[size_t(c)]->size() == 0) return;
         const SpriteBank& bank = *cursors[size_t(c)];
         size_t n = bank.size();
-        size_t f = tick % (2 * n - 1);
+        size_t f = size_t(cursorFrame) % (2 * n - 1);
         if (f >= n) f = 2 * n - 2 - f;  // ping-pong through the frames
         const Sprite& sp = bank[f];
         for (int i = 1; i < 16; i++)
@@ -2175,7 +2203,7 @@ struct Walk : Mode {
         for (int i = 0; i < 20; i++) drawIcon(s, world.inventory[size_t(i)], slotX(i), slotY(i));
         if (satchelText >= 0 && size_t(satchelText) < world.labels.size()) {
             const auto& l = world.labels[size_t(satchelText)];
-            font.drawLeft(s, l.text, l.x, l.y);
+            font.drawLeft(s, l.text, l.x, l.y, 63, 63, 0);   // yellow, as in the game
         }
     }
     // 0x2290b. Colours: the palette's nearest to white (fills) and black (frames), 0x1728d.
@@ -2203,7 +2231,7 @@ struct Walk : Mode {
         for (int y = 141; y < 153; y++)
             for (int i = 0; i < w; i++) put(x0 + i, y, fill);
         for (size_t k = 0; k < 4 && k < world.labels.size(); k++)
-            font.drawLeft(s, world.labels[k].text, world.labels[k].x, world.labels[k].y);
+            font.drawLeft(s, world.labels[k].text, world.labels[k].x, world.labels[k].y, 63, 63, 0);   // yellow (screenshot)
     }
     // 0x1942a: the right button. In the satchel it closes it; in the top-left corner it
     // opens the menu; in a special place it goes back; holding an object it drops it into
@@ -2526,7 +2554,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
         host.stop = [&](int id) { ends.erase(id); };
         AmbiencePlayer player;
         player.enter(L, host);
-        for (now = 0; now <= seconds * 200; now += 10) player.update(now, host);   // the 200 Hz timer, 20 steps a second
+        for (now = 0; now <= seconds * 200; now++) player.update(now, host);   // every tick: the game updates it on each pass of its main loop
         return 0;
     }
     if (cmd == "fight") {
@@ -2846,6 +2874,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
         Uint64 now = SDL_GetPerformanceCounter();
         acc += double(now - last) / freq;
         last = now;
+        if (acc > 0.25) acc = 0.25;   // after a stall (loading), don't race to catch up
         double sps = mode->stepsPerSecond();
         try {
             if (sps > 0)
