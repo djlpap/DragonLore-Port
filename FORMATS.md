@@ -293,8 +293,17 @@ print the same blow-by-blow report.
 The game programs the PC timer to 200 Hz (PIT divisor `0x1745` = 5957, `0x2556a`); the interrupt
 handler (`0x256d0`) adds 1 to a counter each time. A video frame waits `0x1ca86e` ticks
 (`0x2385b`): 200 / rate from the video's cue file (`0x11ddf`), 8 for the intro and the ending,
-6 at start-up. Characters' animations advance about 20 frames a second (measured in a recording
-of the original); the sequencer, regeneration and video timings above use the 200 Hz ticks.
+6 at start-up; the sequencer, regeneration and video timings above use the 200 Hz ticks.
+
+The main loop (`0x10fa8`) has no frame limit; parts of it wait for their own number of ticks since
+they last ran (`0x23888`..`0x23988`, each {u16 last, u8 period}): characters 8 (25 steps a second,
+`0x1ca5f8`), weapon swings 6 (`0x1ca713`), the rune bar 8 (`0x1ca68d`), the cursor 8 (`0x1ca81f`),
+regeneration 150 (`0x1ca6a3` / `0x1ca6a4`). Everything else runs on every pass: the dice
+(random(0xFFFF)), combat events, dropped objects, spells in flight, the blood splash, the ambience
+sequencer (`0x23066` → `0x2319e` → `0x122bf`) and the characters' sound cues. Recordings agree: a
+zombie and a fairy walking step 24.7 and 24.8 times a second (timed by their footstep sounds), and
+a thrown object lands within 0.1 s, so the loop ran several hundred times a second there. The port
+runs a 200 Hz step with two passes of the loop each.
 
 ## Start-up, intro and ending films ✅
 At start (`0x11acd`) the game plays `A4\CRYO.HNM` and `A4\MIND.HNM` (Mindscape), each skipped by
@@ -439,9 +448,11 @@ per-location lists.
   names a location (byte +0xa) below 47 and plays no animation (+0xd) first zooms into the scene:
   15 frames, each clearing the screen and drawing it at depth 220, 204, ... (−16 a frame) through
   `0x1e9cd` (the whole 320 × 200 picture projected like a character, centred, no camera height).
-  Moves inside a location and turns cut straight to the next view. There is no timer in the loop.
+  Moves inside a location and turns cut straight to the next view. There is no timer in the loop: in
+  a recording the whole zoom, ending on the black 15th frame, takes about 70 ms.
 - **Hurt** (`0x1f975` sets `0x1cafa8`; `0x249ec`, `0x1ec89`): the next frame shown is drawn at
-  depth 220, 212, 204, 212; for that frame a click in the satchel corner is ignored (`0x18b83`).
+  depth 220, 212, 204, 212, as fast as the machine draws (too fast to show in a 30 fps recording);
+  for that frame a click in the satchel corner is ignored (`0x18b83`).
 - **Stats screen** (`0x1a6bb` → `0x1a718`): in the satchel, a click on your head with nothing
   held and nothing worn there. Over the satchel's black-and-white scene and your figure
   (`0x1a891`), until a click: LIFE and MANA gauges (`0x22b54`: a black frame 14 wide from y 15 to
@@ -449,7 +460,8 @@ per-location lists.
   rows, at most 64), and the balance (`0x22afb`: a frame 129 × 14 at (144, 140); the fill from
   x 209, right by (balance − 128) / 2 towards WISDOM, or left by (128 − balance) / 2 towards
   VIOLENCE, at least 1). White and black are the palette's nearest (`0x1728d`, targets at
-  `0x1c4753`). The labels are `SMALLENG.BIN` 1..4 at their positions.
+  `0x1c4753`). The labels are `SMALLENG.BIN` 1..4 at their positions, in yellow (glyph values +
+  0x5d; yellow in a screenshot of the original).
 - **An object's name** (`0x1a679`): dropping an object on your head that has no use there shows its
   name (`SMALLENG.BIN` n + 4, at 110, 20) until a click.
 - **A quirk not copied**: with sound on, an animation started from a hotspot (`0x1ca86f`) clears the

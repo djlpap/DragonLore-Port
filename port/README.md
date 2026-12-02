@@ -200,7 +200,7 @@ life runs out, Enter starts a new game. Combat messages are also printed on the 
 The weapon swing (`AR\*.HNM`) is drawn over the view, and a blow that does damage
 leaves a blood splash where it struck. Characters need `MO\*.HNM`, `TMP.GAM`,
 `VARIABLE.MON` and `TRIG`. Characters that follow longer paths walk along them, but
-the timing (about 10 steps a second) is an estimate. Taking an object puts it on the cursor, as in the game. E (or dropping it on
+they step 25 times a second, as in the game (and as recordings of it show). Taking an object puts it on the cursor, as in the game. E (or dropping it on
 yourself in the satchel) equips the held object if it is a weapon. Clicking a door, obstacle or other hotspot runs its script, so holding
 the right object opens locked doors and clears obstacles, and conversations play
 with the speaker's talking head, voice and subtitles. Script opcodes whose meaning
