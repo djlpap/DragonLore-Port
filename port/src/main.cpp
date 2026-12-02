@@ -23,6 +23,8 @@
 //   --save-dir DIR (walk) where the menus' DRAGON.S1..S4 are (default: the current folder)
 //   --menu        (walk) start at the game's main menu
 //   --hold N      (walk, run) start holding object N
+//   --goto LOC[:VIEW] (game) a new game at location LOC (name like PONT, or number), view VIEW
+//     locations     list every location (number, name, character, views if its KFG is here)
 //   --bars        (walk, game) enhanced: show life and mana bars (also F2 in the game)
 //     spr NAME      browse a sprite bank (.SPR, or CURSOR.BIN)
 //     sound NAME    play a .VOC / .MUS file or every sound in a .SND bank
@@ -973,7 +975,28 @@ struct Walk : Mode {
         menuHover = -1;
         showInventory = searching = false;
     }
+    // A new game started somewhere else (--goto, for testing and for saves to use in the
+    // original): no intro film, straight to `location` view `view` (1-based).
+    void startNewGameAt(int location, int view) {
+        resetNewGame();
+        std::string kfg = world.kfgName(location);
+        if (kfg.empty() || !res.tryLoad(kfg)) { say("can't go to location " + std::to_string(location) + ": " + (kfg.empty() ? "unknown" : kfg + " not available")); return; }
+        menuPage = 0;
+        films.clear();
+        filmGroup = 0;
+        travel(location, std::max(view, 1), std::vector<int>{});
+        say("new game at " + kfg + " view " + std::to_string(std::max(view, 1)));
+    }
     void startNewGame() {
+        resetNewGame();
+        int l = world.startLocation ? world.startLocation : 54, v = world.startView ? world.startView : 1;
+        std::string kfg = world.kfgName(l);
+        if (kfg.empty() || !res.tryLoad(kfg)) { say("can't start: " + (kfg.empty() ? "location " + std::to_string(l) : kfg) + " not available"); return; }
+        menuPage = 0;
+        say("new game");
+        travel(l, v, std::vector<int>{0x6f});   // INTROTES.HNM: the door and the firewood, then the farm
+    }
+    void resetNewGame() {
         world = World::load(res);
         base = SaveGame::newGame(res);
         actor.reset();
@@ -982,12 +1005,6 @@ struct Walk : Mode {
         cast = SpellCast();
         playerDead = false;
         locNumber = 0;
-        int l = world.startLocation ? world.startLocation : 54, v = world.startView ? world.startView : 1;
-        std::string kfg = world.kfgName(l);
-        if (kfg.empty() || !res.tryLoad(kfg)) { say("can't start: " + (kfg.empty() ? "location " + std::to_string(l) : kfg) + " not available"); return; }
-        menuPage = 0;
-        say("new game");
-        travel(l, v, std::vector<int>{0x6f});   // INTROTES.HNM: the door and the firewood, then the farm
     }
     void menuClick(int x, int y) {
         int i = menuButtonAt(x, y);
@@ -2366,6 +2383,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     std::string saveTo, saveDir;
     bool startMenu = false;
     bool barsOption = false;
+    std::string gotoOption;   // --goto LOCATION[:VIEW]
     struct Input { bool isKey; int x, y; std::string key; int wait = -1; };   // wait >= 0: run steps
     std::vector<Input> inputs;  // --click / --key / --wait, applied in order (headless)
     try {
@@ -2388,6 +2406,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             else if (a == "--save-dir") saveDir = value();
             else if (a == "--menu") startMenu = true;
             else if (a == "--bars") barsOption = true;
+            else if (a == "--goto") gotoOption = value();
             else if (a == "--after") after = std::max(0, std::atoi(value().c_str()));
             else if (a == "--click") {
                 int x = 0, y = 0;
@@ -2434,6 +2453,23 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
         for (size_t i = 0; i < save->inventory.size(); i++)
             if (save->inventory[i]) std::printf(" [%zu] %s", i + 1, w.itemName(save->inventory[i]).c_str());
         std::printf("\n%zu objects, %zu globals\n", save->objects.size(), save->globals.size());
+        return 0;
+    }
+    if (cmd == "locations") {
+        // Every location: number, name, its character, and how many views if its KFG is here
+        // (the names --goto takes).
+        World w = World::load(res);
+        for (size_t i = 0; i < w.locations.size(); i++) {
+            int l = int(i) + 1;
+            std::string kfg = w.kfgName(l), name = kfg.substr(0, kfg.find('.'));
+            int t = w.monsterType(l);
+            std::string who = t >= 1 && size_t(t) <= w.monsterTypes.size() ? w.monsterTypes[size_t(t - 1)].substr(0, 4) : "";
+            std::string views = "not here";
+            if (auto d = res.tryLoad(kfg)) {
+                try { views = std::to_string(Location(std::move(*d)).nodeCount()) + " views"; } catch (std::exception&) { views = "unreadable"; }
+            }
+            std::printf("%3d %-5s %-5s %s\n", l, name.c_str(), who.c_str(), views.c_str());
+        }
         return 0;
     }
     if (cmd == "ambience") {
@@ -2678,9 +2714,22 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             std::string kfg = tmp.kfgName(tmp.startLocation ? tmp.startLocation : 54);
             auto w = std::make_unique<Walk>(res, kfg, mixer.get(), nullptr);
             if (!saveDir.empty()) w->saveDir = saveDir;
+            if (!saveTo.empty()) w->savePath = saveTo;
             w->optBars = barsOption;
-            w->openMenu(1);
-            w->playBoot();
+            if (!gotoOption.empty()) {   // --goto: a new game there, no intro or menu
+                int l = 0, v = 0;
+                std::string g = gotoOption, view;
+                if (auto c = g.find(':'); c != std::string::npos) { view = g.substr(c + 1); g = g.substr(0, c); }
+                for (auto& ch : g) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+                if (!g.empty() && std::all_of(g.begin(), g.end(), ::isdigit)) l = std::atoi(g.c_str());
+                else l = tmp.locationNumber(g.find('.') == std::string::npos ? g + ".KFG" : g);
+                v = view.empty() ? 1 : std::atoi(view.c_str());
+                if (!l) { std::fprintf(stderr, "--goto: unknown location %s\n", gotoOption.c_str()); return 2; }
+                w->startNewGameAt(l, v);
+            } else {
+                w->openMenu(1);
+                w->playBoot();
+            }
             mode = std::move(w);
         }
         else if (cmd == "walk") {
@@ -2820,6 +2869,8 @@ int main(int argc, char** argv) { return dlviewMain(argc, argv, false, false); }
 //   dragonlore [--archive DRAGON1] [--archive DRAGON2] [--data DIR] [--save-dir DIR]
 //              [--scale N] [--fullscreen] [--bars]
 // --bars (enhanced, not in the original): life and mana bars; F2 toggles them in the game.
+// --goto LOC[:VIEW]: a new game starting at that location (e.g. PONT, or PONT:5, or 3), with no
+//   intro; save from the game menu and the save works in the original too.
 // With no --archive or --data it looks for DRAGON1 and DRAGON2 next to the program, in the
 // current folder and at the root of drives D: to Z: (a mounted CD), and uses the folder it
 // found them in for loose files (an installed game's SD\ and others) and the saves.

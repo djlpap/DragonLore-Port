@@ -57,12 +57,23 @@ or in an installed game's folder; it also looks at the root of drives D: to Z: f
 CD. Otherwise:
 ```
 dragonlore [--archive PATH/DRAGON1] [--archive PATH/DRAGON2] [--data DIR] [--save-dir DIR]
-           [--scale N] [--fullscreen] [--bars]
+           [--scale N] [--fullscreen] [--bars] [--goto LOC[:VIEW]]
 ```
 Saves are `DRAGON.S1`..`DRAGON.S4` in the current folder (or `--save-dir`), in the game's own
 format, so they work with the original too. Esc opens the game menu, F11 or Alt+Enter switches
 fullscreen; F2 shows or hides life and mana bars (an enhancement, off by default as in the
 original). Everything below about `walk` applies to the game.
+
+To start somewhere else (for testing, or to make a save for the original without playing up
+to that point), give `--goto` a location name or number and optionally a view:
+```
+dragonlore --goto PONT
+dragonlore --goto GRAN:183
+```
+This starts a new game there with no intro (an empty satchel and the story at its start). Save
+from the game menu (Esc, Save Game) or with F5; the `DRAGON.S1`..`S4` files work in the original
+game too: copy them into its folder. `dlview locations` lists every location's number, name and
+character (and how many views it has, if its file is available).
 
 ## dlview
 
@@ -96,6 +107,8 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   --save-to FILE with walk: where F5 saves and F9 loads (default DLVIEW.S1)
   --save-dir DIR with walk: where the menus' DRAGON.S1..S4 slots are (default: current folder)
   --menu        with walk: start at the game's main menu
+  --goto LOC[:VIEW] with game (and dragonlore): a new game at that location, no intro
+  locations     list every location: number, name, character, views
   --bars        with walk (and dragonlore): enhanced, not in the original: life and mana bars (F2 toggles)
   --hold N      with walk: start holding object N
   F11, Alt+Enter   fullscreen on/off (dlview and dragonlore)
