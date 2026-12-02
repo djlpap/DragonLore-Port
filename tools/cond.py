@@ -118,7 +118,7 @@ NAMES = {
     25: ('object {0} in its place (state 3)', 'put object {0} back in its place (state 3)'),
     26: (None, 'monster gives object {0} to the satchel'),
     27: ('monster here is {0}', 'set monster here to {0}'),
-    28: (None, 'hurt the player (life - 50)'),
+    28: (None, 'hurt the player: animation {0} + random(4), life - 50, balance - 10'),
     29: (None, 'the end of the game'),
     30: (None, 'set flag 0x1ca441'),
     31: (None, 'clear flag 0x1ca441'),

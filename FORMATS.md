@@ -153,7 +153,7 @@ Opcodes. "a, b, c" are the arguments; locations are `TMP.GAM` numbers, objects a
 | 25 | object a in its place (state 3) | put object a back in its place |
 | 26 | – | a monster gives object a to the satchel |
 | 27 | the monster here is a | set the monster here |
-| 28 | – | hurt the player: life − 50 (plus a hurt sound) |
+| 28 | – | hurt the player: animation a + random(4), life − 50, balance − 10 (`0x152c2`, `0x14fd7`) |
 | 29 | – | the end of the game (flag `0x1ca433`, also set when the trial clears you) |
 | 30 / 31 | – | skip / do the default action (flag `0x1ca441`) |
 | 32 | object a in the satchel | add object a to the satchel |
@@ -267,8 +267,10 @@ print the same blow-by-blow report.
   `COND.MAN` script 0 and plays in place, so it only shows its animation (its table damage is 10).
 - **Leaving a location** ends a fight there: in a save made after leaving, the character's mode
   (+0x1a) is 0 and its stack (+0x2d) empty.
-- **Satchel screen** (right-click: main-loop modes 1 → 2 → 3, right-click again → 4 → 1; `0x19a74`,
-  `0x195d6`). `INVE0001.HNM` (palette 192..255): frame 1 is your figure, then the frames of what you
+- **Satchel screen** (a left-click in the top-left corner, x < 48 and y < 32, where the cursor is the
+  satchel, or a right-click anywhere: main-loop modes 1 → 2 → 3, right-click again → 4 → 1;
+  `0x18b10`, `0x19a74`, `0x195d6`; a right-click in that corner opens the game menu instead). The
+  scene stays behind it in black and white (`0x1ee5c`, `0x1ee78`). `INVE0001.HNM` (palette 192..255): frame 1 is your figure, then the frames of what you
   wear (+0x5b, +0x5e, +0x52, +0x58, +0x55; frame 38, a bare hand, if +0x52 is 0) at their own
   positions (`0x1a891`); frames 46.. are the characters' bodies (type + 0x26). The 20 satchel slots
   (the save's first 20 bytes, `0x1c3333`) are 5 rows of 4 centred at x = 140 + 50·column,
@@ -296,7 +298,10 @@ A slot shows "Saved Game n" (frames 41, 45, 49, 53) if `DRAGON.Sn` exists and "E
 the subtitles flag is 1 when they are off). The game opens page 4 on Esc (scan code 1, `0x25609`)
 or on a right-click in the top-left corner (x < 48, y < 32, where the cursor is sprite 11,
 `0x18b10`); a death (main-loop mode 7, `0x1aa45`) returns to page 1. A new game starts at the
-location and view given by `TMP.GAM`'s first two words (54 = CAB1, view 69; `0x1bc5f`).
+location and view given by `TMP.GAM`'s first two words (54 = CAB1, view 69; `0x1bc5f`), after
+animation 111 (`INTROTES.HNM`, the door and the firewood; `0x11701`). The game begins with the
+intro (`A4\INTRO.HNM`) and goes to the main menu. A death plays animation 177 (`MORT01.HNM`) and
+a lost trial 214 (`DOLCUT.HNM`) before the main menu. `0x11c0b` plays `A4` animation `0x1ca86f`.
 
 ## Ambience: music and background sounds (`AMBI.BIN`) ✅
 Loader `0x1be00` (into 0xa08 bytes per location), location change `0x20459`, sequencer `0x122bf`.
@@ -518,6 +523,11 @@ Python reference `tools/actors.py`, port `port/src/actors.cpp`; `dlview actors L
   takes source column table[j] (an accumulator d = 219; for each source column d -= 220, and if
   d ≤ 0, d += step and the column is emitted, step = 320·220 / (320·220 / depth)). Nearer than
   220 it steps 16.16 fixed point by depth / 220 (`0x13ff2`). Colour 0 is transparent.
+- **Talking or fighting** (`0x19269`, `0x192df`, `0x13754`): over a character whose type talks
+  (one byte per type at `0x1c4469`: 6, 8, 10, 13..18, 22, 24..28, 30..32) and which is within 4 ×
+  its type's +0xd (3200 units) of the camera on both axes, or while holding an object, the cursor
+  is the talk cursor and a click runs its `CONDCLIC.MON` script, even with a weapon drawn; other
+  characters are fought with the weapon in hand.
 - **Occlusion** (`0x1861b`): after the character, every overlay whose depth (x 0x4000 / scale) is ≤
   the character's depth is drawn again over it.
 

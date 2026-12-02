@@ -14,6 +14,7 @@
 //     actors LOC.KFG  print where the location's character stands in each view
 //     fight LOC.KFG   fight the location's character blow by blow with the game's dice
 //     ambience LOC.KFG [SECONDS]  the location's music and sounds, and what plays (AMBI.BIN)
+//     game          play as the game starts: the intro, then the main menu
 //                   (--weapon N sets the weapon class; --save FILE uses a save's stats)
 //   --weapon N    (walk, fight) put weapon class N in the player's hand (255 = the Spell Book)
 //   --spells MASK (walk) the spells known (script global 15; 0xff = all)
@@ -725,7 +726,9 @@ struct Walk : Mode {
             }
         }
         arrive(pending.location, pending.view);
+        if (menuAfterAnim) { int p = menuAfterAnim; menuAfterAnim = 0; openMenu(p); }
     }
+    int menuAfterAnim = 0;   // open this menu page once the animations have played
     void finishAnimation() {
         anim.reset();
         nextAnimation();
@@ -910,27 +913,16 @@ struct Walk : Mode {
         int l = world.startLocation ? world.startLocation : 54, v = world.startView ? world.startView : 1;
         std::string kfg = world.kfgName(l);
         if (kfg.empty() || !res.tryLoad(kfg)) { say("can't start: " + (kfg.empty() ? "location " + std::to_string(l) : kfg) + " not available"); return; }
-        loadLocation(kfg);
-        go(size_t(v - 1));
         menuPage = 0;
         say("new game");
+        travel(l, v, std::vector<int>{0x6f});   // INTROTES.HNM: the door and the firewood, then the farm
     }
     void menuClick(int x, int y) {
         int i = menuButtonAt(x, y);
         if (i < 0) return;
         MenuButton b = menuButtons()[size_t(i)];
         switch (b.action) {
-        case mIntro:
-            if (auto d = res.tryLoad("A4\\INTRO.HNM"); d && Hnm4::detect(*d)) {
-                anim = std::make_unique<PlayHnm4>(std::move(*d), "A4\\INTRO.HNM", res, optSound ? mixer : nullptr);
-                anim->loop = false;
-                if (auto v = res.tryLoad("SD\\INTROE.VOC"); v && mixer && optSound) {
-                    try { mixer->play(std::make_shared<const Pcm>(decodeVoc(*v)), 127); } catch (std::exception&) {}
-                }
-                pending = {0, int(node) + 1};
-                introPlaying = true;
-            } else say("A4\\INTRO.HNM not available");
-            break;
+        case mIntro: playIntro(); break;
         case mStart: case mRestart: startNewGame(); break;
         case mLoadPage: openMenu(2); break;
         case mSavePage: openMenu(3); break;
@@ -952,6 +944,23 @@ struct Walk : Mode {
         }
     }
     bool introPlaying = false;
+    // The intro (A4\\INTRO.HNM with SD\\INTROE.VOC), then the main menu; a key or click skips it.
+    void playIntro() {
+        menuAfterAnim = 1;
+        pending = {0, int(node) + 1};
+        animQueue.clear();
+        if (auto d = res.tryLoad("A4\\INTRO.HNM"); d && Hnm4::detect(*d)) {
+            anim = std::make_unique<PlayHnm4>(std::move(*d), "A4\\INTRO.HNM", res, optSound ? mixer : nullptr);
+            anim->loop = false;
+            if (auto v = res.tryLoad("SD\\INTROE.VOC"); v && mixer && optSound) {
+                try { mixer->play(std::make_shared<const Pcm>(decodeVoc(*v)), 127); } catch (std::exception&) {}
+            }
+            introPlaying = true;
+        } else {
+            say("A4\\INTRO.HNM not available");
+            nextAnimation();
+        }
+    }
 
     // ---- Ambience (AMBI.BIN, ambience.h): each location's music and background sounds,
     // started on entering it (0x20459) and run while sound is on (0x231a7). Music (.MUS)
@@ -1027,6 +1036,14 @@ struct Walk : Mode {
     std::string foeName() const {
         int t = world.monsterType(locNumber);
         return t >= 1 && size_t(t) <= world.monsterTypes.size() ? world.monsterTypes[size_t(t - 1)].substr(0, 4) : "?";
+    }
+    bool canTalk() const {
+        static const uint8_t kTalks[32] = {0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1,
+                                           1, 1, 0, 0, 0, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1};
+        if (!actor || actor->type < 1 || actor->type > 32 || !kTalks[actor->type - 1]) return false;
+        Camera c = camera();
+        int reach = 4 * rd16(&actorType()[0xd]);
+        return std::abs(actor->x - c.x) <= reach && std::abs(actor->z - c.z) <= reach;
     }
     bool armed() const { return world.weaponClass >= 1 && size_t(world.weaponClass) <= world.weaponRecords.size(); }
     bool foeWithin(int reach) const {
@@ -1394,7 +1411,15 @@ struct Walk : Mode {
             int e = world.endAfterTalk;
             world.endAfterTalk = 0;
             say(e == 1 ? "the trial is lost: the game is over" : "the end: you are cleared");
-            openMenu(1);
+            menuAfterAnim = 1;
+            travel(0, int(node) + 1, e == 1 ? std::vector<int>{0xd6} : std::vector<int>{});   // DOLCUT.HNM (0x14eb9)
+            return;
+        }
+        if (playerDead && !talk && !anim) {   // main-loop mode 7 (0x1aa45): MORT01.HNM, then the main menu
+            playerDead = false;
+            say("you are dead");
+            menuAfterAnim = 1;
+            travel(0, int(node) + 1, std::vector<int>{0xb1});
             return;
         }
         if (menuPage) {   // the game stands still behind the menus
@@ -1432,8 +1457,13 @@ struct Walk : Mode {
         placeActor();
         bool onActor = actorDraw.hit(x, y);
         if (onActor && actor->state == 13) { openSatchel(true); return; }
+        if (x < 0x30 && y < 0x20) { openSatchel(false); return; }   // 0x18b10 / 0x18b83: the satchel corner
         if (onActor && actor->state == 12) return;
         const Hotspot* h = hotspotAt(x, y);
+        // 0x19269 / 0x192df / 0x13754: over a character of a type that talks (table 0x1c4469),
+        // within 4 x its type's +0xd (3200 units) on both axes, or holding an object for it,
+        // a click talks (or gives) - even with a weapon drawn. Others are fought.
+        if (onActor && !actor->dead() && (world.held || canTalk())) { message.clear(); clickCharacter(); return; }
         if (magic()) {
             loadRunes();
             if (int k = runeAt(x, y); k >= 0 && !cast.active()) { pickRune(k); return; }
@@ -1536,21 +1566,16 @@ struct Walk : Mode {
                     s.blit(sp->pixels.data(), 5 + 38 * k, 170, sp->w, sp->h, true);
         }
         // Life bars while fighting: yours on the left, the character's on the right.
-        if (actor && (actor->engaged || actor->state == 12 || hurtFlash > 0 || world.life < world.maxLife)) {
+        if (!showInventory && actor && (actor->engaged || actor->state == 12 || hurtFlash > 0 || world.life < world.maxLife)) {
             drawBar(s, 4, 3, world.life, world.maxLife, nearest(s.pal, 200, 24, 24));
             if (actor->engaged || actor->state == 12) {
                 Foe f = Foe::of(world, locNumber);
                 drawBar(s, kW - 66, 3, f.life, world.monsters[size_t(locNumber - 1)][0x12], nearest(s.pal, 40, 180, 40));
             }
         }
-        if (magic()) drawBar(s, 4, 8, world.mana, world.maxMana, nearest(s.pal, 40, 60, 220));   // mana
-        if (playerDead) {   // main-loop mode 7 (0x1aa45): back to the main menu
-            playerDead = false;
-            say("you are dead");
-            openMenu(1);
-            if (menuPage) { drawMenu(s); return; }
-            font.draw(s, "You are dead. Enter starts a new game, Esc quits.", 90);
-            playerDead = true;
+        if (magic() && !showInventory) drawBar(s, 4, 8, world.mana, world.maxMana, nearest(s.pal, 40, 60, 220));   // mana
+        if (playerDead) {
+            font.draw(s, "You are dead.", 90);
             return;
         }
         if (showHotspots)
@@ -1588,7 +1613,8 @@ struct Walk : Mode {
         }
         const Hotspot* h = showInventory ? nullptr : hotspotAt(mx, my);
         int c = h ? cursorFor(*h) : kDefault;
-        if (!showInventory && actorDraw.hit(mx, my)) c = kTalk;
+        if (!showInventory && actorDraw.hit(mx, my))
+            c = actor && actor->state == 13 ? kTake : (world.held || canTalk()) ? kTalk : armed() ? kSword : kTalk;
         if (!showInventory && mx < 0x30 && my < 0x20) c = kSatchel;   // 0x18b3c: the menu corner
         drawCursor(s, c);
     }
@@ -1725,9 +1751,18 @@ struct Walk : Mode {
     }
     void drawInventory(Screen& s) {
         loadInterface();
+        // Behind it, the scene in black and white (0x1ee5c / 0x1ee78): each pixel's brightness
+        // goes to one of 48 greys in slots 144..191, which this screen does not otherwise use.
+        uint8_t grey[256];
+        for (int i = 0; i < 256; i++) {
+            const uint8_t* c = &s.pal.rgb[size_t(i) * 3];
+            int l = (c[0] * 30 + c[1] * 59 + c[2] * 11) / 100;   // 0..255
+            grey[i] = uint8_t(144 + l * 47 / 255);
+        }
+        for (auto& p : s.px) p = grey[p];
         s.pal = Palette();
         s.pal.put(0, 0, 0, 0);
-        std::fill(s.px.begin(), s.px.end(), uint8_t(0));
+        for (int k = 0; k < 48; k++) { int v = k * 63 / 47; s.pal.put(144 + k, v, v, v); }
         if (objeHnm)   // the object icons' colours, moved up past the cursor's 1..15
             for (int i = 1; i <= 128; i++)
                 if (objeHnm->palette().set[size_t(i)]) {
@@ -1751,15 +1786,7 @@ struct Walk : Mode {
             for (size_t k : {3u, 4u, 0u, 2u, 1u}) inve(k == 0 ? world.weaponValue : world.equipFrame[k]);
             if (!world.weaponValue) inve(0x26);
         }
-        uint8_t edge = nearest(s.pal, 60, 55, 50);
-        for (int i = 0; i < 20; i++) {
-            int x0 = slotX(i) - 23, y0 = slotY(i) - 18;
-            for (int x = x0; x <= x0 + 46; x += 46)
-                for (int y = y0; y <= y0 + 36; y++) s.px[size_t(y) * kW + size_t(x)] = edge;
-            for (int y = y0; y <= y0 + 36; y += 36)
-                for (int x = x0; x <= x0 + 46; x++) s.px[size_t(y) * kW + size_t(x)] = edge;
-            drawIcon(s, world.inventory[size_t(i)], slotX(i), slotY(i));
-        }
+        for (int i = 0; i < 20; i++) drawIcon(s, world.inventory[size_t(i)], slotX(i), slotY(i));
     }
     void rightClick(int x, int y) override {
         mx = x; my = y;
@@ -1911,7 +1938,7 @@ void usage() {
                  "              [--shot FILE.bmp --after N] COMMAND [NAME]\n"
                  "              [--click X,Y]... [--key NAME]... COMMAND [NAME]\n"
                  "              [--save DRAGON.Sn]\n"
-                 "commands: list [TEXT] | play NAME | loc NAME | walk [NAME] | talk C [L] | spr NAME | sound NAME |\n"
+                 "commands: game | list [TEXT] | play NAME | loc NAME | walk [NAME] | talk C [L] | spr NAME | sound NAME |\n"
                  "          save FILE | run COND.xxx N | actors LOC.KFG | fight LOC.KFG [--weapon N | --spell N]\n");
 }
 
@@ -2209,7 +2236,7 @@ int main(int argc, char** argv) {
             if (filter.empty() || n.find(filter) != std::string::npos) std::printf("%s\n", n.c_str());
         return 0;
     }
-    if (arg.empty() && !(cmd == "walk" && save)) { usage(); return 2; }
+    if (arg.empty() && !(cmd == "walk" && save) && cmd != "game") { usage(); return 2; }
 
     bool headless = !shot.empty();
     if (headless) SDL_SetHint(SDL_HINT_AUDIODRIVER, "dummy");
@@ -2231,6 +2258,15 @@ int main(int argc, char** argv) {
             if (Hnm4::detect(data)) mode = std::make_unique<PlayHnm4>(std::move(data), name, res, mixer.get());
             else mode = std::make_unique<PlayOld>(std::move(data), name);
         } else if (cmd == "loc") mode = std::make_unique<LocView>(std::move(data), name);
+        else if (cmd == "game") {   // as the game starts: the intro, then the main menu
+            World tmp = World::load(res);
+            std::string kfg = tmp.kfgName(tmp.startLocation ? tmp.startLocation : 54);
+            auto w = std::make_unique<Walk>(res, kfg, mixer.get(), nullptr);
+            if (!saveDir.empty()) w->saveDir = saveDir;
+            w->openMenu(1);
+            w->playIntro();
+            mode = std::move(w);
+        }
         else if (cmd == "walk") {
             auto w = std::make_unique<Walk>(res, name, mixer.get(), save.get());
             if (weaponOption >= 0) w->world.weaponClass = weaponOption;   // test: a weapon in hand

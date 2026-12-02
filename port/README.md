@@ -61,6 +61,8 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   talk C [L]    play character C's lines (or only line L): talking head, voice, subtitle
   run COND.xxx N   run script N of COND.POR/BLK/VID/OBJ and report what it changed
                 (with --save, against that save; --hold OBJECT puts an object on the cursor)
+  game          start as the game does: the intro (a key or click skips it), then the main
+                menu; Start Game plays the opening at the farm
   actors LOC.KFG   print where the location's character stands and how it is drawn in
                 each view (the same report as ../tools/actors.py)
   ambience LOC.KFG [SECONDS]  the location's music and background sounds, and what plays
@@ -101,8 +103,9 @@ old-format videos, T toggles transparency and A toggles accumulating frames.
 In `walk`, the mouse shows the game's animated cursor for the hotspot under it and a
 click follows it; the window title says what the hotspot does. The arrow keys turn
 and step, H outlines the hotspots (red = inactive), and
-PgUp/PgDn step through the views in file order. Esc (or a right-click in the
-top-left corner) opens the game menu: Continue, Load Game, Save Game, Options, Restart
+PgUp/PgDn step through the views in file order. A click in the top-left corner
+(where the cursor turns into the satchel) or a right-click opens the satchel. Esc (or
+a right-click in the top-left corner) opens the game menu: Continue, Load Game, Save Game, Options, Restart
 and Quit Game; the load and save pages use the game's four slots, `DRAGON.S1`..`S4`, in
 the current folder (or `--save-dir DIR`), so you can point it at the original game's
 folder. `--menu` starts at the game's main menu (View Intro, Start Game, ...). Options
@@ -113,7 +116,8 @@ to the main menu. F5 saves the game and F9 loads it
 again, in the game's own save format (by default to `DLVIEW.S1` in the current
 folder; `--save-to FILE` picks another file). To use a save in the original game,
 copy it into the game's folder as `DRAGON.S1`..`DRAGON.S4`. Right-click (or I)
-opens the satchel screen: your figure with what you wear, and 20 slots; click a slot
+opens the satchel screen, drawn over the scene in black and white as in the game:
+your figure with what you wear, and 20 slots; click a slot
 to put down or pick up an object, right-click to close. Your figure has five zones as in
 the game: drop a weapon on the right hand, a shield on the left, armour on the body and
 so on, or click a zone with an empty hand to take off what is there. Dropping an object
@@ -127,8 +131,9 @@ drawn with its animation, scaled for distance and hidden behind nearer furniture
 Clicking it runs its click script, which usually starts a conversation; T does the
 same from anywhere in the location.
 
-With a weapon in hand (equip one with E), clicking the character or empty space swings
-it; where you click picks the swing, as in the game. A blow that reaches the character
+Characters that talk (the farmer, for example) are talked to with a click even with a
+weapon drawn, as in the game; others (the dog, monsters) are fought. With a weapon in
+hand (equip one with E), clicking such a character or empty space swings it; where you click picks the swing, as in the game. A blow that reaches the character
 runs its hit script and the game's dice decide whether it is hurt or parries; once
 attacked it fights back, and its blows take your life. Life bars appear at the top (yours
 on the left). A character whose life runs out dies, its death script runs (the farmer's

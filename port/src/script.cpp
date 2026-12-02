@@ -126,7 +126,7 @@ std::string describeOp(const ScriptOp& o, bool action) {
     case 19: return action ? "the object is used up" : "always";
     case 23: return action ? "the character here comes back" : "never";
     case 24: return action ? "the character here leaves" : "the character here is away";
-    case 28: return "hurt the player (life - 50)";
+    case 28: return "hurt the player: animation " + a(0) + " + random(4), life - 50, balance - 10";
     case 46: return "the character here dies";
     case 59: return "the character here attacks";
     case 25: return (action ? "put back object " : "in place: object ") + a(0);
@@ -416,7 +416,11 @@ bool act(const ScriptOp& a, World& w, ScriptResult& r, bool& skipNext) {
     case 58: w.life = 0; return true;                    // 0x14815; the game loop handles death
     case 23: w.setMonsterActive(w.location, true); return true;   // 0x15350
     case 24: w.setMonsterActive(w.location, false); return true;  // 0x15301
-    case 28: w.life -= 50; return true;                  // 0x152c2 (also plays a hurt sound)
+    case 28:   // 0x152c2: animation a + random(4), life - 50, balance - 10 (0x14fd7)
+        r.events.push_back({'A', arg(a, 0) + w.random(4), 0});
+        w.life -= 50;
+        w.balance = std::max(0, w.balance - 10);
+        return true;
     case 46: w.requestKill = true; return true;          // 0x15004: combat event 7
     case 59: w.requestAttack = true; return true;        // 0x14806
     case 62: skipNext = true; return true;
