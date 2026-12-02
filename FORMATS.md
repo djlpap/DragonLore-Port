@@ -85,7 +85,10 @@ These are the animated dragon cursors (look, talk, take, use, sword and so on) a
   `CONDTAPE.MON` script (it hit the player), +0x25 u16 `CONDHIT.MON` script (the player hit it),
   +0x29 u16 `CONDDEAD.MON` script (it died), +0x11..+0x1d u8 stats (copied to `0x1ca5f9`..: +0x11
   life, +0x12 maximum life, +0x13 skill, +0x15 resistance to magic ?, the rest ❌), +0x1a u8
-  behaviour mode (`0x1cb01e`: 1 = fighting, 5 = dying / dead, 4, 6..9 other moves ❌). In saves, +0x2d
+  behaviour mode (`0x1cb01e`, see "Character behaviour"). In memory and saves the record also keeps
+  where the character is (`0x13065` writes it on leaving the location and on saving, `0x13168` reads
+  it back): +0x01 u8 state (`0x1ca63d`), +0x02 path, +0x03 point, +0x04 facing, +0x05 s16 x and
+  +0x07 s16 z of where its walk ends (`0x1ca619`, `0x1ca61b`), +0x09 x, +0x0b height, +0x0d z. In saves, +0x2d
   u16 is the size of a stack of saved states at +0x2f, 12 bytes each, pushed when a fight starts
   (`0x13de0`): {u8 mode, u8 state, u16 counter, s16 z, u8 animation, u8 facing, s16 x, s16 z}
   (e.g. the farmer's idle state 21 at -437, -4073 in a save made as his fight began).
@@ -228,9 +231,8 @@ print the same blow-by-blow report.
   starts fighting (`0x13b2c`), and the roll decides between state 14 (hurt, animation 8) and 19
   (parry, animation 13). At life 0 it plays state 12 (animation 6), then lies in state 13
   (animation 7, one frame per direction) and its `CONDDEAD.MON` script runs (`0x12dc8`). While
-  fighting, each time it is ready it rolls random(20) (`0x1397c`): 0..3 attack (states 8..11), 4..10
-  step 150 units in direction r − 4 (`0x13c8a`), otherwise wait. The port approximates how it closes
-  in from further than 800 units (monster type +0xd).
+  fighting it rolls random(20) whenever its animation starts over (`0x1397c`); see "Character
+  behaviour" for that and how it closes in.
 - Clicking a dead character puts what it carried on the cursor, one object at a time (`0x1a0c7`).
 - **Magic** (`0x18ba1`, `0x175fa`, `0x1768d`, `0x179df`). Equipping the Spell Book (object 43,
   details class 255) puts weapon class 255 in the hand: instead of a weapon, a bar of 4 runes is
@@ -265,8 +267,9 @@ print the same blow-by-blow report.
   The main loop also draws random(0xFFFF) on every pass (`0x10fa8`), so the dice depend on timing.
 - **Heal**: no code in `TALES.EXE` gives life back except opcode 57 in scripts; the Heal spell has
   `COND.MAN` script 0 and plays in place, so it only shows its animation (its table damage is 10).
-- **Leaving a location** ends a fight there: in a save made after leaving, the character's mode
-  (+0x1a) is 0 and its stack (+0x2d) empty.
+- **Leaving a location** keeps the character as it is: `0x13065` writes its state, position, mode
+  and stack into its record, and it carries on when you come back. (One save made after leaving a
+  fight showed mode 0 and an empty stack; that fight had ended some other way.)
 - **Mouse buttons**: the left button moves and interacts (hotspots, talking or giving to a character
   that talks, taking, runes, the satchel corner, picking up dropped objects); the right button is
   handled at `0x1942a`: in the satchel it closes it (`0x195d6`), in the top-left corner it opens the
@@ -561,7 +564,7 @@ point says what it does there: 0..7 walk towards the next point (the last leads 
 in direction state (x/z steps 0:(0,+) 1:(+,+) 2:(+,0) 3:(+,-) 4:(0,-) 5:(-,-) 6:(-,0) 7:(-,+)), other
 values play an animation (below). The character faces `(state + 4) & 7`.
 
-### Characters in a view ✅ placement / 🟡 movement
+### Characters in a view ✅
 Python reference `tools/actors.py`, port `port/src/actors.cpp`; `dlview actors LOC.KFG` and
 `actors.py` print the same report.
 - **Frames** (`0x134c7`): the 169-byte `TMP.GAM` monster type holds u16 +0x0d ?, u16 +0x0f walking
@@ -591,6 +594,62 @@ Python reference `tools/actors.py`, port `port/src/actors.cpp`; `dlview actors L
   characters are fought with the weapon in hand.
 - **Occlusion** (`0x1861b`): after the character, every overlay whose depth (x 0x4000 / scale) is ≤
   the character's depth is drawn again over it.
+
+### Character behaviour ✅ (`0x12854`)
+Port: `Actor::update` in `port/src/actors.cpp` (`DLVIEW_ACTORLOG=1` traces it). About 20 times a
+second, unless the satchel is open or the character is away (+0x2b bit 0): `near` is set if it is
+within its reach (type +0xd, 800) of the camera on both axes (`0x1370e`), then the mode logic runs
+(`0x1383b`), then the state's handler (`0x1c415d`). 16-bit coordinates throughout.
+- **Entering** (`0x13168`, `0x13290`): everything comes from the record, but the point on the path
+  starts again at 1; a character never placed (x = 0, as in `VARIABLE.MON`) goes to point 1 of its
+  path (`0x132de`: position, the point's state, facing = state + 4, walk ending at point 2).
+- **Stack** (`0x13de0` push, `0x13e54` pop; depth `0x1ca5c7`, entries at `0x1bd54b`, at most 7):
+  {u8 mode, u8 state, u16 counter, s16 z (not restored), u8 animation, u8 facing, s16 x, s16 z of
+  the walk's end}. Saved as record +0x2d (depth in bytes) and +0x2f.
+- **Before the mode**: at life 0 (and not dying) the stack is emptied, mode 5, state 12
+  (`0x13856`). A blow that reached it (`0x1cafa9` = 1, set by a swing that struck, a thrown
+  object, or a spell) is handled unless it is busy in mode 5 (other than drawing or putting away
+  its weapon): it starts fighting (`0x13b2c`: unless fighting or chasing, push, mode 1, state 8,
+  and chase if not near), then the roll `0x1fa47`: push, state 14 (hurt; combat event 5 does the
+  damage) or 19 (parry), mode 5.
+- **Modes** (`0x1cb01e`, table `0x1c41c9`):
+  0 on its path: if near, push, state 21, mode 4.
+  1 fighting: not near: with life > 50 chase, else pop and put the weapon away; near: draw the
+  weapon (state 15, if the type has animation 8 and it is not out), else when the counter is 0
+  roll random(20): 0..3 attack (states 8, 9, 10, 11, table `0x1c4825`), 4..10 step in direction
+  r − 4, 11..20 fetch a dropped object (if it has animation 11, carries fewer than 4 and one lies
+  in the location).
+  3 a step: when it ends, pop. 4 near you, idle: not near, pop; else when the counter is 0 roll
+  random(11): 4..11 step in direction r − 4. 5 a one-off animation (nothing). 6 chasing: aim at the
+  camera; when near, pop and draw the weapon. 7 fetching: aim at the object; within 100 units,
+  push, state 17 (animation 11); its event frame takes the object (`0x1341a`: state 5, into the
+  first free carried slot +0x1f..+0x22); afterwards pop. 8 going round an obstacle: when near, pop
+  and draw the weapon. 9 stuck: state 21; when near, push, mode 4.
+- **A step** (`0x13c8a`): push, walk 150 units in direction d (facing d − 4); kept (mode 3) only if
+  it ends more than 220 units from the camera and less than its reach, on both axes; else pop.
+- **Chasing** (`0x13b8a`): push, aim at the camera, mode 6, put the weapon away.
+- **Aiming** (`0x20142`): if |dx| and |dz| differ by more than 128, walk along the longer axis to
+  the aim's coordinate on it (states 0, 2, 4, 6); else diagonally to the point (1, 3, 5, 7). A thief
+  (type +0x3d set) walking diagonally, not fetching, with random(30) > 10, throws its first carried
+  object whose details +6 are 0 (state 18, animation 12; at its event frame `0x16af1` throws it 200
+  units ahead, like a thrown dropped object).
+- **Walking** (states 0..7, `0x128de`..): each step of type +0x0f units is first tested against the
+  collision map (`0x22d2a`). Free: it moves; when it reaches or passes the walk's end on the axes it
+  moves on, a step (mode 3) ends, a detour (mode 8) ends (pop, again while the mode is 8; then
+  chase unless near), a chase aims again, and otherwise it goes on to its path's next point.
+  Blocked: in mode 8 it is stuck (mode 9); else it looks for a way round (`0x1fec3` along the
+  blocked cell's row, `0x2000f` along its column: states 0 and 4 the row, 2 and 6 the column, the
+  diagonals the row if the cell before (3, 5) or after (1, 7) it is free, else the column). Each
+  scan walks out from the cell both ways to the first free cell, adding a cell's size per cell; of
+  two candidates the game keeps one by their distances from the camera and the character (with
+  its own quirks, kept in the port). Found: push, aim at it, mode 8. None: mode 9, stuck.
+- **States** with their own handling: 8..10 attacks (animations 2..4; combat events 1..3 at
+  the event frame, type +0x5f + 4·(animation − 1)); 12 dying, then 13 dead facing the camera and
+  its `CONDDEAD.MON` script; 14 hurt, pushed back 10 units a step along the camera's facing (if not
+  blocked); 15 / 16 draw and put away the weapon (animations 9 / 10); 17 pick up; 18 throw; 19
+  parry. One-off states pop when their animation ends; 14 and 19 also clear the blow flag.
+- Opcode 59 starts a fight (`0x13b2c`) unless it is dead; opcode 46 sets its life to 0; opcode 15
+  puts it on a path at its first point, mode 0 if walking (`0x1568a`).
 
 ### Navigation table (block g1) ✅
 ```

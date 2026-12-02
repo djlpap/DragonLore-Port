@@ -34,6 +34,9 @@ Done:
 - Characters in the scenes: their positions and paths (KFG block g0), the camera
   projection and scaling, animation frames from `MO\*.HNM`, hiding behind nearer
   furniture, and clicking a character to run its `CONDCLIC.MON` script (e.g. to talk).
+- Character behaviour as `TALES.EXE` runs it: walking their paths, waiting when you come near,
+  chasing, stepping and attacking in a fight, going round obstacles with the location's collision
+  map (KFG block g2), fetching dropped objects, and thieves throwing what they carry.
 - Combat: the game's dice, hit chances, weapon and armour damage, weapon swings, the
   `CONDHIT`/`CONDTAPE`/`CONDDEAD.MON` scripts, characters hurt, parrying, dying and searched,
   and the player's death; weapon swings and blood from `AR\*.HNM`; magic with the Spell Book:

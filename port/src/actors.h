@@ -5,6 +5,7 @@
 #include "bytes.h"
 #include "hnm.h"
 #include "kfg.h"
+#include <functional>
 
 namespace dl {
 
@@ -33,6 +34,14 @@ struct LocationPaths {
     // 0x22dcb: is the point (16-bit engine units) on a blocked cell? Cells are
     // (maxX - minX) / 320 wide and (maxZ - minZ) / 200 deep; rows count from the far end.
     bool blocked(int x, int z) const;
+    // The same, also giving the cell (0x1ca783 column, 0x1ca785 row).
+    bool blocked(int x, int z, int& col, int& row) const;
+    // The bit of a cell, addressed as the game does (row * 40 + column / 8, 16-bit);
+    // outside the map counts as blocked.
+    bool cellBlocked(int col, int row) const;
+    // The cell size: (maxX - minX) / 320 and (maxZ - minZ) / 200, at least 1.
+    int cellW() const;
+    int cellH() const;
     static LocationPaths read(const Location& loc);
 };
 
@@ -73,28 +82,94 @@ int frameNumber(const Bytes& typeRecord, int anim, int direction, int counter, i
 int walkSpeed(const Bytes& typeRecord);   // u16 +0xf (0x14348)
 
 // A character placed in the current location, with its animation state.
+// What a character's behaviour needs from the game (see Actor::update).
+struct ActorWorld {
+    const Bytes* type = nullptr;          // TMP.GAM monster type record (169 bytes)
+    const LocationPaths* paths = nullptr;
+    const Trig* trig = nullptr;
+    int camX = 0, camZ = 0, camFacing = 0;   // 0x1ca848, 0x1ca84c, 0x1ca84e
+    int life = 0;                         // record +0x11 (0x1ca5f9)
+    bool thief = false;                   // type +0x3d set (0x14376, flag 0x1ca438)
+    std::function<int(int)> random;       // the game's dice, random(n) = 0..n
+    // 0x1fa47 for a blow that reached it: true if it lands (the caller then applies the
+    // damage, combat event 5).
+    std::function<bool()> rollPlayerBlow;
+    std::function<void(int)> blow;        // its attack animation struck: combat event 1..3
+    std::function<void()> died;           // the dying animation ended (0x12dc8)
+    // Dropped objects (world.h): the first in use to fetch (-1 = none) and its position.
+    std::function<int()> firstDropped;
+    std::function<bool(int, int&, int&)> droppedAt;
+    std::function<bool()> carriesFour;    // record +0x1e == 4: can carry no more
+    std::function<void(int)> pickUp;      // 0x1341a: takes dropped entry n
+    std::function<int()> dropCarried;     // 0x13d4d: an object it lets go of (0 = none)
+    std::function<void(int)> throwObject; // 0x16af1: throws that object ahead
+};
+
+// One of the 12-byte states on the character's stack (0x13de0 pushes, 0x13e54 pops;
+// record +0x2d depth in bytes, +0x2f up to 7 entries).
+struct SavedState { int mode = 0, state = 0, counter = 0, z = 0, anim = 0, facing = 0, tx = 0, tz = 0; };
+
+// The location's character as TALES.EXE runs it (0x12854: mode logic 0x1383b, then the
+// state's handler from table 0x1c415d). Coordinates are 16-bit engine units, as in the game.
 struct Actor {
     int type = 0;           // TMP.GAM monster type (1-based)
-    int x = 0, z = 0;       // engine units
+    int x = 0, z = 0;       // 0x1ca623, 0x1ca621 (record +0x09, +0x0d)
     int height = 0;         // record +0xb
-    int facing = 0;         // 0..7
-    int path = 0, point = 0;  // 1-based
-    int state = 21;
-    int counter = 0;        // frame within the animation
-    int stance = 21;        // state to return to after an attack, a blow or a step
-    int freeWalk = 0;       // > 0: walking off the path (a step in a fight) for this distance
-    bool engaged = false;   // fighting the player (0x1cb01e = 1)
-    bool blowDone = false;  // the current attack animation has struck
+    int facing = 0;         // 0x1ca63e (record +4): 0..7, (walking state + 4) & 7
+    int path = 0, point = 0, pointCount = 0;   // 0x1cb00a, 0x1cb00c, 0x1cb008
+    int state = 21;         // 0x1ca63d (record +1)
+    int counter = 0;        // 0x1ca62b: frame within the animation
+    int tx = 0, tz = 0;     // 0x1ca619, 0x1ca61b: where the current walk ends (record +5, +7)
+    // Behaviour mode 0x1cb01e (record +0x1a): 0 on its path, 1 fighting, 3 a step, 4 near
+    // you (idle), 5 a one-off animation, 6 chasing you, 7 fetching a dropped object,
+    // 8 going round an obstacle, 9 stuck.
+    int mode = 0;
+    std::vector<SavedState> stack;
+    bool near = false;      // 0x1cafaa: within its reach (type +0xd) of the camera on both axes
+    bool weaponOut = false; // 0x1cafa7: animation 9 drew its weapon, 10 put it away
+    int hitFlag = 0;        // 0x1cafa9: 1 = a blow reached it, 2 = being handled
+    int arrived = 0;        // 0x1cb019: a step (mode 3) is done
+    int fetch = 0;          // 0x1cb018: 1 picking up, 2 done
+    int dropping = 0;       // 0x1cb016: the object animation 12 throws
+    int aimKind = 0, aimIndex = 0;   // 0x1cb00e: 0 the camera, 1 the detour point, 2 a dropped object
+    int detourX = 0, detourZ = 0;    // 0x1ca61d, 0x1ca61f
+    int aimX = 0, aimZ = 0;          // 0x1cb01a, 0x1cb01c
     bool dead() const { return state == 12 || state == 13; }
-    // Start position from the VARIABLE.MON / save record (0x13168, 0x132de).
-    // A character whose life (+0x11) is 0 lies dead (state 13).
+    bool fighting() const { return mode == 1; }
+    // From the VARIABLE.MON / save record as 0x13168 + 0x13290 load it: the point on the
+    // path starts again at 1; a character never placed (x = 0) goes to point 1 (0x132de).
     static Actor fromRecord(const Bytes& rec, const LocationPaths& paths);
-    // One engine tick: advance the animation, walk towards the next point.
+    // 0x13065: back into the record (on leaving the location and saving).
+    void store(Bytes& rec) const;
+    // One step (0x12854, about 20 a second): mode logic, then the state's handler.
     // Returns true when the animation has just finished a cycle.
+    bool update(const ActorWorld& w);
+    // Old name kept for the `actors` report: the animation and walking along the path only.
     bool tick(const Bytes& typeRecord, const LocationPaths& paths);
-    // Starts a state's animation from its first frame.
-    void setState(int s) { state = s; counter = 0; blowDone = false; }
+    void setState(int s) { state = s; counter = 0; }
     int frame(const Bytes& typeRecord, int cameraFacing) const;
+    // 0x13b2c: it starts fighting (a blow reached it, or opcode 59).
+    void startFight(const ActorWorld& w);
+    // 0x13895's ending: hurt (state 14) or parrying (19), as a one-off.
+    void struck(bool hurt);
+    // Opcode 15 (0x1568a): along path p from its first point.
+    void followPath(int p, const LocationPaths& paths);
+
+  private:
+    void push();
+    void pop();
+    bool animStep(const ActorWorld& w, int anim);   // 0x13496
+    void modeLogic(const ActorWorld& w);            // 0x1383b
+    void walk(const ActorWorld& w);                 // 0x128de..0x12c54
+    void advancePath(const LocationPaths& paths);   // 0x132de
+    void aim(const ActorWorld& w);                  // 0x20142
+    void chase(const ActorWorld& w);                // 0x13b8a
+    bool drawWeapon(const ActorWorld& w);           // 0x13a98
+    bool sheathe(const ActorWorld& w);              // 0x13a5e
+    void sideStep(const ActorWorld& w, int dir);    // 0x13c8a
+    void goFetch(const ActorWorld& w);              // 0x13bff
+    void blocked(const ActorWorld& w, int col, int row);   // 0x1fd30..0x1fe47
+    bool hasAnim(const ActorWorld& w, int anim) const;
 };
 
 // Walking direction (state 0..7) closest to the vector (dx, dz).
@@ -134,8 +209,12 @@ DroppedObject dropObject(int object, int mx, int my, int w, int h, const Camera&
 // the character and the camera), 0x15c8d falling (60 a tick, 10 down), 0x15c69 resting;
 // then 0x1681a: past height 140 it rests, outside the location's bounds it turns back.
 // A thrown object turns off blocked cells of the collision map (LocationPaths::blocked).
-void stepDropped(DroppedObject& o, const Trig& t, const LocationPaths& p, const Camera& cam,
+// Returns true if it bounced off the character (0x15dbc: that counts as a blow, 0x1cafa9).
+bool stepDropped(DroppedObject& o, const Trig& t, const LocationPaths& p, const Camera& cam,
                  bool foeHere, int foeX, int foeZ);
+// 0x16af1: a character throws object `object` (OBJE frame w x h): 200 units ahead of it
+// (x, z, facing as the character's), thrown, 20 above its icon's height, vertical speed -15.
+DroppedObject throwFrom(int object, int x, int z, int facing, int w, int h);
 // 0x167c0 / 0x16c42 / 0x236b7: drawn like a character but without the camera height:
 // x = lateral * 220 / depth - w / 2 + 160, y = (height - h) * 220 / depth + 100.
 ActorDraw drawDropped(const DroppedObject& o, const Image& frame, const Trig& t, const Camera& cam);

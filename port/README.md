@@ -160,7 +160,11 @@ weapon drawn, as in the game; over others the cursor shows the hotspot under the
 takes the rope that way, and then follows you on it until a script takes it back). With a
 weapon in hand (equip one with E), a right-click swings it; where you click picks the swing, as in the game. A blow that reaches the character
 runs its hit script and the game's dice decide whether it is hurt or parries; once
-attacked it fights back, and its blows take your life. The original shows no life or
+attacked it fights back, and its blows take your life. Characters behave as in the game: they
+come towards you when you are out of their reach, step about and attack with the game's dice,
+go round obstacles using the location's collision map (or give up and wait when there is no way
+round), pick up objects you dropped, and carry on where they were when you come back to a
+location or load a save (`DLVIEW_ACTORLOG=1` traces what the character does). The original shows no life or
 mana bars; F2 (or `--bars`) turns on bars at the top as an enhancement (yours on the left). A character whose life runs out dies, its death script runs (the farmer's
 opens a door and costs balance), and clicking the body (either button) shows it with what it
 carried, to take. Mana and fighting skill come back slowly over time (about every

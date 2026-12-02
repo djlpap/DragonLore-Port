@@ -157,17 +157,24 @@ def location_monsters(mon, location):
     r = mon[2 + 45 * (location - 1):2 + 45 * location]
     if not r or r[0] == 0:
         return []
-    return [dict(type=r[0], path=r[2], point=r[3], facing=r[4],
+    return [dict(type=r[0], state=r[1], path=r[2], point=r[3], facing=r[4],
                  x=s16(r, 9), height=s16(r, 0xb), z=s16(r, 0xd))]
 
 
 def place(m, paths, scale):
-    """Start position (0x13168 then 0x132de): point `point` of path `path`."""
+    """Start position (0x13168, 0x13290, 0x132de): a character never placed (x = 0) goes to
+    the first point of its path (the record's point byte is not used: the point starts again
+    at 1); otherwise it stays where the record says, in the state it was in."""
     pts = paths[m['path'] - 1] if m['path'] else []
-    if pts:
-        pt = pts[max(m['point'], 1) - 1]
-        return scaled(pt['x'], scale), scaled(pt['z'], scale), pt['state'], (pt['state'] + 4) & 7
-    return m['x'], m['z'], 21, m['facing']
+    if m['x'] == 0 and pts and m['state'] < 8:
+        pt = pts[0]
+        return s16v(scaled(pt['x'], scale)), s16v(scaled(pt['z'], scale)), pt['state'], (pt['state'] + 4) & 7
+    return m['x'], m['z'], m['state'], m['facing']
+
+
+def s16v(v):
+    """The game's coordinates are 16-bit."""
+    return (v + 0x8000) % 0x10000 - 0x8000
 
 
 def fnv(b):

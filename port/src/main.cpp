@@ -571,6 +571,10 @@ struct Walk : Mode {
             actorHnm.reset();
         }
     }
+    void storeActor() {
+        if (loc && actor && locNumber >= 1 && size_t(locNumber) <= world.monsters.size())
+            actor->store(world.monsters[size_t(locNumber - 1)]);
+    }
     const Bytes& actorType() const { return world.monsterTypeRecords[size_t(actor->type - 1)]; }
     // Clicking the character runs its CONDCLIC.MON script (0x18ae1 checks it first).
     void clickCharacter() {
@@ -640,6 +644,7 @@ struct Walk : Mode {
     void saveGame() { saveGameTo(savePath); }
     void loadGame() { loadGameFrom(savePath); }
     bool saveGameTo(const std::string& path) {
+        storeActor();   // 0x1aa24
         SaveGame g = base;
         world.storeInto(g);
         Bytes b = g.serialize();
@@ -678,10 +683,7 @@ struct Walk : Mode {
     }
 
     void loadLocation(const std::string& file) {
-        // Leaving ends a fight: the character goes back to what it was doing (0x13e54);
-        // a save made after leaving shows mode 0 and an empty state stack.
-        if (loc && actor && actor->engaged && locNumber >= 1 && size_t(locNumber) <= world.monsters.size())
-            world.monsters[size_t(locNumber - 1)][0x1a] = 0;
+        storeActor();   // 0x13168 -> 0x13065: the character as it is, into its record
         loc = std::make_unique<Location>(res.load(file));
         locFile = Resources::normalize(file);
         locNumber = world.locationNumber(locFile);
@@ -874,21 +876,20 @@ struct Walk : Mode {
     // A spell reached the character (0x13895 with magic in hand): 0x1fac5, then damage.
     void spellStrikes(int n) {
         if (!actor || actor->dead()) return;
-        Actor& a = *actor;
-        setMode(1);
-        faceCamera();
-        if (spellHits(rng, world, locNumber)) {
+        ActorWorld w = actorWorld();
+        actor->startFight(w);
+        actor->hitFlag = 2;
+        bool hurt = spellHits(rng, world, locNumber);
+        if (hurt) {
             Foe f = Foe::of(world, locNumber);
             int d = spellDamage(rng, world, n);
             f.life = std::max(0, f.life - d);
             f.store(world, locNumber);
             say(world.spells[size_t(n - 1)].name.substr(0, 4) + " hits " + foeName() + ": -" + std::to_string(d));
-            if (f.life <= 0) { setMode(5); a.setState(12); }
-            else setFoeState(14);
         } else {
             say(foeName() + " resists the spell");
-            setFoeState(19);
         }
+        actor->struck(hurt);   // its death, if any, follows on its next step (0x13856)
     }
     std::unique_ptr<Hnm> weaponHnm;   // AR\ animation of the weapon in hand, if available
     int weaponHnmClass = -1;
@@ -1132,33 +1133,19 @@ struct Walk : Mode {
     // held) if it is not fighting, talks, and is near enough or an object is held. Any other
     // character is not clickable: the hotspots under it are (the cow and its rope).
     bool characterInteracts() const {
-        return actor && !actor->dead() && !actor->engaged && talkerType() && (world.held || canTalk());
+        return actor && !actor->dead() && !actor->fighting() && talkerType() && (world.held || canTalk());
     }
     bool canTalk() const {
         if (!talkerType()) return false;
         Camera c = camera();
         int reach = 4 * rd16(&actorType()[0xd]);
-        return std::abs(actor->x - c.x) <= reach && std::abs(actor->z - c.z) <= reach;
+        return std::abs(int16_t(uint16_t(actor->x - c.x))) <= reach && std::abs(int16_t(uint16_t(actor->z - c.z))) <= reach;
     }
     bool armed() const { return world.weaponClass >= 1 && size_t(world.weaponClass) <= world.weaponRecords.size(); }
     bool foeWithin(int reach) const {
         Camera c = camera();
-        return actor && std::abs(actor->x - c.x) <= reach && std::abs(actor->z - c.z) <= reach;
+        return actor && std::abs(int16_t(uint16_t(actor->x - c.x))) <= reach && std::abs(int16_t(uint16_t(actor->z - c.z))) <= reach;
     }
-    void faceCamera() {
-        Camera c = camera();
-        actor->facing = (directionTo(c.x - actor->x, c.z - actor->z) + 4) & 7;
-    }
-    // The character's behaviour mode, kept in its record (+0x1a, 0x1cb01e) so a fight
-    // survives leaving the location and saving: 1 = fighting, 5 = dying / dead.
-    void setMode(int m) {
-        world.monsters[size_t(locNumber - 1)][0x1a] = uint8_t(m);
-        if (actor) actor->engaged = m == 1;
-    }
-    bool hasAnimation(int state) const {
-        return frameNumber(actorType(), animationForState(state), 0, 0) != 0;
-    }
-    void setFoeState(int st) { if (hasAnimation(st)) actor->setState(st); else actor->setState(actor->stance); }
     void runMonsterScript(const std::vector<Script>& sc, size_t field, const char* what) {
         int n = world.monsterField(locNumber, field);
         if (!n) return;
@@ -1180,76 +1167,119 @@ struct Walk : Mode {
                 Bytes& rec = world.monsters[size_t(locNumber - 1)];
                 rec[2] = uint8_t(p);
                 rec[3] = 1;
-                if (actor && !actor->dead() && p >= 1 && p <= 5 && !paths.paths[p - 1].empty()) {
-                    const PathPoint& pt = paths.paths[p - 1][0];
-                    actor->path = p;
-                    actor->point = 1;
-                    actor->x = paths.toEngine(pt.x);
-                    actor->z = paths.toEngine(pt.z);
-                    actor->freeWalk = 0;
-                    actor->setState(pt.state);
-                    actor->facing = (pt.state + 4) & 7;
-                    if (pt.state <= 7) setMode(0);
-                }
+                if (actor && !actor->dead()) actor->followPath(p, paths);
             }
         }
         if (world.requestAttack) {
             world.requestAttack = false;
-            if (actor && !actor->dead()) { setMode(1); faceCamera(); setFoeState(8); }
+            if (actor && actor->state != 13) actor->startFight(actorWorld());   // 0x14806
         }
         if (world.requestKill) {
             world.requestKill = false;
-            if (actor && !actor->dead()) {
+            if (actor && !actor->dead()) {   // combat event 7: its life goes to 0; it dies on its next step
                 Foe f = Foe::of(world, locNumber);
                 f.life = 0;
                 f.store(world, locNumber);
-                setMode(5);
-                actor->setState(12);
             }
         }
         if (world.life <= 0) { world.life = 0; playerDead = true; }
     }
     // One tick of the character: animation, its blows and its next move.
-    void actorTick() {
-        if (!actor || playerDead) return;
-        const Bytes& rec = actorType();
-        Actor& a = *actor;
-        bool wrapped = a.tick(rec, paths);
-        if (a.state == 13) return;
-        if (a.state == 12) {  // dying (0x12dc8): then lies dead and its CONDDEAD script runs
-            if (wrapped) {
-                a.setState(13);
-                a.facing = camera().facing;
-                say(foeName() + " is dead");
-                runMonsterScript(world.deadScripts, 0x29, "death script");
-            }
-            return;
-        }
-        if (a.state >= 8 && a.state <= 10 && !a.blowDone &&
-            a.counter == attackFrame(rec, animationForState(a.state))) {  // 0x12d08: combat events 1..3
-            a.blowDone = true;
-            if (foeWithin(kFoeReach)) foeStrikes();
-        }
-        bool oneShot = (a.state >= 8 && a.state <= 11) || a.state == 14 || a.state == 19;
-        if (wrapped && oneShot) a.setState(a.stance);
-        if (a.engaged && wrapped && a.state == a.stance && a.freeWalk == 0) fightMove();
-    }
-    // 0x1397c: a fighting character rolls random(20) each time it is ready:
-    // 0..3 attack (states 8..11), 4..10 step 150 units in direction r - 4, else wait.
-    // Closing in from further than its reach is approximated by stepping towards the player.
-    void fightMove() {
-        Actor& a = *actor;
+    // What the character's behaviour (actors.h) sees and does to the rest of the game.
+    bool blowLanded = false;      // combat event 5 waiting: the player's blow does damage
+    int splashX = 0, splashY = 0; // where the swing struck, for the blood
+    Bytes& foeRecord() { return world.monsters[size_t(locNumber - 1)]; }
+    ActorWorld actorWorld() {
+        ActorWorld w;
+        w.type = &actorType();
+        w.paths = &paths;
+        w.trig = trig ? &*trig : nullptr;
         Camera c = camera();
-        if (!foeWithin(kFoeReach)) {
-            int d = directionTo(c.x - a.x, c.z - a.z);
-            a.setState(d);
-            a.facing = (d + 4) & 7;
-            a.freeWalk = 150;
-            return;
+        w.camX = int16_t(uint16_t(c.x));
+        w.camZ = int16_t(uint16_t(c.z));
+        w.camFacing = c.facing;
+        w.life = Foe::of(world, locNumber).life;
+        w.thief = actorType().size() >= 0x3f && rd16(&actorType()[0x3d]) != 0;
+        w.random = [this](int n) { return rng.next(n); };
+        w.rollPlayerBlow = [this]() {
+            bool hit = playerHits(rng, world, Foe::of(world, locNumber));
+            if (hit) blowLanded = true; else say(foeName() + " parries");
+            return hit;
+        };
+        w.blow = [this](int) { foeStrikes(); };
+        w.died = [this]() {
+            say(foeName() + " is dead");
+            runMonsterScript(world.deadScripts, 0x29, "death script");
+        };
+        w.firstDropped = [this]() {
+            auto* l = world.droppedAt(locNumber);
+            if (l) for (size_t k = 0; k < l->size(); k++) if ((*l)[k].used == 1) return int(k);
+            return -1;
+        };
+        w.droppedAt = [this](int k, int& x, int& z) {
+            auto* l = world.droppedAt(locNumber);
+            if (!l || k < 0 || size_t(k) >= l->size()) return false;
+            x = (*l)[size_t(k)].x;
+            z = (*l)[size_t(k)].z;
+            return true;
+        };
+        w.carriesFour = [this]() { return foeRecord()[0x1e] == 4; };
+        w.pickUp = [this](int k) {   // 0x1341a: into its first free hand (+0x1f..+0x22), state 5
+            auto* l = world.droppedAt(locNumber);
+            Bytes& r = foeRecord();
+            if (!l || k < 0 || size_t(k) >= l->size() || (*l)[size_t(k)].used != 1 || r[0x1e] == 4) return;
+            int obj = (*l)[size_t(k)].object;
+            l->erase(l->begin() + k);
+            if (size_t(obj) <= world.objects.size()) world.objects[size_t(obj - 1)][0] = 5;
+            for (int i = 1; i <= 4; i++)
+                if (!r[size_t(0x1e + i)]) { r[size_t(0x1e + i)] = uint8_t(obj); r[0x1e]++; break; }
+            say(foeName() + " takes " + world.itemName(obj));
+        };
+        w.dropCarried = [this]() {   // 0x13d8c: its first object whose details +6 are 0
+            Bytes& r = foeRecord();
+            if (!r[0x1e]) return 0;
+            for (int i = 1; i <= 4; i++) {
+                int obj = r[size_t(0x1e + i)];
+                if (!obj) continue;
+                const Bytes* d = size_t(obj) <= world.objectDetails.size() ? &world.objectDetails[size_t(obj - 1)] : nullptr;
+                if (d && d->size() > 6 && (*d)[6] != 0) continue;
+                r[size_t(0x1e + i)] = 0;
+                r[0x1e]--;
+                return obj;
+            }
+            return 0;
+        };
+        w.throwObject = [this](int obj) {   // 0x16af1
+            auto* l = world.droppedAt(locNumber);
+            if (!obj || !l || l->size() >= 15) return;
+            if (size_t(obj) <= world.objects.size()) world.objects[size_t(obj - 1)][0] = 4;
+            Image f = objeFrame(obj);
+            l->push_back(throwFrom(obj, actor->x, actor->z, actor->facing, f.w ? f.w : 32, f.h ? f.h : 32));
+            say(foeName() + " throws " + world.itemName(obj));
+        };
+        return w;
+    }
+    // One step of the character (0x12854): its behaviour, then the damage of a blow that
+    // landed (combat event 5, 0x1f966).
+    void actorTick() {
+        if (!actor || playerDead || showInventory || !trig) return;
+        actor->update(actorWorld());
+        if (std::getenv("DLVIEW_ACTORLOG")) {
+            Camera c = camera();
+            std::fprintf(stderr, "actor: tick %d mode %d state %d counter %d at %d,%d to %d,%d facing %d near %d stack %zu life %d | cam %d,%d\n",
+                         int(tick), actor->mode, actor->state, actor->counter, actor->x, actor->z, actor->tx, actor->tz,
+                         actor->facing, int(actor->near), actor->stack.size(), Foe::of(world, locNumber).life,
+                         int(int16_t(uint16_t(c.x))), int(int16_t(uint16_t(c.z))));
         }
-        int r = rng.next(20);
-        if (r < 4) { faceCamera(); setFoeState(8 + r); }
-        else if (r < 11) { a.setState(r - 4); a.facing = (r - 4 + 4) & 7; a.freeWalk = 150; }
+        if (blowLanded) {
+            blowLanded = false;
+            Foe f = Foe::of(world, locNumber);
+            int d = playerDamage(rng, world);
+            f.life = std::max(0, f.life - d);
+            f.store(world, locNumber);
+            say("you hit " + foeName() + ": -" + std::to_string(d));
+            if (d > 0 && armed()) splash = Splash::start(world, splashX, splashY);
+        }
     }
     // The character's blow (events 1..3, 0x1f975): roll, damage, then its CONDTAPE script.
     void foeStrikes() {
@@ -1262,27 +1292,11 @@ struct Walk : Mode {
         runMonsterScript(world.tapeScripts, 0x23, "CONDTAPE script");
         if (world.life <= 0) { world.life = 0; playerDead = true; }
     }
-    // The player's weapon reached the character (0x1843a): its CONDHIT script, then
-    // the roll (0x13895): a hit hurts it (state 14) or kills it (state 12), a miss is parried (19).
-    bool playerStrikes() {
+    // The player's weapon reached the character (0x184ce): its CONDHIT script runs at once
+    // and the blow is flagged (0x1cafa9); the character's next step rolls for it (0x13895).
+    void playerStrikes() {
         runMonsterScript(world.hitScripts, 0x25, "CONDHIT script");
-        if (!actor || actor->dead()) return false;
-        Actor& a = *actor;
-        setMode(1);
-        faceCamera();
-        Foe f = Foe::of(world, locNumber);
-        if (playerHits(rng, world, f)) {
-            int d = playerDamage(rng, world);
-            f.life = std::max(0, f.life - d);
-            f.store(world, locNumber);
-            say("you hit " + foeName() + ": -" + std::to_string(d));
-            if (f.life <= 0) { setMode(5); a.setState(12); }
-            else setFoeState(14);
-            return d > 0;
-        }
-        say(foeName() + " parries");
-        setFoeState(19);
-        return false;
+        if (actor && !actor->dead()) actor->hitFlag = 1;
     }
     void swingTick() {
         if (!swing.active() || !swing.step() || !swing.atHit()) return;
@@ -1292,9 +1306,8 @@ struct Walk : Mode {
         int x0 = std::max(b.x, 0), x1 = std::min(b.x + b.w, kW), y0 = std::max(b.y, 0), y1 = std::min(b.y + b.h, kH);
         if (!(x1 > swing.hx && x0 < swing.hx + swing.hw && y1 > swing.hy && y0 < swing.hy + swing.hh)) return;
         if (!foeWithin(weaponReach(world))) { say(foeName() + " is out of reach"); return; }
-        int px = 0, py = 0;
-        hitPoint(swing, x0, x1, y0, y1, px, py);
-        if (playerStrikes()) splash = Splash::start(world, px, py);
+        hitPoint(swing, x0, x1, y0, y1, splashX, splashY);
+        playerStrikes();
     }
     // A right-click leaves the Spell Book (121) or a map (41, 123): back to the position remembered
     // by opcode 33 (0x15269); from the book or location 41, its object is on the cursor again in the
@@ -1387,7 +1400,9 @@ struct Walk : Mode {
                              o.object, o.kind, o.x, o.z, o.height, o.facing, camera().x, camera().z,
                              paths.minX, paths.maxX, paths.minZ, paths.maxZ);
         for (auto& o : *list)
-            if (o.used == 1) stepDropped(o, *trig, paths, camera(), foe, actor ? actor->x : 0, actor ? actor->z : 0);
+            if (o.used == 1 && stepDropped(o, *trig, paths, camera(), foe, actor ? actor->x : 0, actor ? actor->z : 0) &&
+                actor && actor->hitFlag == 0)
+                actor->hitFlag = 1;   // 0x15dbc: a thrown object that hits the character is a blow
     }
     // Draws the dropped objects behind the character (first pass) or in front of it.
     void drawDropped(Screen& s, bool behind) {
@@ -1761,9 +1776,9 @@ struct Walk : Mode {
                     s.blit(sp->pixels.data(), 5 + 38 * k, 170, sp->w, sp->h, true);
         }
         // Life bars while fighting: yours on the left, the character's on the right.
-        if (optBars && !showInventory && actor && (actor->engaged || actor->state == 12 || hurtFlash > 0 || world.life < world.maxLife)) {
+        if (optBars && !showInventory && actor && (actor->fighting() || actor->state == 12 || hurtFlash > 0 || world.life < world.maxLife)) {
             drawBar(s, 4, 3, world.life, world.maxLife, nearest(s.pal, 200, 24, 24));
-            if (actor->engaged || actor->state == 12) {
+            if (actor->fighting() || actor->state == 12) {
                 Foe f = Foe::of(world, locNumber);
                 drawBar(s, kW - 66, 3, f.life, world.monsters[size_t(locNumber - 1)][0x12], nearest(s.pal, 40, 180, 40));
             }

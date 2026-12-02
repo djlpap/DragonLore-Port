@@ -218,7 +218,7 @@ bool SpellCast::step(const World& w, const Trig& t, bool foeActive, int foeX, in
     if (flies && phase == 1) {           // 0x17a55: fly on
         x += (128 * t.sin[facing * 128] >> 16) << 2;
         z += (128 * t.cos[facing * 128] >> 16) << 2;
-        if (foeActive && std::abs(foeX - x) <= 800 && std::abs(foeZ - z) <= 800) {
+        if (foeActive && std::abs(int(int16_t(uint16_t(foeX - x)))) <= 800 && std::abs(int(int16_t(uint16_t(foeZ - z)))) <= 800) {
             phase = 2; counter = 0; hitPending = true;
         } else if (z >= maxZ || z <= minZ || x >= maxX || x <= minX) {   // 0x17a8e
             phase = 2; counter = 0;
