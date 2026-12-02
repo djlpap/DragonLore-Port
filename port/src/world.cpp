@@ -50,14 +50,23 @@ World World::load(const Resources& res) {
         }
         p += 169 * size_t(types);                                                         // monster types
         for (unsigned t = 0; t < types; t++) {                                            // 0x22fd4
-            p += 2 + 2 * size_t(s.u16(p));
+            World::TypeSounds ts;
+            unsigned c = s.u16(p);
+            for (unsigned i = 0; i < c; i++) ts.bankEntries.push_back(s.u16(p + 2 + 2 * i));
+            p += 2 + 2 * size_t(c);
             for (int list = 0; list < 18; list++) {
                 unsigned k = s.u8(p++);
                 for (unsigned j = 0; j < k; j++) {
-                    int mm = int8_t(s.u8(p + 1));
-                    p += 2 + 3 * size_t(mm < 0 ? -mm : mm);
+                    World::SoundCue cue;
+                    cue.frame = s.u8(p);
+                    cue.n = int8_t(s.u8(p + 1));
+                    int a = cue.n < 0 ? -cue.n : cue.n;
+                    for (int e = 0; e < a; e++) cue.sounds.push_back(s.u8(p + 2 + 3 * size_t(e)));
+                    ts.anims[size_t(list)].push_back(cue);
+                    p += 2 + 3 * size_t(a);
                 }
             }
+            w.typeSounds.push_back(std::move(ts));
         }
         unsigned nv = s.u16(p);
         p += 2;
@@ -164,6 +173,17 @@ World World::load(const Resources& res) {
             p += 2 + n;
         }
         if (strs.size() > 4) w.items.assign(strs.begin() + 4, strs.end());
+        for (size_t e = 0; e + 8 <= s.n && e < s.u16(0); e += 8) {
+            size_t o = s.u16(e);
+            if (o == 0 || o + 2 > s.n) break;
+            size_t n = s.u16(o);
+            if (o + 2 + n > s.n) break;
+            World::UiLabel l;
+            l.text.assign(reinterpret_cast<const char*>(s.p + o + 2), n);
+            l.x = s.u16(e + 2);
+            l.y = s.u16(e + 4);
+            w.labels.push_back(l);
+        }
     }
     return w;
 }

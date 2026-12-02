@@ -184,6 +184,7 @@ bool test(const ScriptOp& c, World& w, bool& known) {
     case 9: return int16_t(g(0)) > int16_t(arg(c, 1));
     case 10: return int16_t(g(0)) < int16_t(arg(c, 1));
     case 11: return w.location == arg(c, 0) && (arg(c, 1) == 0 || w.view == arg(c, 1));
+    case 12: return w.cursor == arg(c, 0) - 1;      // 0x158be: the cursor (0x1cafef) is type n - 1
     case 13: { auto r = blockRecord(w, arg(c, 0), arg(c, 1)); return r && (*r)[0] == 1 && (*r)[4] == uint8_t(arg(c, 2)); }
     case 14: { auto r = blockRecord(w, arg(c, 0), arg(c, 1)); return r && (*r)[0] == 0; }
     case 16: return w.weaponClass == arg(c, 0);
@@ -424,6 +425,7 @@ bool act(const ScriptOp& a, World& w, ScriptResult& r, bool& skipNext) {
     case 46: w.requestKill = true; return true;          // 0x15004: combat event 7
     case 59: w.requestAttack = true; return true;        // 0x14806
     case 62: skipNext = true; return true;
+    case 0: return true;   // the dispatch lands on a `ret` (0x179de): nothing
     default: return false;
     }
 }

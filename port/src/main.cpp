@@ -375,6 +375,21 @@ struct Font {
     void draw(Screen& s, const std::string& text, int bottom = 4, int r = 63, int g = 63, int b = 63) const {
         drawAt(s, text, kH - bottom - 12 * int(wrap(text).size()), r, g, b);
     }
+    // One line from (x, y), its top left, as the game draws SMALLENG.BIN strings (0x16336).
+    void drawLeft(Screen& s, const std::string& text, int x, int y, int r = 63, int g = 63, int b = 63) const {
+        if (!font) return;
+        s.pal.put(254, 0, 0, 0);
+        s.pal.put(255, r, g, b);
+        for (unsigned char ch : text) {
+            int gl = glyphOf(ch);
+            if (size_t(gl) >= font->size()) continue;
+            const Sprite& sp = (*font)[size_t(gl)];
+            Bytes px(sp.pixels.size());
+            for (size_t i = 0; i < px.size(); i++) px[i] = sp.pixels[i] == 0 ? 0 : sp.pixels[i] == 1 ? 254 : 255;
+            s.blit(px.data(), x, y, sp.w, sp.h, true);
+            x += sp.w;
+        }
+    }
     // The same with the first line's top at y.
     void drawAt(Screen& s, const std::string& text, int y, int r = 63, int g = 63, int b = 63) const {
         if (!font) return;
@@ -578,6 +593,7 @@ struct Walk : Mode {
     const Bytes& actorType() const { return world.monsterTypeRecords[size_t(actor->type - 1)]; }
     // Clicking the character runs its CONDCLIC.MON script (0x18ae1 checks it first).
     void clickCharacter() {
+        world.cursor = world.held ? world.held + 11 : 1;
         int type = world.monsterType(locNumber);
         int sc = world.monsterClickScript(locNumber);
         if (!type) { message = "nobody here"; return; }
@@ -1259,11 +1275,62 @@ struct Walk : Mode {
         };
         return w;
     }
+    // ---- Character sounds (0x203a0 loads, 0x23066 plays): its type's sounds from
+    // SD\<4 letters>.SND, played on channel 5 when its animation reaches a cue's frame, louder
+    // the nearer it is: (|dx| + |dz|) x 8 = d, volume = (65535 - d) / 2 (0x100 past 65535) >> 8.
+    std::vector<std::shared_ptr<const Pcm>> actorSounds;
+    int actorSoundType = -1;
+    int actorVoice = 0;   // the mixer id on channel 5
+    void loadActorSounds() {
+        int type = actor ? actor->type : 0;
+        if (type == actorSoundType) return;
+        actorSoundType = type;
+        actorSounds.clear();
+        if (!type || size_t(type) > world.typeSounds.size() || size_t(type) > world.monsterTypes.size()) return;
+        std::string bankName = "SD\\" + world.monsterTypes[size_t(type - 1)].substr(0, 4) + ".SND";
+        auto b = res.tryLoad(bankName);
+        if (!b) return;
+        std::vector<Bytes> bank;
+        try { bank = readSoundBank(Span(*b)); } catch (std::exception&) { return; }
+        // From the CD's bank, sound k is the bank's entry k (0x2098d, counter 0x1ca78b); the
+        // numbers in the type's list name loose files instead (0x2088f), for an installed game.
+        size_t n = world.typeSounds[size_t(type - 1)].bankEntries.size();
+        for (size_t k = 0; k < n; k++) {
+            std::shared_ptr<const Pcm> pcm;
+            if (k < bank.size())
+                try { pcm = std::make_shared<const Pcm>(decodeVoc(Span(bank[k]))); } catch (std::exception&) {}
+            actorSounds.push_back(pcm);
+        }
+    }
+    int actorVolume() const {
+        Camera c = camera();
+        int d = (std::abs(int(int16_t(uint16_t(actor->x - c.x)))) + std::abs(int(int16_t(uint16_t(actor->z - c.z))))) * 8;
+        int v = d >= 0x10000 ? 0x100 : ((~d) & 0xFFFF) >> 1;
+        return std::min(v, 0x7fff) >> 8;
+    }
+    void actorSound() {   // 0x23071
+        if (!actor || !mixer || !optSound || !world.monsterActive(locNumber)) return;
+        loadActorSounds();
+        int type = actor->type, anim = animationForState(actor->state);
+        if (type < 1 || size_t(type) > world.typeSounds.size() || anim < 1 || anim > 18) return;
+        for (const auto& cue : world.typeSounds[size_t(type - 1)].anims[size_t(anim - 1)]) {
+            if (cue.frame != actor->counter || cue.sounds.empty()) continue;
+            size_t k = cue.n < 0 ? size_t(rng.next(-cue.n - 1)) : 0;   // 0x23141
+            int snd = k < cue.sounds.size() ? cue.sounds[k] : 0;
+            if (snd < 1 || size_t(snd) > actorSounds.size() || !actorSounds[size_t(snd - 1)]) return;
+            if (actorVoice) mixer->stop(actorVoice);   // 0x223ad: channel 5 holds one sound
+            actorVoice = mixer->play(actorSounds[size_t(snd - 1)], actorVolume());
+            if (std::getenv("DLVIEW_SOUNDLOG"))
+                std::fprintf(stderr, "character: animation %d frame %d sound %d volume %d\n", anim, actor->counter, snd, actorVolume());
+            return;
+        }
+    }
     // One step of the character (0x12854): its behaviour, then the damage of a blow that
     // landed (combat event 5, 0x1f966).
     void actorTick() {
         if (!actor || playerDead || showInventory || !trig) return;
         actor->update(actorWorld());
+        actorSound();
         if (std::getenv("DLVIEW_ACTORLOG")) {
             Camera c = camera();
             std::fprintf(stderr, "actor: tick %d mode %d state %d counter %d at %d,%d to %d,%d facing %d near %d stack %zu life %d | cam %d,%d\n",
@@ -1288,6 +1355,7 @@ struct Walk : Mode {
         int d = foeDamage(rng, world, f, locNumber);
         world.life -= d;
         hurtFlash = 6;
+        jolt = 4;
         say(foeName() + " hits you: -" + std::to_string(d));
         runMonsterScript(world.tapeScripts, 0x23, "CONDTAPE script");
         if (world.life <= 0) { world.life = 0; playerDead = true; }
@@ -1367,6 +1435,43 @@ struct Walk : Mode {
 
     Bytes sceneShot;   // the scene as last drawn, before the interface
     Palette scenePal;
+    // ---- Screen zooms (0x1e9cd): the whole screen drawn as if at `depth` (220 = as it is),
+    // centred, like a character with no camera height (0x236b7).
+    static void zoomScreen(Bytes& dst, const Bytes& src, int depth) {
+        if (depth <= 0 || src.size() < size_t(kW * kH) || dst.size() < size_t(kW * kH)) return;
+        int w = kW * kFocal / depth, h = kH * kFocal / depth;
+        int x0 = kW / 2 - w / 2, y0 = (kH / 2 - kH) * kFocal / depth + kH / 2;
+        std::vector<int> cols = scaleColumns(depth, w, kW), rows = scaleRows(depth, h, kH);
+        for (size_t j = 0; j < rows.size(); j++) {
+            int y = y0 + int(j);
+            if (y < 0 || y >= kH) continue;
+            for (size_t i = 0; i < cols.size(); i++) {
+                int x = x0 + int(i);
+                if (x < 0 || x >= kW) continue;
+                uint8_t c = src[size_t(rows[j] * kW + cols[i])];
+                if (c) dst[size_t(y * kW + x)] = c;
+            }
+        }
+    }
+    // Leaving a location forward (0x1edd0): each frame clears the screen and draws the scene at
+    // depth 220, 204, ... 12 (its 15th frame, at -4, draws nothing that shows), then the move.
+    std::vector<int> zoomDepths;
+    size_t zoomAt = 0;
+    Bytes zoomSrc;
+    Palette zoomPal;
+    std::function<void()> zoomThen;
+    void startZoom(std::function<void()> then) {
+        zoomDepths.clear();
+        for (int d = 220; d > 0; d -= 16) zoomDepths.push_back(d);
+        zoomAt = 0;
+        zoomSrc = sceneShot;
+        zoomPal = scenePal;
+        zoomThen = std::move(then);
+    }
+    bool zooming() const { return zoomAt < zoomDepths.size(); }
+    // A blow that hurts you (0x249ec, 0x1ec89, flag 0x1cafa8): the screen at depth 220, 212,
+    // 204, 212, then back to normal.
+    int jolt = 0;
     // ---- Objects dropped into the scene (right-click while holding one, 0x168ce).
     struct DroppedHit { ScreenBox box; size_t index; };
     std::vector<DroppedHit> droppedHits;   // resting objects on screen (0x1687c), for clicks
@@ -1550,8 +1655,17 @@ struct Walk : Mode {
     }
     void follow(const Hotspot& h) {
         message.clear();
+        world.cursor = world.held ? world.held + 11 : cursorFor(h);
         switch (h.kind()) {
         case Hotspot::kMove:
+            // 0x19763 / 0x1edd0: a forward move into another location (below 47) with no
+            // animation first zooms into the scene, 15 frames from depth 220 down by 16.
+            if (h.cursor == kForward && h.moveLocation() && h.moveLocation() < 0x2f && !h.moveAnimation() &&
+                sceneShot.size() == size_t(kW * kH)) {
+                int l = h.moveLocation(), v = h.moveView();
+                startZoom([this, l, v]() { travel(l, v, 0); });
+                break;
+            }
             travel(h.moveLocation(), h.moveView(), h.moveAnimation());
             break;
         case Hotspot::kDoor: {  // 0x1980e: the door's script first (0x1453c), then the default move
@@ -1610,6 +1724,11 @@ struct Walk : Mode {
             if (anim->finished) finishAnimation();
             return;
         }
+        if (zooming()) {   // no timer in the game's loop: one frame a step here
+            if (++zoomAt >= zoomDepths.size()) { zoomDepths.clear(); zoomAt = 0; if (zoomThen) zoomThen(); }
+            return;
+        }
+        if (jolt > 0) jolt--;
         // Characters: one animation frame per step, about 20 a second (measured in a recording).
         if (!talk && !anim && animQueue.empty() && world.endAfterTalk) {   // the trial's verdict (opcode 51)
             int e = world.endAfterTalk;
@@ -1716,6 +1835,12 @@ struct Walk : Mode {
         if (talk) { talk->render(s); return; }
         if (anim) { anim->render(s); return; }
         if (menuPage) { drawMenu(s); drawCursor(s, kDefault); return; }
+        if (zooming() && zoomSrc.size() == size_t(kW * kH)) {
+            s.pal = zoomPal;
+            s.px.assign(size_t(kW * kH), 0);
+            zoomScreen(s.px, zoomSrc, zoomDepths[zoomAt]);
+            return;
+        }
         s.pal = Palette();
         s.pal.merge(cur.palette);
         s.px = cur.composite();
@@ -1765,6 +1890,11 @@ struct Walk : Mode {
                     for (auto& o : cur.overlays)
                         if (overlayInFront(o, paths, spellDraw.depth)) View::drawOverlay(s.px, o);
             }
+        }
+        if (jolt > 0) {   // 4 steps: 220, 212, 204, 212
+            static const int kJolt[5] = {0, 212, 204, 212, 220};
+            Bytes src = s.px;
+            zoomScreen(s.px, src, kJolt[jolt]);
         }
         if (!showInventory) { sceneShot = s.px; scenePal = s.pal; }   // for conversations
         if (magic() && !cast.active()) {
@@ -1885,11 +2015,18 @@ struct Walk : Mode {
     }
     void openSatchel(bool body) {
         loadInterface();
+        statsScreen = false;
+        satchelText = -1;
         searching = body;
         showInventory = true;
         message.clear();
     }
+    // 0x1a718: LIFE and MANA gauges, and the balance between VIOLENCE and WISDOM, over the
+    // satchel's scene and your figure, until a click. 0x1a679: an object's name, until a click.
+    bool statsScreen = false;
+    int satchelText = -1;   // SMALLENG.BIN string shown (World::labels index), -1 none
     void satchelClick(int x, int y) {
+        if (statsScreen || satchelText >= 0) { statsScreen = false; satchelText = -1; return; }
         if (int i = slotAt(x, y); i >= 0) {
             int there = world.inventory[size_t(i)];
             if (world.held) {   // put the held object here, taking what was there
@@ -1923,7 +2060,12 @@ struct Walk : Mode {
         for (auto& z : kZones) {
             if (x < z[0] || x > z[0] + z[2] || y < z[1] || y > z[1] + z[3]) continue;
             int slot = z[4];
-            if (!world.held) { message = world.takeOff(slot); return; }
+            if (!world.held) {
+                // 0x1a6bb: nothing worn on the head: the stats screen (0x1a718)
+                if (slot == 2 && !world.equipObject[2]) { statsScreen = true; return; }
+                message = world.takeOff(slot);
+                return;
+            }
             if (slot == 2) { useOnSelf(); return; }
             message = world.wear(slot);
             return;
@@ -1947,6 +2089,7 @@ struct Walk : Mode {
         if (!world.held || world.held != obj) return;   // the script took or changed it
         if (world.objectUsed || size_t(obj) > world.objectDetails.size() || !world.objectDetails[size_t(obj - 1)][0x21]) {
             message = world.itemName(obj);
+            satchelText = obj + 3;   // 0x1a679: its name on screen until a click (0x1a6a9)
             return;
         }
         message = world.wear(2);
@@ -2002,7 +2145,39 @@ struct Walk : Mode {
             for (size_t k : {3u, 4u, 0u, 2u, 1u}) inve(k == 0 ? world.weaponValue : world.equipFrame[k]);
             if (!world.weaponValue) inve(0x26);
         }
+        if (statsScreen) { drawStats(s); return; }
         for (int i = 0; i < 20; i++) drawIcon(s, world.inventory[size_t(i)], slotX(i), slotY(i));
+        if (satchelText >= 0 && size_t(satchelText) < world.labels.size()) {
+            const auto& l = world.labels[size_t(satchelText)];
+            font.drawLeft(s, l.text, l.x, l.y);
+        }
+    }
+    // 0x2290b. Colours: the palette's nearest to white (fills) and black (frames), 0x1728d.
+    void drawStats(Screen& s) {
+        uint8_t fill = nearest(s.pal, 255, 255, 255), frame = nearest(s.pal, 0, 0, 0);
+        auto put = [&](int x, int y, uint8_t c) { if (x >= 0 && x < kW && y >= 0 && y < kH) s.px[size_t(y * kW + x)] = c; };
+        auto gauge = [&](int x, int value, int max) {   // 0x22b54, 0x229ec, 0x22ac4
+            for (int i = 0; i < 14; i++) { put(x + i, 15, frame); put(x + i, 80, frame); }
+            for (int y = 16; y < 80; y++) { put(x, y, frame); put(x + 13, y, frame); }
+            int h = 0;
+            if (max > 64) { int q = max / 64; h = value / q; }
+            else if (max > 0) { int q = 64 / max; h = value * q; }
+            h = std::clamp(h, 0, 64);
+            for (int y = 80 - h; y < 80; y++)
+                for (int i = 1; i <= 12; i++) put(x + i, y, fill);
+        };
+        gauge(0x91, world.life, world.maxLife);
+        gauge(0x104, world.mana, world.maxMana);
+        // 0x22afb, 0x22a46, 0x22a8f: the balance, 128 in the middle (x 209)
+        for (int i = 0; i < 129; i++) { put(144 + i, 140, frame); put(144 + i, 153, frame); }
+        for (int y = 141; y < 153; y++) { put(144, y, frame); put(272, y, frame); }
+        int b = world.balance, w = 0, x0 = 0xd1;
+        if (b > 128) { w = (b - 128) >> 1; if (!w) w = 1; }
+        else { w = (128 - b) >> 1; if (!w) w = 1; x0 = 0xd1 - w; }
+        for (int y = 141; y < 153; y++)
+            for (int i = 0; i < w; i++) put(x0 + i, y, fill);
+        for (size_t k = 0; k < 4 && k < world.labels.size(); k++)
+            font.drawLeft(s, world.labels[k].text, world.labels[k].x, world.labels[k].y);
     }
     // 0x1942a: the right button. In the satchel it closes it; in the top-left corner it
     // opens the menu; in a special place it goes back; holding an object it drops it into
@@ -2011,6 +2186,7 @@ struct Walk : Mode {
     void rightClick(int x, int y) override {
         mx = x; my = y;
         if (talk || anim || playerDead || menuPage) return;
+        if (statsScreen || satchelText >= 0) { statsScreen = false; satchelText = -1; return; }   // any button
         if (showInventory) { showInventory = false; searching = false; return; }   // 0x195d6: mode 3/5 -> 4/6
         if (world.specialPlace) { leaveSpecialPlace(); return; }
         if (x < 0x30 && y < 0x20) { openMenu(4); return; }   // 0x18b10: the top-left corner
@@ -2472,12 +2648,12 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
 
     bool headless = !shot.empty();
     if (headless) SDL_SetHint(SDL_HINT_AUDIODRIVER, "dummy");
-    if (SDL_Init(headless ? 0 : (SDL_INIT_VIDEO | SDL_INIT_AUDIO)) != 0) {
+    if (SDL_Init(headless ? (std::getenv("SDL_AUDIODRIVER") ? SDL_INIT_AUDIO : 0) : (SDL_INIT_VIDEO | SDL_INIT_AUDIO)) != 0) {
         std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
     }
     std::unique_ptr<Mixer> mixer;
-    if (!headless) {
+    if (!headless || std::getenv("SDL_AUDIODRIVER")) {   // headless: only with a driver named (tests)
         mixer = std::make_unique<Mixer>();
         if (!mixer->open()) { std::fprintf(stderr, "no audio: %s\n", SDL_GetError()); mixer.reset(); }
     }

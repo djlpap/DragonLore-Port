@@ -54,6 +54,9 @@ Done:
 - The original's mouse: the left button moves and interacts, the right one fights, casts and drops
   the object held into the scene, where it stays (and is saved) until picked up again.
 - Conversations over the scene in black and white, with yellow subtitles at the top.
+- The stats screen (click your head in the satchel with an empty hand), object names on screen,
+  characters' sound effects (`SD\*.SND`, cued per animation frame), the zoom when leaving a
+  location forward and the jolt when you are hurt.
 - Enhancement (off by default, not in the original): life and mana bars (F2, or `--bars`).
 - `dragonlore`, the game itself: it starts like the original (intro, main menu) and finds the
   CD archives on its own.

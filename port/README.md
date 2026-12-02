@@ -145,7 +145,9 @@ to put down or pick up an object, right-click to close. Your figure has five zon
 the game: drop a weapon on the right hand, a shield on the left, armour on the body and
 so on, or click a zone with an empty hand to take off what is there. Dropping an object
 on your head uses it: a potion restores life, the Spell Book opens at the spells you
-know (right-click to close it again). Moving between locations needs
+know (right-click to close it again); an object with no use there shows its name at the top.
+Clicking your head with an empty hand (and nothing worn there) shows the game's stats screen:
+life and mana gauges and the balance between violence and wisdom; a click returns. Moving between locations needs
 `TMP.GAM` and the destination `.KFG`; doors and scripts need the `VARIABLE.*` and
 `COND.*` files.
 

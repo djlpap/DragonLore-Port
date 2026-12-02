@@ -56,6 +56,10 @@ struct World {
     StateTable doors;                     // VARIABLE.POR, 6-byte records
     StateTable blocks;                    // VARIABLE.BLK, 5-byte records
     std::vector<std::string> items;       // SMALLENG.BIN item names; object numbers are 1-based
+    // SMALLENG.BIN as a whole: {u16 string offset, u16 x, u16 y, u16 0} per string, where the game
+    // draws it: 1..4 LIFE, MANA, WISDOM, VIOLENCE (the stats screen), then object n at n + 4.
+    struct UiLabel { std::string text; int x = 0, y = 0; };
+    std::vector<UiLabel> labels;
 
     // Objects (VARIABLE.OBJ for a new game, or a save): 11-byte state records
     // (+0 state: 1 = in the inventory, 2 = taken but not in it (e.g. equipped),
@@ -70,6 +74,9 @@ struct World {
     int startLocation = 0, startView = 0; // TMP.GAM's first two words: where a new game begins
     int savedLocation = 0, savedView = 0; // opcodes 33 / 34
     int held = 0;                         // object on the cursor (0 = none)
+    // 0x1cafef: the cursor's type when the script was started: the hotspot's cursor (kfg.h),
+    // 1 over a character, 11 in the satchel corner, 8 by default, object + 11 while holding one.
+    int cursor = 8;
     // Objects dropped into each location (index location - 1); see DroppedObject.
     std::vector<std::vector<DroppedObject>> dropped = std::vector<std::vector<DroppedObject>>(124);
     std::vector<DroppedObject>* droppedAt(int location);
@@ -118,6 +125,14 @@ struct World {
     // The 169-byte TMP.GAM records: name, u16 +0xd, u16 +0xf walking speed, then
     // at +0x11 u16 first frame and u16 frame count per animation (see actors.h).
     std::vector<Bytes> monsterTypeRecords;
+    // Character sounds (TMP.GAM after the monster types, 0x22fd4): per type, its n sounds (from
+    // the CD, entries 1..n of SD\<first 4 letters>.SND; the numbers here name loose files for an
+    // installed game, 0x2088f), then per animation
+    // 1..18 the frames that play one: {frame, n, n x 3 bytes}; n < 0: one of |n| at random
+    // (0x23141); the first byte of an entry is the sound.
+    struct SoundCue { int frame = 0; int n = 0; std::vector<int> sounds; };
+    struct TypeSounds { std::vector<int> bankEntries; std::array<std::vector<SoundCue>, 18> anims; };
+    std::vector<TypeSounds> typeSounds;
     std::vector<std::vector<ScriptRule>> clickScripts;  // CONDCLIC.MON
     // CONDTAPE.MON (the character hit the player; record +0x23), CONDHIT.MON (the
     // player hit the character; +0x25), CONDDEAD.MON (the character died; +0x29).

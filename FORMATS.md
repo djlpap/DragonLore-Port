@@ -69,7 +69,7 @@ sprite: u16 width, u8 height, u8 0xFF, width*height raw pixels (0 = transparent)
 These are the animated dragon cursors (look, talk, take, use, sword and so on) and the menu runes.
 
 ## Text
-- `SMALLxxx.BIN` 🟡: a table of `(u16 string_offset, u16 x, u16 y, u16 0)` followed by `u16 length` + text strings. It holds UI labels such as LIFE, MANA, WISDOM and VIOLENCE, and item names.
+- `SMALLxxx.BIN` ✅: a table of `(u16 string_offset, u16 x, u16 y, u16 0)` followed by `u16 length` + text strings, drawn at (x, y) as their top left (`0x1624d`), glyph values + 0x5d: 1..4 LIFE, MANA, WISDOM, VIOLENCE (the stats screen), then object n's name at n + 4 (at 110, 20).
 - `DRAGxxx.BIN` 🟡: dialogue. It starts with `u16 ?, u16 n_strings`, then `n` × (`u16 length` + text), then bytecode (most likely a conversation tree). The structure after that is not decoded yet.
 
 ## Game logic: state tables and scripts 🟡
@@ -134,7 +134,7 @@ Opcodes. "a, b, c" are the arguments; locations are `TMP.GAM` numbers, objects a
 
 | Op | Condition | Action |
 |---|---|---|
-| 0 | only in empty placeholder rules (no handler) | – |
+| 0 | only in empty placeholder rules (no handler) | nothing (the dispatch lands on a `ret`, `0x179de`; `COND.MAN` 7) |
 | 1 | holding object a on the cursor (a = 0: anything) | put object a on the cursor (state 2) |
 | 2 | object a is gone (state 0) | remove object a |
 | 3 / 4 | door b of location a is closed / open | close / open it |
@@ -143,7 +143,7 @@ Opcodes. "a, b, c" are the arguments; locations are `TMP.GAM` numbers, objects a
 | 7 / 8 | global a bit b clear / set | clear / set it |
 | 9 / 10 | global a > b / < b | – |
 | 11 | at location a (and view b if b ≠ 0) | go to location a view b |
-| 12 | cursor is a − 1 | nothing |
+| 12 | the cursor (`0x1cafef`) is a − 1: the hotspot's cursor type, 1 over a character, object + 11 while holding one (`0x158be`; `COND.BLK` 2, `COND.VID` 57) | nothing |
 | 13 | obstacle b of location a present with frame c | show it with frame c |
 | 14 | obstacle b of location a gone | remove it |
 | 15 | – | the character here starts along path a, from its first point (`0x1568a`); b unused |
@@ -433,6 +433,28 @@ x = lateral·220/depth − w'/2 + 160, y = (height − h)·220/depth + 100 (`0x2
 furniture over it. A resting one on screen is clickable (`0x1687c`, list `0x1c323a`): a click picks
 it up (`0x19304`), or swaps it with the object held (`0x188a4`). The entries are the save's
 per-location lists.
+
+## Screen effects and the stats screen ✅
+- **Leaving a location forward** (`0x19763`, `0x1edd0`): a forward hotspot (cursor 3) whose move
+  names a location (byte +0xa) below 47 and plays no animation (+0xd) first zooms into the scene:
+  15 frames, each clearing the screen and drawing it at depth 220, 204, ... (−16 a frame) through
+  `0x1e9cd` (the whole 320 × 200 picture projected like a character, centred, no camera height).
+  Moves inside a location and turns cut straight to the next view. There is no timer in the loop.
+- **Hurt** (`0x1f975` sets `0x1cafa8`; `0x249ec`, `0x1ec89`): the next frame shown is drawn at
+  depth 220, 212, 204, 212; for that frame a click in the satchel corner is ignored (`0x18b83`).
+- **Stats screen** (`0x1a6bb` → `0x1a718`): in the satchel, a click on your head with nothing
+  held and nothing worn there. Over the satchel's black-and-white scene and your figure
+  (`0x1a891`), until a click: LIFE and MANA gauges (`0x22b54`: a black frame 14 wide from y 15 to
+  80 at x 145 and 260; filled white from the bottom, 12 wide, value·(64 / max) or value / (max / 64)
+  rows, at most 64), and the balance (`0x22afb`: a frame 129 × 14 at (144, 140); the fill from
+  x 209, right by (balance − 128) / 2 towards WISDOM, or left by (128 − balance) / 2 towards
+  VIOLENCE, at least 1). White and black are the palette's nearest (`0x1728d`, targets at
+  `0x1c4753`). The labels are `SMALLENG.BIN` 1..4 at their positions.
+- **An object's name** (`0x1a679`): dropping an object on your head that has no use there shows its
+  name (`SMALLENG.BIN` n + 4, at 110, 20) until a click.
+- **A quirk not copied**: with sound on, an animation started from a hotspot (`0x1ca86f`) clears the
+  collision map's memory (`0x22f1b`) to load `AM\A<number>.SND`, which is not on the CD; the map
+  stays blank (all walkable) until the location is entered again.
 
 ## Save games (`DRAGON.S1`–`S4`) ✅ layout and writing / 🟡 meaning
 Writer at `0x1aed2`, reader at `0x1af6b`. A save is the game variables plus the live copies
@@ -777,7 +799,12 @@ DRAGON1 has 1,648 files and DRAGON2 has 1,513. 1,282 names are on both; the 225 
   - `u16 ?, u16 m`, then `m` × 13-byte animation names (`A4\`, 255).
   - `u16 t` (32) × 169-byte monster types (`MO\` file name, then the animation table described
     under "Characters in a view"), then per type
-    (`0x22fd4`): `u16 c` + c words, and 18 lists of `u8 k`, k × {u8 ?, s8 m, |m| × 3 bytes}.
+    (`0x22fd4`) its sounds: `u16 c` + c words (numbers of loose sound files, for an installed game,
+    `0x2088f`; from the CD the type's c sounds are entries 1..c of `SD\<first 4 letters>.SND`,
+    `0x2098d`), and for animations 1..18 a list `u8 k`, k × {u8 frame, s8 m, |m| × 3 bytes}: when
+    the animation's counter is at the frame (`0x23165`, every pass of the main loop), sound byte 0 of
+    entry 0, or of entry random(|m| − 1) if m < 0 (`0x23141`), plays on channel 5 (one sound at a
+    time), at volume ((65535 − 8·(|dx| + |dz|)) / 2, or 0x100 beyond) >> 8 from the camera (`0x230c2`).
   - `u16` (1,147) × 13-byte voice names (`VOXAF01.VOC`; dialogue voice numbers are 1-based).
   - `u16` (33) × 113-byte weapon records, by weapon class (see "Combat").
   - `u16` (29) × 41-byte talking heads: `LP\` file name, 4 bytes ?, then at +0x11 six
