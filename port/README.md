@@ -57,7 +57,8 @@ or in an installed game's folder; it also looks at the root of drives D: to Z: f
 CD. Otherwise:
 ```
 dragonlore [--archive PATH/DRAGON1] [--archive PATH/DRAGON2] [--data DIR] [--save-dir DIR]
-           [--scale N] [--fullscreen] [--bars] [--steady-foes] [--no-damage] [--fade] [--goto LOC[:VIEW]]
+           [--scale N] [--fullscreen] [--bars] [--steady-foes] [--no-damage] [--fade] [--smooth-scaling]
+           [--goto LOC[:VIEW]]
 ```
 Saves are `DRAGON.S1`..`DRAGON.S4` in the current folder (or `--save-dir`), in the game's own
 format, so they work with the original too. Esc opens the game menu, F11 or Alt+Enter switches
@@ -74,7 +75,11 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   stays idle without striking back, or stands frozen (see FORMATS.md).
 - **No damage** (`--no-damage`): blows, traps and deadly scripts leave your life as it is.
 - **Fade between scenes** (`--fade`): a new view, an animation or a conversation cross-fades in
-  (0.6 s), as in Myst, instead of cutting. Menus and the satchel don't fade.
+  (0.6 s) instead of cutting. Menus and the satchel don't fade.
+- **Smooth scaling** (`--smooth-scaling`): the 320x200 picture is enlarged 3x (960x720, with
+  the 4:3 stretch) with a bicubic (Catmull-Rom) filter, then shown with linear filtering,
+  instead of square pixels. The pictures are pre-rendered 3D rather than pixel art, so the
+  pixel-art scalers (Scale2x, hqx, xBR) find little to work on; a bicubic suits them better.
 
 The switches turn an option on at the start, whatever the file says. Everything below about `walk` applies to the game.
 
@@ -133,7 +138,8 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   --steady-foes with walk (and dragonlore): enhanced: characters don't lose their fight to blocked side-steps
   --no-damage   with walk (and dragonlore): enhanced: nothing lowers your life
   --fade        with walk (and dragonlore): enhanced: cross-fades between scenes
-                (all four are also in the PORT menu, F1 in the game)
+  --smooth-scaling with walk (and dragonlore): enhanced: bicubic scaling instead of square pixels
+                (all of these are also in the PORT menu, F1 in the game)
   --hold N      with walk: start holding object N
   F11, Alt+Enter   fullscreen on/off (dlview and dragonlore)
   F1               the PORT menu of enhancements (walk and dragonlore)

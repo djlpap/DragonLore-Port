@@ -32,7 +32,8 @@
 //   --bars        (walk, game) life and mana bars
 //   --steady-foes (walk, game) a character doesn't lose its fight to blocked side-steps
 //   --no-damage   (walk, game) nothing lowers your life
-//   --fade        (walk, game) cross-fades between scenes, as in Myst
+//   --fade        (walk, game) cross-fades between scenes
+//   --smooth-scaling (walk, game) the picture enlarged with a bicubic filter
 //     spr NAME      browse a sprite bank (.SPR, or CURSOR.BIN)
 //     sound NAME    play a .VOC / .MUS file or every sound in a .SND bank
 //   --shot FILE.bmp --after N   render N steps without a window, save a screenshot, exit
@@ -101,7 +102,7 @@ struct Screen {
     }
 };
 
-// Enhanced, not in the original: a cross-fade, like Myst's, from the last frame shown to the
+// Enhanced, not in the original: a cross-fade from the last frame shown to the
 // new scene whenever the mode's scene changes (a new view or location, an animation, a
 // conversation). Works on the final colours, so the two palettes don't matter.
 struct Fader {
@@ -129,6 +130,74 @@ struct Fader {
             if (t >= kSeconds) t = -1;
         }
         shown.assign(px, px + n);
+    }
+};
+
+// Enhanced, not in the original: smooth scaling. The 320x200 picture is enlarged on the CPU to
+// 960x720 (x3, with the 4:3 stretch built in) with a Catmull-Rom bicubic filter, separable in
+// two passes; the window then shows that with linear filtering. The game's pictures are
+// pre-rendered 3D, not pixel art, so a bicubic suits them better than the pixel-art scalers
+// (Scale2x, hqx, xBR), which look for runs of equal colours that these pictures rarely have.
+struct SmoothScaler {
+    static constexpr int kOutW = kW * 3, kOutH = kH * 3 * 6 / 5;
+    struct Taps { int i[4]; int w[4]; };   // weights in 1/1024
+    std::vector<Taps> cols, rows;
+    std::vector<int32_t> mid;   // after the horizontal pass: kOutW x kH x 3
+    std::vector<uint32_t> out = std::vector<uint32_t>(size_t(kOutW) * kOutH);
+    static std::vector<Taps> taps(int in, int outN) {
+        std::vector<Taps> t;
+        t.resize(size_t(outN));
+        for (int o = 0; o < outN; o++) {
+            double x = (o + 0.5) * in / outN - 0.5;
+            int x0 = int(std::floor(x));
+            double f = x - x0;
+            auto cr = [](double d) {   // Catmull-Rom (a = -0.5)
+                d = std::fabs(d);
+                return d < 1 ? 1.5 * d * d * d - 2.5 * d * d + 1 : d < 2 ? -0.5 * d * d * d + 2.5 * d * d - 4 * d + 2 : 0.0;
+            };
+            int sum = 0;
+            for (int k = 0; k < 4; k++) {
+                t[size_t(o)].i[k] = std::clamp(x0 - 1 + k, 0, in - 1);
+                t[size_t(o)].w[k] = int(std::lround(cr(f - (k - 1)) * 1024));
+                sum += t[size_t(o)].w[k];
+            }
+            t[size_t(o)].w[1] += 1024 - sum;   // exactly 1 in total
+        }
+        return t;
+    }
+    SmoothScaler() : cols(taps(kW, kOutW)), rows(taps(kH, kOutH)), mid(size_t(kOutW) * kH * 3) {}
+    const uint32_t* scale(const uint32_t* src) {
+        for (int y = 0; y < kH; y++) {
+            const uint32_t* r = src + size_t(y) * kW;
+            int32_t* m = &mid[size_t(y) * kOutW * 3];
+            for (int x = 0; x < kOutW; x++) {
+                const Taps& t = cols[size_t(x)];
+                int32_t a = 0, b = 0, c = 0;
+                for (int k = 0; k < 4; k++) {
+                    uint32_t p = r[t.i[k]];
+                    a += int32_t((p >> 16) & 255) * t.w[k];
+                    b += int32_t((p >> 8) & 255) * t.w[k];
+                    c += int32_t(p & 255) * t.w[k];
+                }
+                m[3 * x] = a; m[3 * x + 1] = b; m[3 * x + 2] = c;
+            }
+        }
+        for (int y = 0; y < kOutH; y++) {
+            const Taps& t = rows[size_t(y)];
+            uint32_t* o = &out[size_t(y) * kOutW];
+            const int32_t* m[4];
+            for (int k = 0; k < 4; k++) m[k] = &mid[size_t(t.i[k]) * kOutW * 3];
+            // |sums| stay below 2^31: 255 x 1.25 x 1024 after the first pass, x 1.25 x 1024 here.
+            const int w0 = t.w[0], w1 = t.w[1], w2 = t.w[2], w3 = t.w[3];
+            for (int x = 0, i = 0; x < kOutW; x++, i += 3) {
+                int r = (m[0][i] * w0 + m[1][i] * w1 + m[2][i] * w2 + m[3][i] * w3) >> 20;
+                int g = (m[0][i + 1] * w0 + m[1][i + 1] * w1 + m[2][i + 1] * w2 + m[3][i + 1] * w3) >> 20;
+                int b = (m[0][i + 2] * w0 + m[1][i + 2] * w1 + m[2][i + 2] * w2 + m[3][i + 2] * w3) >> 20;
+                o[x] = 0xFF000000u | uint32_t(std::clamp(r, 0, 255)) << 16 | uint32_t(std::clamp(g, 0, 255)) << 8 |
+                       uint32_t(std::clamp(b, 0, 255));
+            }
+        }
+        return out.data();
     }
 };
 
@@ -226,6 +295,7 @@ struct Mode {
     virtual bool handlesEscape() const { return false; }  // Esc goes to the mode instead of quitting
     // Enhanced fades: while fades() is on, a change of sceneKey() cross-fades the screen.
     virtual bool fades() const { return false; }
+    virtual bool smooth() const { return false; }   // enhanced: smooth scaling (SmoothScaler)
     virtual std::string sceneKey() const { return ""; }
     bool quitRequested = false;
     virtual void render(Screen& s) = 0;
@@ -1125,6 +1195,7 @@ struct Walk : Mode {
     bool optSteady = false;    // characters keep fighting (--steady-foes; see actors.h)
     bool optNoDamage = false;  // nothing lowers your life (--no-damage)
     bool optFade = false;      // cross-fades between scenes (--fade)
+    bool optSmooth2 = false;   // smooth scaling (--smooth-scaling; SmoothScaler)
     struct PortOption { const char* name; const char* text; bool Walk::*flag; };
     static const std::vector<PortOption>& portOptions() {
         static const std::vector<PortOption> o = {
@@ -1139,8 +1210,11 @@ struct Walk : Mode {
              "Nothing lowers your life: blows, traps and deadly scripts leave it as it is. For "
              "playing through without dying.", &Walk::optNoDamage},
             {"Fade between scenes",
-             "Moving to another view, an animation or a conversation cross-fades the picture, "
-             "as in Myst, instead of cutting.", &Walk::optFade},
+             "Moving to another view, an animation or a conversation cross-fades the picture "
+             "instead of cutting.", &Walk::optFade},
+            {"Smooth scaling",
+             "The picture is enlarged with a smooth (bicubic) filter instead of square pixels, "
+             "softer at large window sizes.", &Walk::optSmooth2},
         };
         return o;
     }
@@ -1209,6 +1283,7 @@ struct Walk : Mode {
         font.drawLeft(s, foot, (kW - font.widthOf(foot)) / 2, kH - 16, 32, 32, 36, 249);
     }
     bool fades() const override { return optFade; }
+    bool smooth() const override { return optSmooth2; }
     std::string sceneKey() const override {
         // Menus, the satchel and the port menu are not scenes: no fade into or out of them.
         if (portMenu || menuPage || showInventory) return "";
@@ -1942,6 +2017,13 @@ struct Walk : Mode {
         }
     }
 
+    // 0x16ba8: in the Spell Book (location 121) and the maps (41, 123) the object stays held
+    // (0x1cafed) but the cursor is the plain dragon and the game acts as if the hand were
+    // empty (0x1cafa2 = 0); leaving puts it back on the cursor (0x194ee).
+    int handShown() const {
+        bool special = locNumber == 121 || locNumber == 41 || locNumber == 123;
+        return special ? 0 : world.held;
+    }
     const Hotspot* hotspotAt(int x, int y) const {
         // The engine tries hotspot kinds in this order and takes the first hit.
         static const Hotspot::Kind order[] = {Hotspot::kVideo, Hotspot::kObject, Hotspot::kBlock,
@@ -1951,7 +2033,7 @@ struct Walk : Mode {
                 for (auto& h : nn->hotspots)
                     // 0x19077: with nothing in hand an obstacle is passed over (the hotspots
                     // behind it count); it only takes an object used on it.
-                    if (h.kind() == k && h.contains(x, y) && active(h) && (k != Hotspot::kBlock || world.held)) return &h;
+                    if (h.kind() == k && h.contains(x, y) && active(h) && (k != Hotspot::kBlock || handShown())) return &h;
         return nullptr;
     }
     const Hotspot* moveWithCursor(int c) const {
@@ -1995,7 +2077,7 @@ struct Walk : Mode {
     }
     void follow(const Hotspot& h) {
         message.clear();
-        world.cursor = world.held ? world.held + 11 : cursorFor(h);
+        world.cursor = handShown() ? world.held + 11 : cursorFor(h);
         switch (h.kind()) {
         case Hotspot::kMove:
             // 0x19763 / 0x1edd0: a forward move into another location (below 47) with no
@@ -2020,13 +2102,13 @@ struct Walk : Mode {
         case Hotspot::kBlock: {  // 0x18872 -> 0x1458b (only reached with an object in hand)
             ScriptResult r = runScript(world.blockScripts, world.blockScript(locNumber, h.entry()), world);
             if (r.matched) apply(r, "obstacle script");
-            else message = world.held ? "nothing happens" : describe(h);
+            else message = handShown() ? "nothing happens" : describe(h);
             break;
         }
         case Hotspot::kVideo: {  // 0x146d5
             ScriptResult r = runScript(world.videoScripts, world.videoScript(locNumber, h.entry()), world);
             if (r.matched) apply(r, "VID script");
-            else message = world.held ? "nothing happens" : describe(h);
+            else message = handShown() ? "nothing happens" : describe(h);
             break;
         }
         case Hotspot::kObject: {  // take: 0x196eb -> the object's script (0x143e2), then 0x174b8
@@ -2038,7 +2120,7 @@ struct Walk : Mode {
                 world.hold(n);
                 message = "holding " + world.itemName(n) + " (I: satchel, E: equip)";
             } else if (!r.matched) {
-                message = world.held ? "nothing happens" : describe(h);
+                message = handShown() ? "nothing happens" : describe(h);
             }
             break;
         }
@@ -2154,7 +2236,7 @@ struct Walk : Mode {
         placeActor();
         bool onActor = actorDraw.hit(x, y);
         if (onActor && actor->state == 13) { openSatchel(true); return; }
-        if (x < 0x30 && y < 0x20) { openSatchel(false); return; }   // 0x18b10 / 0x18b83: the satchel corner
+        if (x < 0x30 && y < 0x20 && !world.specialPlace) { openSatchel(false); return; }   // 0x18b10 / 0x18b83: the satchel corner (not in the book or a map, 0x18b29)
         if (pickDropped(x, y)) return;   // an object lying where it was dropped
         if (onActor && actor->state == 12) return;
         // The left button moves and interacts; the right one fights and casts (rightClick).
@@ -2321,7 +2403,7 @@ struct Walk : Mode {
         if (cast.active() && spellHnm)
             for (int i = 1; i < 16; i++)
                 if (spellHnm->palette().set[size_t(i)]) return;
-        if (world.held && size_t(world.held) <= icons.size() && icons[size_t(world.held - 1)].size()) {
+        if (handShown() && size_t(world.held) <= icons.size() && icons[size_t(world.held - 1)].size()) {
             const SpriteBank& b = icons[size_t(world.held - 1)];
             const Sprite& sp = b[0];
             for (int i = 1; i < 16; i++)
@@ -2344,7 +2426,7 @@ struct Walk : Mode {
             else if (!h && armed()) c = kSword;
         }
         if (!showInventory && droppedUnder(mx, my) >= 0) c = kTake;   // 0x193a1: a resting dropped object
-        if (!showInventory && mx < 0x30 && my < 0x20) c = kSatchel;   // 0x18b3c: the menu corner
+        if (!showInventory && mx < 0x30 && my < 0x20 && !world.specialPlace) c = kSatchel;   // 0x18b3c: the menu corner
         drawCursor(s, c);
     }
     // The animated cursor sprite (colours 1..15) at the mouse.
@@ -2767,7 +2849,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     std::string saveTo, saveDir;
     bool startMenu = false;
     bool barsOption = false;
-    bool steadyOption = false, noDamageOption = false, fadeOption = false;
+    bool steadyOption = false, noDamageOption = false, fadeOption = false, smoothScaleOption = false;
     bool smoothOption = true;
     std::string gotoOption;   // --goto LOCATION[:VIEW]
     std::vector<int> giveOptions;   // --give OBJECT (with --goto)
@@ -2797,6 +2879,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             else if (a == "--steady-foes") steadyOption = true;
             else if (a == "--no-damage") noDamageOption = true;
             else if (a == "--fade") fadeOption = true;
+            else if (a == "--smooth-scaling") smoothScaleOption = true;
             else if (a == "--no-smooth") smoothOption = false;
             else if (a == "--goto") gotoOption = value();
             else if (a == "--give") giveOptions.push_back(std::atoi(value().c_str()));
@@ -3123,6 +3206,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             if (steadyOption) w->optSteady = true;
             if (noDamageOption) w->optNoDamage = true;
             if (fadeOption) w->optFade = true;
+            if (smoothScaleOption) w->optSmooth2 = true;
             if (!gotoOption.empty()) {   // --goto: a new game there, no intro or menu
                 int l = 0, v = 0;
                 std::string g = gotoOption, view;
@@ -3160,6 +3244,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             if (steadyOption) w->optSteady = true;
             if (noDamageOption) w->optNoDamage = true;
             if (fadeOption) w->optFade = true;
+            if (smoothScaleOption) w->optSmooth2 = true;
             w->optSmooth = smoothOption;
             if (holdObject) w->world.hold(holdObject);   // test: an object on the cursor
             if (startMenu) w->openMenu(1);
@@ -3215,7 +3300,11 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
         }
         screen.toArgb(argb.data());
         if (fader.t >= 0) fader.frame(argb.data(), mode->sceneKey(), mode->fades(), 0);
-        SDL_Surface* surf = SDL_CreateRGBSurfaceWithFormatFrom(argb.data(), kW, kH, 32, kW * 4, SDL_PIXELFORMAT_ARGB8888);
+        std::unique_ptr<SmoothScaler> big;
+        if (mode->smooth()) big = std::make_unique<SmoothScaler>();   // the shot as the window shows it
+        SDL_Surface* surf = big ? SDL_CreateRGBSurfaceWithFormatFrom(const_cast<uint32_t*>(big->scale(argb.data())),
+                                      SmoothScaler::kOutW, SmoothScaler::kOutH, 32, SmoothScaler::kOutW * 4, SDL_PIXELFORMAT_ARGB8888)
+                                : SDL_CreateRGBSurfaceWithFormatFrom(argb.data(), kW, kH, 32, kW * 4, SDL_PIXELFORMAT_ARGB8888);
         int rc = SDL_SaveBMP(surf, shot.c_str());
         SDL_FreeSurface(surf);
         std::printf("%s\n", mode->title().c_str());
@@ -3231,6 +3320,8 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     SDL_RenderSetLogicalSize(ren, kW, kH * 6 / 5);
     if (mode->ownsCursor()) SDL_ShowCursor(SDL_DISABLE);
     SDL_Texture* tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, kW, kH);
+    SDL_Texture* bigTex = nullptr;   // smooth scaling: the x3 picture, shown with linear filtering
+    std::unique_ptr<SmoothScaler> scaler;
 
     Uint64 freq = SDL_GetPerformanceFrequency(), last = SDL_GetPerformanceCounter();
     double acc = 0;
@@ -3283,12 +3374,26 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
         if (t != lastTitle) { SDL_SetWindowTitle(win, t.c_str()); lastTitle = t; }
         screen.toArgb(argb.data());
         fader.frame(argb.data(), mode->sceneKey(), mode->fades(), frameDt);
-        SDL_UpdateTexture(tex, nullptr, argb.data(), kW * 4);
         SDL_RenderClear(ren);
-        SDL_RenderCopy(ren, tex, nullptr, nullptr);
+        if (mode->smooth()) {
+            if (!scaler) scaler = std::make_unique<SmoothScaler>();
+            if (!bigTex) {
+                bigTex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+                                           SmoothScaler::kOutW, SmoothScaler::kOutH);
+                if (bigTex) SDL_SetTextureScaleMode(bigTex, SDL_ScaleModeLinear);
+            }
+        }
+        if (mode->smooth() && bigTex) {
+            SDL_UpdateTexture(bigTex, nullptr, scaler->scale(argb.data()), SmoothScaler::kOutW * 4);
+            SDL_RenderCopy(ren, bigTex, nullptr, nullptr);
+        } else {
+            SDL_UpdateTexture(tex, nullptr, argb.data(), kW * 4);
+            SDL_RenderCopy(ren, tex, nullptr, nullptr);
+        }
         SDL_RenderPresent(ren);
         SDL_Delay(1);
     }
+    if (bigTex) SDL_DestroyTexture(bigTex);
     SDL_DestroyTexture(tex);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
@@ -3304,8 +3409,9 @@ int main(int argc, char** argv) { return dlviewMain(argc, argv, false, false); }
 // dragonlore: the game itself, as the original starts (the intro, then the main menu).
 //   dragonlore [--archive DRAGON1] [--archive DRAGON2] [--data DIR] [--save-dir DIR]
 //              [--scale N] [--fullscreen] [--bars] [--steady-foes] [--no-damage] [--fade]
+//              [--smooth-scaling]
 // F1 opens the PORT menu of enhancements (not in the original): life and mana bars, steady
-// characters, no damage, fades between scenes; the switches above turn them on at the start.
+// characters, no damage, fades between scenes, smooth scaling; the switches above turn them on.
 // --goto LOC[:VIEW]: a new game starting at that location (e.g. PONT, or PONT:5, or 3), with no
 //   intro; save from the game menu and the save works in the original too.
 // With no --archive or --data it looks for DRAGON1 and DRAGON2 next to the program, in the

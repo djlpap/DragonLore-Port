@@ -405,7 +405,11 @@ per location (124):
   (opcode 19), it is worn on the head if it can be; otherwise its name is shown.
 - **Special places** (flag `0x1cb031`): the Spell Book (121), and locations 41 and 123 (maps).
   A right-click goes back to the position remembered by opcode 33 (`0x15269`); from the book or
-  location 41 its object (43 or 138) is put on the cursor again in the satchel (`0x194ee`).
+  location 41 its object (43 or 138) is put on the cursor again in the satchel (`0x194ee`, main
+  loop mode 3). Inside, the object stays held (`0x1cafed`) but putting anything on the cursor in
+  locations 121, 41 or 123 (`0x16ba8`) shows the plain dragon (cursor 8) and clears the holding
+  flag (`0x1cafa2`), so hotspots show their own cursors and act as for an empty hand. The
+  satchel corner does nothing there (`0x18b29`).
 - **The trial** (opcode 51, `0x14af0`; `COND.POR` 80 when global 29 is 9): the judge (dialogue
   character 8) calls, for each deed bit of global 39 that is clear, a witness: bit 0x10 character
   7, 0x02 17, 0x20 14, 0x01 13, 0x80 23 and 24, 0x40 16, 0x08 2, 0x100 5, 0x04 6, 0x200 4. Each
