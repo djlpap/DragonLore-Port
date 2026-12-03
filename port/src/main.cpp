@@ -2263,10 +2263,20 @@ struct Walk : Mode {
         case Hotspot::kDoor: {  // 0x1980e: the door's script first (0x1453c), then the default move
             ScriptResult r = runScript(world.doorScripts, world.doorScript(locNumber, h.door()), world);
             if (r.matched && r.skipDefault) { apply(r, "door script"); break; }
+            // The script's animations and move happen whether or not the door then opens (the
+            // game runs them inside the script): a closed door crossed by a script, like the
+            // tree in CARN with the grappling hook (COND.POR 9), still moves you.
             Door d;
-            if (!world.door(locNumber, h.door(), d)) message = "door " + std::to_string(h.door()) + ": no VARIABLE.POR";
-            else if (d.state != 0) message = r.matched ? "" : "door " + std::to_string(h.door()) + " is closed";
-            else travel(d.location, d.view, d.animation);
+            bool have = world.door(locNumber, h.door(), d);
+            if (have && d.state == 0) {
+                if (!r.matched) { travel(d.location, d.view, d.animation); break; }
+                // then the door's own move, which wins over the script's
+                std::vector<ScriptResult::Event> ev = r.events;
+                if (d.animation) ev.push_back({'A', d.animation, 0});
+                travelEvents(d.location, d.view, std::move(ev));
+                handleRequests();
+            } else if (r.matched) apply(r, "door script");
+            else message = have ? "door " + std::to_string(h.door()) + " is closed" : "door " + std::to_string(h.door()) + ": no VARIABLE.POR";
             break;
         }
         case Hotspot::kBlock: {  // 0x18872 -> 0x1458b (only reached with an object in hand)
@@ -3395,6 +3405,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
                         if (!slot) { slot = uint8_t(o); w->world.objects[size_t(o - 1)][0] = 1; break; }
                 }
                 if (weaponOption >= 0) w->world.weaponClass = weaponOption;   // test: a weapon in hand
+                if (holdObject) w->world.hold(holdObject);   // test: an object on the cursor
                 for (auto [n, v] : globalOptions)
                     if (n >= 1 && size_t(n) <= w->world.globals.size()) w->world.globals[size_t(n - 1)] = uint16_t(v);
             } else {

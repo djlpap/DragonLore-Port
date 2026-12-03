@@ -822,7 +822,7 @@ over the view's hotspots; the first hotspot under the mouse wins:
 | 1 | p10 = FF | video | `VARIABLE.VID` entry p11 (table `0x1c3ee3`): its `COND.VID` script (handler `0x146d5`); see "Cursors" for when it is active |
 | 2 | p9 = 0 and p10 = 0 | object | `VARIABLE.OBJ` object p11 (table `0x1c3ed7`), active while the object's state is 3: its `COND.OBJ` script, then it goes to the cursor |
 | 3 | p9 = FF | obstacle | `VARIABLE.BLK` entry p11 (table `0x1c3edf`); only active while its state byte is non-zero and only with an object held. Its sprite comes from the view's +12 list, e.g. the spider webs on the road in `CARU`; clicking runs its `COND.BLK` script (`0x1458b`) |
-| 4 | p12 = FF, p10 = p11 = 0 | door | `VARIABLE.POR` door p9 (table `0x1c3ee7`): if the door's state is 0, go to its view/location/animation (handler `0x1980e`); a closed door shows the default cursor |
+| 4 | p12 = FF, p10 = p11 = 0 | door | `VARIABLE.POR` door p9 (table `0x1c3ee7`): if the door's state is 0, go to its view/location/animation (handler `0x1980e`); a closed door shows the default cursor. The door's `COND.POR` script runs first (`0x1453c`) and its actions, moves and animations included, happen whatever the door's state; only flag `0x1ca441` skips the door's own move. So a closed door can still be crossed by its script (CARN door 1: the grappling hook, script 9, to view 2) |
 | 5 | p11 = p12 = 0 | move | go to view p9 in location p10 (0 = this one), playing animation p13 first if non-zero (handler `0x1979b`) |
 
 Animation numbers are 1-based indexes into the `TMP.GAM` animation list (`A4\*.HNM`, played with
