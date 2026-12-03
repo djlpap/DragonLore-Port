@@ -4,9 +4,9 @@ Engine: `TALES.EXE` is a Watcom C plus hand-written 386 assembly program that ru
 Object 1 (code) is loaded at `0x10000`, and object 2 (data and BSS) at `0x30000`.
 `tools/le_load.py` builds a flat memory image with all relocations applied, so the addresses below match it.
 
-All values are little-endian. Status: ✅ = decoder written and verified, 🟡 = partly understood, ❌ = not yet known.
+All values are little-endian.
 
-## Palette block (shared by HNM, SPR and probably KFG) ✅
+## Palette block (shared by HNM, SPR and probably KFG)
 ```
 repeat:
   u8 first_index, u8 count (0 = 256)
@@ -16,7 +16,7 @@ optional 0xFF pad byte to reach an even offset
 ```
 A file only carries part of the palette. The missing entries come from the palette currently on screen.
 
-## HNM animation (`*.HNM`) ✅
+## HNM animation (`*.HNM`)
 ```
 u16  header_size
      palette block
@@ -34,7 +34,7 @@ frame:
 A frame of size 0×0 (`06 00 00 02 00 fe`) is an empty placeholder.
 Engine code: header parsing at `0x23d34`, decompressor dispatch at `0x24bfb`.
 
-### HSQ codec (`0x24c1d`) ✅
+### HSQ codec (`0x24c1d`)
 The LZ77 codec Cryo also used in *Dune*.
 The 6-byte header is a 24-bit output size, a 16-bit packed size, and a checksum byte.
 Control bits are read LSB-first from 16-bit words.
@@ -42,7 +42,7 @@ A few location overlays refer back to bytes before the start of the output (they
 the encoder's window was zero-filled) and decode to slightly more than the header size. The
 engine ignores the size and uses width × height bytes; the decoders do the same.
 
-### RLE/LZ codec (`0x24cd8`) ✅
+### RLE/LZ codec (`0x24cd8`)
 Header: `u16 out_size, u16 lit_size, u8 flags, u8 unused`.
 - flags `0x04`: no x/y prefix.
 - flags `0x40`: add `0x80` to non-zero literals. The original does this by patching the immediates at `0x24f17` and `0x24f45` through DPMI alias selectors.
@@ -61,7 +61,7 @@ Long-run lengths use a pending-nibble scheme. See `cryo.unpack_rle_lz`.
 **Verification:** `tools/verify/emu_decomp.py` runs the original routine under Unicorn.
 All 494 frames in the sample files match the Python output byte-for-byte.
 
-## Sprite bank (`SP\*.SPR`, `MN\*.SPR`) ✅
+## Sprite bank (`SP\*.SPR`, `MN\*.SPR`)
 ```
 u16 header_size, palette block, u16 offset[] (relative to header_size, count = offset[0]/2)
 sprite: u16 width, u8 height, u8 0xFF, width*height raw pixels (0 = transparent)
@@ -69,16 +69,16 @@ sprite: u16 width, u8 height, u8 0xFF, width*height raw pixels (0 = transparent)
 These are the animated dragon cursors (look, talk, take, use, sword and so on) and the menu runes.
 
 ## Text
-- `SMALLxxx.BIN` ✅: a table of `(u16 string_offset, u16 x, u16 y, u16 0)` followed by `u16 length` + text strings, drawn at (x, y) as their top left (`0x1624d`), glyph values + 0x5d: 1..4 LIFE, MANA, WISDOM, VIOLENCE (the stats screen), then object n's name at n + 4 (at 110, 20).
-- `DRAGxxx.BIN` ✅: dialogue, per character its lines and their voices; see "Dialogue".
+- `SMALLxxx.BIN`: a table of `(u16 string_offset, u16 x, u16 y, u16 0)` followed by `u16 length` + text strings, drawn at (x, y) as their top left (`0x1624d`), glyph values + 0x5d: 1..4 LIFE, MANA, WISDOM, VIOLENCE (the stats screen), then object n's name at n + 4 (at 110, 20).
+- `DRAGxxx.BIN`: dialogue, per character its lines and their voices; see "Dialogue".
 
-## Game logic: state tables and scripts ✅
+## Game logic: state tables and scripts
 - `VARIABLE.{OBJ,BLK,VID,POR,MON,ARM,MAN,INV,VAR}`: starting state (see the save game section and below).
-- `COND.{POR,BLK,VID,OBJ,ARM,MAN,INV}`: condition/action scripts ✅ (what runs each one: the table below).
-- `COND{CLIC,TAPE,HIT,VEC,DEAD}.MON`: monster scripts in the same format ✅. `CONDCLIC.MON` runs
+- `COND.{POR,BLK,VID,OBJ,ARM,MAN,INV}`: condition/action scripts (what runs each one: the table below).
+- `COND{CLIC,TAPE,HIT,VEC,DEAD}.MON`: monster scripts in the same format. `CONDCLIC.MON` runs
   when you click a character; the script number is the character record's u16 at +0x0f. `CONDVEC.MON` is
   loaded too (`0x1bb30`) but is empty (2 bytes, no scripts).
-- `VARIABLE.MON` ✅: characters ("monsters"), loader `0x2414a`:
+- `VARIABLE.MON`: characters ("monsters"), loader `0x2414a`:
   `u16 n` (124, one per location), n × 45 bytes; in memory and in saves each record is padded with
   zeros to 131 bytes. +0x00 u8 character type (1-based `TMP.GAM` monster type, e.g. 8 =
   `FARM0001.HNM`; 0 = nobody), +0x0f u16 click script (`CONDCLIC.MON`), +0x1e u8 number of carried
@@ -103,7 +103,7 @@ These are the animated dragon cursors (look, talk, take, use, sword and so on) a
   above the floor (150 for the farmer), +0x0d s16 z. With a path, x, z and facing come from the
   path point; see "Characters in a view" below.
 
-### Scripts (`COND.*`) ✅
+### Scripts (`COND.*`)
 Interpreter in TALES.EXE: rules `0x1473b`, conditions `0x14799`, actions `0x147b1`.
 Disassembler: `tools/cond.py`; interpreter: `port/src/script.*`.
 ```
@@ -197,7 +197,7 @@ Variables used by scripts (offsets in the save's 144-byte block): life +0x23, ma
 (starts at 128; giving the farmer his bowl adds 10), object on the cursor +0x4b (with the holding flag
 at +0x00).
 
-## Combat ✅ (the character's moves: "Character behaviour")
+## Combat (the character's moves: "Character behaviour")
 Python reference `tools/combat.py`, port `port/src/combat.*`; `dlview fight LOC.KFG` and `combat.py`
 print the same blow-by-blow report.
 
@@ -333,7 +333,7 @@ print the same blow-by-blow report.
 - **The weapon in hand** is drawn only while it swings (`0x1843a`; its `AR\` file is loaded at
   `0x18199`); in the Spell Book and on the maps nothing of it shows.
 
-## Timing ✅
+## Timing
 The game programs the PC timer to 200 Hz (PIT divisor `0x1745` = 5957, `0x2556a`); the interrupt
 handler (`0x256d0`) adds 1 to a counter each time. A video frame waits `0x1ca86e` ticks
 (`0x2385b`): 200 / rate from the video's cue file (`0x11ddf`), 8 for the intro and the ending,
@@ -349,7 +349,7 @@ zombie and a fairy walking step 24.7 and 24.8 times a second (timed by their foo
 a thrown object lands within 0.1 s, so the loop ran several hundred times a second there. The port
 runs a 200 Hz step with two passes of the loop each.
 
-## Start-up, intro and ending films ✅
+## Start-up, intro and ending films
 At start (`0x11acd`) the game plays `A4\CRYO.HNM` and `A4\MIND.HNM` (Mindscape), each skipped by
 a click; then the intro (`0x11b2e`, also View Intro): `A4\INTENG.HNM` (`INTFRA`, `INTGER` in
 French and German) with the narration `SD\INTROE.VOC` (`INTROF`, `INTROG`) and the music
@@ -357,7 +357,7 @@ French and German) with the narration `SD\INTROE.VOC` (`INTROF`, `INTROG`) and t
 the whole intro. Then the main menu. Being cleared at the trial plays `A4\ENDING.HNM` with the music
 `SD\DRAGMUS2.VOC` (`0x22bc2`).
 
-## Menus (`MENU0001.HNM`) ✅
+## Menus (`MENU0001.HNM`)
 Code `0x1107c` (loads the file, `0x111dd`), pages at `0x1cacc2`: per page `u32 n`, n × {u32 frame
 (0-based), u32 action}; each button's rectangle is its frame's (`0x115b7`). Frame 0 is the title
 picture (320×200); every button has 4 frames (dim → bright) at the same place.
@@ -380,7 +380,7 @@ animation 111 (`INTROTES.HNM`, the door and the firewood; `0x11701`). The game b
 intro (`A4\INTRO.HNM`) and goes to the main menu. A death plays animation 177 (`MORT01.HNM`) and
 a lost trial 214 (`DOLCUT.HNM`) before the main menu. `0x11c0b` plays `A4` animation `0x1ca86f`.
 
-## Ambience: music and background sounds (`AMBI.BIN`) ✅
+## Ambience: music and background sounds (`AMBI.BIN`)
 Loader `0x1be00` (into 0xa08 bytes per location), location change `0x20459`, sequencer `0x122bf`.
 Python `tools/ambience.py`, port `port/src/ambience.*`; `dlview ambience LOC.KFG [SECONDS]` and
 `ambience.py` print the same report (the sounds, the channels, and what plays with the game's dice).
@@ -406,7 +406,7 @@ per location (124):
   ROYA and PTIT (`MYLORD`), DOL4 (`GLORI2xx`). CAB1 has chickens, cows, a rooster and birds on two
   random channels and a background loop (`AMBEX01.VOC`) on a queued sequence.
 
-## Using objects on yourself, special places and the trial ✅
+## Using objects on yourself, special places and the trial
 - **Your figure in the satchel** (`0x1a38a`) has five zones {x, y, w, h, drop, take} (`0x1c482d`):
   right hand 89,43 28×50 (weapon, +0x51), left hand 12,43 35×54 (shield, +0x54), head 52,12 30×31
   (+0x57), body 48,44 40×44 (armour, +0x5d), legs 48,90 42×53 (+0x5a). With an object in hand it
@@ -462,7 +462,7 @@ per location (124):
   main loop ends and the game quits to DOS (`0x11024`). On a loss: character 8 line 21,
   `A4\DOLCUT.HNM` (animation 0xd6), main-loop mode 7, the main menu.
 
-## Dialogue ✅
+## Dialogue
 `DRAGENG.BIN` (also `DRAGFRA`, `DRAGGER`, `DRAGSPA`; chosen by the language setting at `0x1f7e6`).
 Loader `0x1f848`, parsers `0x166b9` / `0x166e3`. Reader: `tools/dialogue.py`, `port/src/dialogue.*`.
 ```
@@ -494,7 +494,7 @@ u16 n_characters (29), then per character (numbered as the TMP.GAM heads):
 - Of a node the game reads only the voice (`0x125a3`, `0x1654e`); the loader (`0x166e3`) keeps the
   other 8 bytes and the k × 4-byte entries but no code looks at them.
 
-## Dropped objects ✅ (`0x168ce`, `0x15c09`)
+## Dropped objects (`0x168ce`, `0x15c09`)
 A right-click while holding an object drops it into the scene. Not where the location is in the
 table at `0x1c4489` (62 pairs of location, view; view 0 = all of it: the special places, the trial,
 the labyrinth and others), and at most 15 a location (count `0x1c2f57`, entries `0x1c2f59`).
@@ -526,7 +526,7 @@ furniture over it. A resting one on screen is clickable (`0x1687c`, list `0x1c32
 it up (`0x19304`), or swaps it with the object held (`0x188a4`). The entries are the save's
 per-location lists.
 
-## Screen effects and the stats screen ✅
+## Screen effects and the stats screen
 - **The weapon at rest**: frame 1 of the weapon's `AR\*.HNM` is a whole-screen frame with the
   weapon held ready (the Curved Sword on the right); it is drawn whenever no swing plays.
 - **Leaving a location forward** (`0x19763`, `0x1edd0`): a forward hotspot (cursor 3) whose move
@@ -554,11 +554,11 @@ per-location lists.
   collision map's memory (`0x22f1b`) to load `AM\A<number>.SND`, which is not on the CD; the map
   stays blank (all walkable) until the location is entered again.
 
-## Save games (`DRAGON.S1`–`S4`) ✅
+## Save games (`DRAGON.S1`–`S4`)
 Writer at `0x1aed2`, reader at `0x1af6b`. A save is the game variables plus the live copies
 of the `VARIABLE.*` tables, in this order (offsets for the 27,377-byte saves seen so far).
 
-**Writing** ✅: `tools/save.py` `serialize()` and `port/src/save.cpp` `SaveGame::serialize()` rebuild
+**Writing**: `tools/save.py` `serialize()` and `port/src/save.cpp` `SaveGame::serialize()` rebuild
 all 8 saves seen so far byte for byte from their parsed sections. The u16 word lists that the
 per-location tables (BLK, VID, POR) carry before their records are skipped by the reader; the
 game writes them as in-memory offsets, 2 + 2k + record size × j for a location with k records.
@@ -578,12 +578,12 @@ in locations that have none.
 | 7554 | 747 | `VARIABLE.BLK` | same per-location layout as the file (5-byte records) |
 | 8301 | 680 | `VARIABLE.VID` | 3-byte records |
 | 8981 | 1218 | `VARIABLE.POR` | doors, 6-byte records |
-| 10199 | 2 + 131 × 124 | `VARIABLE.MON` (expanded) | characters, see "Game logic" (the 45-byte record, then where it is and its stack) ✅ |
-| 26445 | 2 + 8n | `VARIABLE.ARM` | weapons, see "Combat" ✅ |
-| 26711 | 80 | `VARIABLE.MAN` | spells: the file's first 80 bytes, as loaded (see "Other") ✅ |
-| 26791 | 2 + 2 × 124 | `VARIABLE.INV` | `COND.INV` script per location, entry 0 = anywhere (see "Using objects on yourself") ✅ |
+| 10199 | 2 + 131 × 124 | `VARIABLE.MON` (expanded) | characters, see "Game logic" (the 45-byte record, then where it is and its stack) |
+| 26445 | 2 + 8n | `VARIABLE.ARM` | weapons, see "Combat" |
+| 26711 | 80 | `VARIABLE.MAN` | spells: the file's first 80 bytes, as loaded (see "Other") |
+| 26791 | 2 + 2 × 124 | `VARIABLE.INV` | `COND.INV` script per location, entry 0 = anywhere (see "Using objects on yourself") |
 | 27041 | 2 + 2n | globals | `u16 n` (42) words; `VARIABLE.VAR` holds their names |
-| 27127 | varies | per-location lists | `u16 n` (124), per location `u16 m` + m × 16 bytes: the objects dropped there (see "Dropped objects") ✅ |
+| 27127 | varies | per-location lists | `u16 n` (124), per location `u16 m` + m × 16 bytes: the objects dropped there (see "Dropped objects") |
 
 Variables (offset in the 144-byte block = address − `0x1cafa2`):
 
@@ -645,14 +645,14 @@ them.
 Object numbers match the item names in `SMALLENG.BIN` (4 labels, then the items: 1 = A Wooden
 Shield, 2 = A Staff, …, 5 = Curved Sword) and the sprites in `CURSOR.BIN`.
 
-## Location (`*.KFG`, e.g. `OBRG.KFG` = the tavern) ✅
+## Location (`*.KFG`, e.g. `OBRG.KFG` = the tavern)
 A KFG file holds one location as a set of pre-rendered viewpoints ("nodes").
 The game builds the name by patching the `CAB1.KFG` template at `0x1c095`.
 ```
 u16 header_size, then u32 table (offsets are absolute in the file):
-  [0] g0: u32 size + data: character paths, the bounds and the location scale (below)   ✅
-  [1] g1: u32 size + data, loaded at 0x30414: the navigation table (below)    ✅
-  [2] g2: u32 size + data: the collision map, 8000 bytes (below)              ✅
+  [0] g0: u32 size + data: character paths, the bounds and the location scale (below)
+  [1] g1: u32 size + data, loaded at 0x30414: the navigation table (below)
+  [2] g2: u32 size + data: the collision map, 8000 bytes (below)
   [3] 0
   then 4 x u32 per node (node N at index 4+4*(N-1)):
   +0 view block      u32 size + data (loaded at 0x997f0, read at 0x24b1a)
@@ -660,15 +660,15 @@ u16 header_size, then u32 table (offsets are absolute in the file):
                      (`0x1c8b0`); the one whose name matches the location's character type
                      (3 bytes compared, `0x1c80b`) is loaded at 0x35a04 and turns on edge
                      smoothing (`0x1ca431` = 1): 256 x 48 bytes, table[background * 48 +
-                     pixel - 16], used when drawing the character (see below)               ✅
+                     pixel - 16], used when drawing the character (see below)
   +8  objects        u16 n, n x {u16 object number, u32 file offset, u16 size}, then data:
                      u16 size, u16 x, u8 y, u8 -, u16 w, u8 h, u8 -, w*h raw pixels (0 = transparent)
-                     drawn while the object's state is 3 (0x1b5dc, 0x1b9f1)               ✅
+                     drawn while the object's state is 3 (0x1b5dc, 0x1b9f1)
   +12 obstacles      u16 n, n x {u16 VARIABLE.BLK entry, u32 file offset, u16 size}, then data:
                      u16 frames, frames x u32 offset (the game reads the low word, `0x1ba64`); frame: u16 size, u16 x, u8 y,
                      u8 -, u16 w, u8 h, u8 -, packed image (HSQ or RLE/LZ) at +10
                      drawn while the BLK entry is active; frame = BLK record byte 4 (1-based,
-                     0 or too large = 1) (0x1b643, 0x1ba34)                               ✅
+                     0 or too large = 1) (0x1b643, 0x1ba34)
 the table ends at the first entry that is 0 or >= g0
 ```
 Collision map (g2, read into `0x1197f0` by `0x22c4e` / `0x1c038`): the location from above as
@@ -694,7 +694,7 @@ Draw order: background, overlays, then the objects (+8) and obstacles (+12) on t
 the Curved Sword lies in the cart in `CAB1` view 27 and the Bone in the doghouse in `PAT1` view 42.
 Colours 16–95 come from the interface palette (`0x1ca732`), not from the KFG.
 
-### Character paths (block g0) ✅
+### Character paths (block g0)
 Loader `0x1c5d5`:
 ```
 u16 n, s16 bounds[4], 8 bytes, n x u16 size, then the data those sizes cover
@@ -715,7 +715,7 @@ point says what it does there: 0..7 walk towards the next point (the last leads 
 in direction state (x/z steps 0:(0,+) 1:(+,+) 2:(+,0) 3:(+,-) 4:(0,-) 5:(-,-) 6:(-,0) 7:(-,+)), other
 values play an animation (below). The character faces `(state + 4) & 7`.
 
-### Characters in a view ✅
+### Characters in a view
 Python reference `tools/actors.py`, port `port/src/actors.cpp`; `dlview actors LOC.KFG` and
 `actors.py` print the same report.
 - **Frames** (`0x134c7`): the 169-byte `TMP.GAM` monster type holds u16 +0x0d reach (see "Character
@@ -756,7 +756,7 @@ Python reference `tools/actors.py`, port `port/src/actors.cpp`; `dlview actors L
   (table[table[screen·48 + p − 16]·48 + p − 16]); else it becomes b[+1] (the next pixel, as the
   game does). Only the row is looked at, not the pixels above and below.
 
-### Character behaviour ✅ (`0x12854`)
+### Character behaviour (`0x12854`)
 Port: `Actor::update` in `port/src/actors.cpp` (`DLVIEW_ACTORLOG=1` traces it). About 20 times a
 second, unless the satchel is open or the character is away (+0x2b bit 0): `near` is set if it is
 within its reach (type +0xd, 800) of the camera on both axes (`0x1370e`), then the mode logic runs
@@ -827,7 +827,7 @@ within its reach (type +0xd, 800) of the camera on both axes (`0x1370e`), then t
 - Opcode 59 starts a fight (`0x13b2c`) unless it is dead; opcode 46 sets its life to 0; opcode 15
   puts it on a path at its first point, mode 0 if walking (`0x1568a`).
 
-### Navigation table (block g1) ✅
+### Navigation table (block g1)
 ```
 u16 n (= number of nodes), n x u16 offset (relative to the block)
 entry: char name[13] ("obrg0002.HNF"), u16 hotspot_count,
@@ -857,7 +857,7 @@ Animation numbers are 1-based indexes into the `TMP.GAM` animation list (`A4\*.H
 its `.GLD` sound cues). In the tavern (`OBRG`, location 64) the door is a move to `CARU`
 (location 63) view 101, and `CARU` view 100 leads back to `OBRG` view 7.
 
-### Cursors ✅
+### Cursors
 Hotspot cursor numbers index the pointer table at `0x1c4583`. Each entry points to
 `u32 sprite file name` followed by a frame sequence ending `FF 00`; frame numbers with
 bit `0x80` are drawn mirrored.
@@ -881,7 +881,7 @@ corner, the rune bar, dropped objects, the character, videos, objects, obstacles
   hand the search goes on to the hotspots behind them (`0x19077`).
 - **Doors** (`0x18ebd`) show the default cursor while the door's state is 1, else their own.
 
-## CD archives `DRAGON1` / `DRAGON2` ✅ (index checked against the real DRAGON1)
+## CD archives `DRAGON1` / `DRAGON2` (index checked against the real DRAGON1)
 ```
 u16 count (2621: a fixed table filling the first 64 KB; used slots first, then all-zero ones)
 count x 25-byte entry { char name[16] (may include "SD\"), u32 size, u32 offset, u8 0 }
@@ -892,7 +892,7 @@ The names match the user's earlier extracted listing exactly.
 Lookup at `0x1f07b` is case-insensitive. A missing name falls back to a loose file on disk, so the installed `SD\` folder overrides the CD.
 Reader: `tools/archive.py`.
 
-## HNM4 video (`A4\*.HNM`: cutscenes and location animations) ✅ (checked visually, not under the emulator)
+## HNM4 video (`A4\*.HNM`: cutscenes and location animations) (checked visually, not under the emulator)
 Code: chunk dispatch `0x218e7`, `IZ` `0x21df1`, `IU` `0x21a8c` / `0x21d32`. Decoder: `tools/hnm4.py`.
 ```
 64-byte header: "HNM4", u8 0, u8 1, u8 0, u8 8 (bpp), u16 w, u16 h, u32 file_size, u32 n_frames,
@@ -914,7 +914,7 @@ frame: u32 size (low 24 bits), then chunks: u32 size (low 24 bits), char tag[2],
 The frame buffer stores each pair of rows interleaved (`buf[2x]` = row y, `buf[2x+1]` = row y+1).
 Two buffers alternate by frame parity (`0x1ca859`).
 
-## Sound cues (`A4\*.GLD`) ✅
+## Sound cues (`A4\*.GLD`)
 Plays sound effects alongside the HNM4 animation of the same name (parser at `0x11d99`, `cryo.read_gld`).
 ```
 ["FAB1".."FAB3"] u32 frames, u16 rate (ticks per frame = 200 / rate, so `rate` frames a second)
@@ -932,7 +932,7 @@ Each track has its own channel, 5..8 (`0x12154`..`0x121f9`, called once a frame 
   to 4 waiting; when full, the counter waits): music in pieces.
 When the animation ends, the 4 channels are stopped (`0x11e94` -> `0x2205a`).
 
-## Characters, voices and lip-sync ✅
+## Characters, voices and lip-sync
 - `MO\*.HNM`: old-style HNM, full-body character animation (e.g. FARM, 356 frames).
 - `LP\*.LIP`: old-style HNM, close-up talking-head frames (e.g. DADY, 45 frames).
 - `LE\*.VOC`: voice line. The matching `LE\*.PLS` is `u32 fps (15), u32 n, n x {u8 mouth 1..6, u8 variant, u16 0}`.
@@ -955,12 +955,12 @@ When the animation ends, the 4 channels are stopped (`0x11e94` -> `0x2205a`).
 DRAGON1 has 1,648 files and DRAGON2 has 1,513. 1,282 names are on both; the 225 names only on CD 2 are mostly the later locations and their A4 animations.
 
 ## Other
-- `CURSOR.BIN` ✅: `u16 count` followed by `count` × (u32 offset, u32 size). Each entry is a complete SPR bank (142 in total).
-- `FONT.SPR` ✅: an SPR bank of 139 glyphs, 12 px tall, 3 colours.
-- `TRIG` ✅: sine/cosine table, 1,025 × (s16 sin, s16 cos) in 1.14 fixed point over a full circle.
+- `CURSOR.BIN`: `u16 count` followed by `count` × (u32 offset, u32 size). Each entry is a complete SPR bank (142 in total).
+- `FONT.SPR`: an SPR bank of 139 glyphs, 12 px tall, 3 colours.
+- `TRIG`: sine/cosine table, 1,025 × (s16 sin, s16 cos) in 1.14 fixed point over a full circle.
 - `*.VOC`: standard Creative Voice files (22,222 Hz 8-bit for the voices).
-- `AMBI.BIN` ✅: music and background sounds per location; see "Ambience".
-- `VARIABLE.POR` ✅ (doors) and `VARIABLE.BLK` ✅: per-location tables, loaders at `0x23f9a` and `0x245e9`:
+- `AMBI.BIN`: music and background sounds per location; see "Ambience".
+- `VARIABLE.POR` (doors) and `VARIABLE.BLK`: per-location tables, loaders at `0x23f9a` and `0x245e9`:
   ```
   u16 n_locations (124), then per location: u16 k, k x u16 (skipped by the loader), k x record
   POR record (6 bytes): u8 state (0 = open), u16 `COND.POR` script (`0x14563`), u8 view, u8 location, u8 animation
@@ -968,7 +968,7 @@ DRAGON1 has 1,648 files and DRAGON2 has 1,513. 1,282 names are on both; the 225 
                         u8 (never read), u8 frame to draw
   ```
   These hold the starting values for a new game; save files hold the live state.
-- `TMP.GAM` ✅: the world table, loaded at `0x1bc3b`; parser `tools/world.py`. In order:
+- `TMP.GAM`: the world table, loaded at `0x1bc3b`; parser `tools/world.py`. In order:
   - `u16` start location (54), `u16` start view (69), `u16 n` (124), then `n` × 13-byte location
     names (`OBRG.VUE` is 64).
   - `u16` (0, skipped by the loader), `u16 m`, then `m` × 13-byte animation names (`A4\`, 255).
@@ -990,7 +990,7 @@ DRAGON1 has 1,648 files and DRAGON2 has 1,513. 1,282 names are on both; the 225 
     then 124 × 88 bytes, one per location (10,912 bytes): u16, u16 n, n × {u16 sound number (the
     same numbering as the loose sound files of the character lists), u8 volume, u8 chance} - an
     older form of the per-location ambience. The game skips it: `0x231b6` walks the locations but
-    overwrites its read pointer with a constant, and `AMBI.BIN` is used instead. ✅
+    overwrites its read pointer with a constant, and `AMBI.BIN` is used instead.
 - `VARIABLE.MAN`: u16 0, then 10 × {u16 mana cost, u16 damage, u16 (0, never read), u16 `COND.MAN`
   script} for spells 1..9 (+ one spare), with no count (loader `0x244c6` takes it from `TMP.GAM`).
   The game copies the file's first 80 bytes as 10 eight-byte entries from offset 0, then reads the
