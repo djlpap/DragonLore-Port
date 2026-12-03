@@ -86,7 +86,11 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   enlarged picture keeps its edges and texture without halos. Both run every frame (about 5-6 ms
   a frame on one core) and need nothing prepared in advance.
 - **Touch controls** (`--touch`): for a touch screen (fingers reach the game as the left
-  button; with the option on, the left button of a mouse works the same way, to try it):
+  button; with the option on, the left button of a mouse works the same way, to try it).
+  Unlike the other options it follows the computer until you switch it in the PORT menu: on
+  if the computer has a touch screen (on Windows the system is asked; elsewhere SDL's touch
+  devices), or as soon as a finger touches it, else off. Once switched, your choice is kept
+  in `DLPORT.CFG`.
   - **Tap**: a click: move, take, use, talk, skip. Tapping a second time straight away
     on an object just taken puts it in the first free slot of the satchel.
   - **Hold, then drag**: carry an object (lying in the scene, or in the satchel, or worn)

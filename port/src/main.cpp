@@ -424,6 +424,20 @@ static Bytes greyScene(const Bytes& px, const Palette& pal) {
     return out;
 }
 
+// Whether the computer has a touch screen. On Windows SDL only learns of one at its first
+// touch, so the system is asked (GetSystemMetrics(SM_DIGITIZER): an integrated or external
+// touch digitizer, ready); elsewhere SDL lists the touch devices (none without video).
+#ifdef _WIN32
+extern "C" __declspec(dllimport) int __stdcall GetSystemMetrics(int);
+static bool hasTouchScreen() {
+    const int kDigitizer = 94, kIntegratedTouch = 0x01, kExternalTouch = 0x02, kReady = 0x80;
+    int d = GetSystemMetrics(kDigitizer);
+    return (d & kReady) && (d & (kIntegratedTouch | kExternalTouch));
+}
+#else
+static bool hasTouchScreen() { return SDL_WasInit(SDL_INIT_VIDEO) && SDL_GetNumTouchDevices() > 0; }
+#endif
+
 // ------------------------------------------------------------------ modes
 struct Mode {
     virtual ~Mode() = default;
@@ -442,6 +456,7 @@ struct Mode {
     virtual void pointerTick(uint32_t) {}
     virtual void secondFinger() {}
     virtual void touchInput(bool) {}   // the last input came from a finger (no cursor drawn)
+    virtual void fingerSeen() {}       // a finger touched the screen (SDL_FINGERDOWN)
     virtual bool ownsCursor() const { return false; }  // hide the system cursor
     virtual bool handlesEscape() const { return false; }  // Esc goes to the mode instead of quitting
     // Enhanced fades: while fades() is on, a change of sceneKey() cross-fades the screen.
@@ -1469,6 +1484,9 @@ struct Walk : Mode {
     bool optFade = false;      // cross-fades between scenes (--fade)
     int optScaling = 0;        // 0 square pixels, 1 smooth, 2 smooth and sharp (SmoothScaler)
     bool optTouch = false;     // touch controls: taps, holds, drags and swipes (--touch)
+    // Until switched in the PORT menu (then kept in DLPORT.CFG), touch controls follow the
+    // computer: on with a touch screen (hasTouchScreen, or the first touch), else off.
+    bool touchChosen = false;
     bool optOutlines = false;  // bodies in the satchel without their blue fringe (--clean-outlines)
     // An option is on/off (flag) or one of several values (choice, Enter steps through them).
     struct PortOption {
@@ -1526,16 +1544,25 @@ struct Walk : Mode {
     void loadPortOptions() {
         std::ifstream in(portFile());
         std::string name;
-        int v = 0;
+        int v = 0, version = 1;
         while (in >> name >> v) {
+            if (name == "version") { version = v; continue; }
             if (name == "steady_characters") name = "enemy_improvements";   // its earlier name
+            // Before version 2 every option was written, touch controls (off) included,
+            // chosen or not: that line is left to the computer.
+            if (name == "touch_controls" && version < 2) continue;
             for (const auto& o : portOptions())
                 if (portKeyName(o) == name) setPortValue(o, v);
+            if (name == "touch_controls") touchChosen = true;
         }
+        if (!touchChosen) optTouch = hasTouchScreen();
     }
+    void fingerSeen() override { if (!touchChosen) optTouch = true; }
     void savePortOptions() const {
         std::ofstream out(portFile());
-        for (const auto& o : portOptions()) out << portKeyName(o) << ' ' << portValue(o) << '\n';
+        out << "version 2\n";
+        for (const auto& o : portOptions())
+            if (o.flag != &Walk::optTouch || touchChosen) out << portKeyName(o) << ' ' << portValue(o) << '\n';
     }
     static constexpr int kPortTop = 30, kPortRow = 13;
     int portRowAt(int x, int y) const {
@@ -1547,6 +1574,7 @@ struct Walk : Mode {
         if (i < 0 || i >= int(portOptions().size())) return;
         const PortOption& o = portOptions()[size_t(i)];
         setPortValue(o, o.flag ? !portValue(o) : (portValue(o) + 1) % int(o.values.size()));
+        if (o.flag == &Walk::optTouch) touchChosen = true;
         world.noDamage = optNoDamage;
         savePortOptions();
     }
@@ -3902,7 +3930,10 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
                 try { mode->key(e.key.keysym.sym); }
                 catch (std::exception& ex) { std::fprintf(stderr, "%s\n", ex.what()); }
             }
-            if (e.type == SDL_FINGERDOWN && SDL_GetNumTouchFingers(e.tfinger.touchId) >= 2) mode->secondFinger();
+            if (e.type == SDL_FINGERDOWN) {
+                mode->fingerSeen();
+                if (SDL_GetNumTouchFingers(e.tfinger.touchId) >= 2) mode->secondFinger();
+            }
             bool press = e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP;
             if (e.type == SDL_MOUSEMOTION || (press && (e.button.button == SDL_BUTTON_LEFT || e.button.button == SDL_BUTTON_RIGHT))) {
                 int lx = e.type == SDL_MOUSEMOTION ? e.motion.x : e.button.x;
