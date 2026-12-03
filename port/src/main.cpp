@@ -371,6 +371,28 @@ private:
     int lastId_ = 0;
 };
 
+// The scene greyed behind the satchel and a conversation (0x1ee5c: 0x2327f, 0x1ee78): each
+// colour becomes the mean of its red, green and blue (0..63), then each pixel the mean of the
+// 3 x 3 around it (radius 0x1ca78f = 1, taken along the screen's rows as they lie in memory);
+// the top and bottom rows are black. The game puts the 64 greys in slots 96..159; the port
+// puts them in 48 greys in slots 144..191 (grey k is k * 63 / 47), free on those screens.
+static Bytes greyScene(const Bytes& px, const Palette& pal) {
+    uint8_t level[256];
+    for (int i = 0; i < 256; i++) {
+        const uint8_t* c = &pal.rgb[size_t(i) * 3];
+        level[i] = uint8_t(((c[0] >> 2) + (c[1] >> 2) + (c[2] >> 2)) / 3);
+    }
+    Bytes out(px.size(), 0);
+    const int n = int(px.size());
+    for (int i = kW; i < n - kW; i++) {
+        int sum = 0;
+        for (int dy = -kW; dy <= kW; dy += kW)
+            for (int dx = -1; dx <= 1; dx++) sum += level[px[size_t(i + dy + dx)]];
+        out[size_t(i)] = uint8_t(144 + ((sum / 9) * 47 + 31) / 63);
+    }
+    return out;
+}
+
 // ------------------------------------------------------------------ modes
 struct Mode {
     virtual ~Mode() = default;
@@ -804,13 +826,7 @@ struct Talk : Mode {
         s.pal = Palette();
         bool behind = backdrop.size() == s.px.size();
         if (behind) {   // greys in 144..191, above the heads' colours
-            uint8_t grey[256];
-            for (int i = 0; i < 256; i++) {
-                const uint8_t* c = &backdropPal.rgb[size_t(i) * 3];
-                int l = (c[0] * 30 + c[1] * 59 + c[2] * 11) / 100;
-                grey[i] = uint8_t(144 + l * 47 / 255);
-            }
-            for (size_t i = 0; i < s.px.size(); i++) s.px[i] = grey[backdrop[i]];
+            s.px = greyScene(backdrop, backdropPal);   // 0x155c7: as behind the satchel
             for (int k = 0; k < 48; k++) { int v = k * 63 / 47; s.pal.put(144 + k, v, v, v); }
         }
         if (head) {
@@ -2742,14 +2758,20 @@ struct Walk : Mode {
     static int slotY(int i) { return 20 + 40 * (i / 4); }
     static int bodyY(int j) { return 60 + 40 * j; }
     static bool near(int x, int y, int cx, int cy) { return std::abs(x - cx) <= 25 && std::abs(y - cy) <= 20; }
+    // 0x19b77 / 0x19e12: right of x 120 the satchel, in cells 50 wide and 40 high.
     int slotAt(int x, int y) const {
-        for (int i = 0; i < 20; i++) if (near(x, y, slotX(i), slotY(i))) return i;
-        return -1;
+        if (x < 120 || x >= kW || y < 0 || y >= 200) return -1;
+        return std::min((x - 120) / 50, 3) + 4 * std::min(y / 40, 4);
     }
+    // 0x19cb8 / 0x19d3b: left of it, a body's or an open bag's 4 rows of 40 under the top box.
     int bodySlotAt(int x, int y) const {
-        for (int j = 0; j < 4; j++) if (near(x, y, 50, bodyY(j))) return j;
-        return -1;
+        if (x < 0 || x >= 120 || y < 40 || y >= 200) return -1;
+        return std::min((y - 40) / 40, 3);
     }
+    // An object that holds others (a bag, the Gold Chest): details +0xc, its 4 objects at +0xe.
+    bool isBag(int n) const { return n >= 1 && size_t(n) <= world.objectDetails.size() && world.objectDetails[size_t(n - 1)][0xc]; }
+    int openBag = 0;   // 0x1ca6cc: the bag shown open in the satchel (a right-click on it, 0x19fea)
+    uint8_t* bagSlot(int j) { return isBag(openBag) ? &world.objectDetails[size_t(openBag - 1)][0xe + size_t(j)] : nullptr; }
     void openSatchel(bool body) {
         loadInterface();
         statsScreen = false;
@@ -2795,14 +2817,46 @@ struct Walk : Mode {
             }
             return;
         }
-        if (searching) {
-            if (int j = bodySlotAt(x, y); j >= 0 && !world.held) {
+        if (searching) {   // 0x1a129 / 0x1a24d: +0x1e counts the body's objects, +0x1f.. are they
+            if (int j = bodySlotAt(x, y); j >= 0) {
                 Bytes& r = world.monsters[size_t(locNumber - 1)];
-                if (int o = r[0x1f + size_t(j)]) {
-                    r[0x1f + size_t(j)] = 0;
-                    world.hold(o);
-                    message = "took " + world.itemName(o);
+                uint8_t& slot = r[0x1f + size_t(j)];
+                if (!world.held) {
+                    if (int o = slot) {
+                        slot = 0;
+                        r[0x1e]--;
+                        world.hold(o);
+                        message = "took " + world.itemName(o);
+                    }
+                } else {
+                    int h = world.held, o = slot;
+                    slot = uint8_t(h);
+                    world.objects[size_t(h - 1)][0] = 5;
+                    world.held = 0;
+                    if (o) world.hold(o);
+                    else r[0x1e]++;
+                    message = "left " + world.itemName(h) + (o ? ", holding " + world.itemName(o) : "");
                 }
+            }
+            return;
+        }
+        if (openBag && x < 120) {   // 0x1a0c7 / 0x1a1fc: the open bag's objects
+            int j = bodySlotAt(x, y);
+            uint8_t* slot = j >= 0 ? bagSlot(j) : nullptr;
+            if (!slot) return;
+            if (!world.held) {
+                if (int o = *slot) {
+                    *slot = 0;
+                    world.hold(o);
+                    message = "holding " + world.itemName(o);
+                }
+            } else if (world.held != openBag) {
+                int h = world.held, o = *slot;
+                *slot = uint8_t(h);
+                world.objects[size_t(h - 1)][0] = 5;
+                world.held = 0;
+                if (o) world.hold(o);
+                message = "put " + world.itemName(h) + " in " + world.itemName(openBag) + (o ? ", holding " + world.itemName(o) : "");
             }
             return;
         }
@@ -2872,15 +2926,8 @@ struct Walk : Mode {
     }
     void drawInventory(Screen& s) {
         loadInterface();
-        // Behind it, the scene in black and white (0x1ee5c / 0x1ee78): each pixel's brightness
-        // goes to one of 48 greys in slots 144..191, which this screen does not otherwise use.
-        uint8_t grey[256];
-        for (int i = 0; i < 256; i++) {
-            const uint8_t* c = &s.pal.rgb[size_t(i) * 3];
-            int l = (c[0] * 30 + c[1] * 59 + c[2] * 11) / 100;   // 0..255
-            grey[i] = uint8_t(144 + l * 47 / 255);
-        }
-        for (auto& p : s.px) p = grey[p];
+        // Behind it, the scene greyed and blurred (greyScene).
+        s.px = greyScene(s.px, s.pal);
         s.pal = Palette();
         s.pal.put(0, 0, 0, 0);
         for (int k = 0; k < 48; k++) { int v = k * 63 / 47; s.pal.put(144 + k, v, v, v); }
@@ -2898,10 +2945,26 @@ struct Walk : Mode {
                 if (f.w) s.blit(f.pixels.data(), f.x, f.y, f.w, f.h, true);
             } catch (std::exception&) {}
         };
+        // 0x19e8f: the panel of a body or an open bag: a bar down at x 100 and one across at
+        // y 40, greys 32 and 48 (palette 0x80 and 0x90 over the greyed scene).
+        auto panel = [&]() {
+            const uint8_t g32 = 144 + 24, g48 = 144 + 36;
+            const uint8_t bar[4] = {g32, g48, g48, g32};
+            for (int y = 1; y < 199; y++)
+                for (int i = 0; i < 4; i++) s.px[size_t(y * kW + 100 + i)] = bar[i];
+            for (int i = 0; i < 4; i++)
+                for (int x = 0; x < (i == 0 || i == 3 ? 100 : 101); x++) s.px[size_t((40 + i) * kW + x)] = bar[i];
+        };
         if (searching) {
             inve(world.monsterType(locNumber) + 0x26);   // the body (0x19b38)
+            panel();   // 0x19e36
             const Bytes& r = world.monsters[size_t(locNumber - 1)];
-            for (int j = 0; j < 4; j++) drawIcon(s, r[0x1f + size_t(j)], 50, bodyY(j));
+            if (r[0x1e])
+                for (int j = 0; j < 4; j++) drawIcon(s, r[0x1f + size_t(j)], 50, bodyY(j));
+        } else if (isBag(openBag)) {   // 0x1a8f8: the bag instead of you, then its objects (0x19f36)
+            drawIcon(s, openBag, 50, 20);
+            panel();
+            for (int j = 0; j < 4; j++) drawIcon(s, *bagSlot(j), 50, bodyY(j));
         } else {
             inve(1);   // 0x1a891: you, then what you wear, then a bare hand if nothing is in it
             for (size_t k : {3u, 4u, 0u, 2u, 1u}) inve(k == 0 ? world.weaponValue : world.equipFrame[k]);
@@ -2949,7 +3012,16 @@ struct Walk : Mode {
         mx = x; my = y;
         if (portMenu || talk || anim || playerDead || menuPage) return;
         if (statsScreen || satchelText >= 0) { statsScreen = false; satchelText = -1; return; }   // any button
-        if (showInventory) { showInventory = false; searching = false; return; }   // 0x195d6: mode 3/5 -> 4/6
+        if (showInventory) {   // 0x195d6: mode 3/5 -> 4/6
+            if (openBag) { openBag = 0; return; }   // 0x1963a: first the open bag closes
+            if (!searching && !world.held && x >= 120) {   // 0x19fea: a right-click on a bag opens it
+                int i = slotAt(x, y), o = i >= 0 ? world.inventory[size_t(i)] : 0;
+                if (isBag(o)) { openBag = o; return; }
+            }
+            showInventory = false;
+            searching = false;
+            return;
+        }
         if (world.specialPlace) { leaveSpecialPlace(); return; }
         if (x < 0x30 && y < 0x20) { openMenu(4); return; }   // 0x18b10: the top-left corner
         if (world.held) { dropHeld(); return; }

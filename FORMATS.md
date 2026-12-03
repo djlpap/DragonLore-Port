@@ -310,7 +310,26 @@ print the same blow-by-blow report.
   per object, palette 1..128) drawn at half size, every other pixel and row, centred (`0x17105`),
   its colours passed through a remap table (`0x1b2eb4`). Clicking a dead character opens the same
   screen in mode 5 with its body in place of your figure and its carried objects at x = 50,
-  y = 60 + 40·i (`0x19b38`, `0x19f36`).
+  y = 60 + 40·i (`0x19b38`, `0x19e36`), drawn only while its count (+0x1e) is not 0.
+  The scene behind is greyed and blurred (`0x1ee5c`, also behind a conversation, `0x155c7`):
+  each colour becomes (r + g + b) / 3 of its 6-bit values (`0x2327f`), each pixel the mean of the
+  3 × 3 around it (radius `0x1ca78f` = 1, along the screen's rows as they lie in memory) + 96, in
+  64 greys in palette 96..159 (`0x232c5`); the top and bottom rows are black (`0x1eefa`).
+  Under the mouse (`0x19b77`): x ≥ 120 the satchel, in cells 50 wide and 40 high
+  ((x − 120) / 50 + 4·(y / 40), `0x19e12`); x < 120 your figure, or in mode 5 the body's 4 rows
+  (y − 40) / 40 (`0x19d3b`), or with a bag open its 4 rows (`0x19cb8`).
+- **Bags** (`0x19fea`): an object whose details +0xc is not 0 holds others, its 4 objects at
+  +0xe.. (the Bag, 44: 102 and 103; the Gold Chest, 36: 12 and 132; object 127: 128). A right-click
+  on one in the satchel, with nothing held and not in a body (mode 5), opens it (`0x1ca6cc`); a
+  right-click while one is open only closes it (`0x1963a`), the next one closes the satchel. Open,
+  it is drawn at (50, 20) instead of your figure (`0x1a8f8`) and its objects at x = 50,
+  y = 60 + 40·i (`0x19f36`). A click on one takes it (state 2, `0x1a0c7`); with one held, it goes
+  in (state 5) or swaps with the one there (`0x1a1fc`, `0x1a308`), but the bag never goes into
+  itself. A body (mode 5) takes objects the same way, counting them in +0x1e (`0x1a129`,
+  `0x1a24d`, `0x1a346`).
+- **The panel** (`0x19e8f`) of a body or an open bag: a bar down the screen at x = 100..103
+  (y 1..198) in colours 0x80, 0x90, 0x90, 0x80, and one across at y = 40..43 (x 0..99, 0..100,
+  0..100, 0..99) in the same colours: greys 32 and 48 of the greyed scene.
 
 ## Timing ✅
 The game programs the PC timer to 200 Hz (PIT divisor `0x1745` = 5957, `0x2556a`); the interrupt
