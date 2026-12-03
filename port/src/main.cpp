@@ -788,6 +788,7 @@ struct Walk : Mode {
     struct Pending { int location; int view; };
     std::unique_ptr<PlayAnim> anim;
     Pending pending{0, 0};
+    bool arrivedEarly = false;   // the move was made before an AM\ animation (special places)
     std::vector<ScriptResult::Event> animQueue;  // animations / speech to play before arriving
     std::unique_ptr<Talk> talk;
     Font font{res};
@@ -1078,6 +1079,7 @@ struct Walk : Mode {
     }
     void travelEvents(int location, int view, std::vector<ScriptResult::Event> events) {
         pending = {location, view};
+        arrivedEarly = false;
         animQueue = std::move(events);
         nextAnimation();
     }
@@ -1116,6 +1118,9 @@ struct Walk : Mode {
                 std::string am = file.empty() ? file : "AM\\" + file.substr(3);
                 auto old = am.empty() ? std::nullopt : res.tryLoad(am);
                 if (old && !Hnm4::detect(*old)) {
+                    // In the special places the destination is loaded first (0x11cc0: 0x1c70a,
+                    // 0x24a3f), so a Spell Book page turn curls over the new page.
+                    if (special && !arrivedEarly) { arrive(pending.location, pending.view); arrivedEarly = true; }
                     // drawn over the picture on screen: render() keeps it without the cursor
                     { Screen tmp; render(tmp); }
                     anim = std::make_unique<PlayAm>(std::move(*old), Resources::normalize(am), res, optSound ? mixer : nullptr,
@@ -1129,7 +1134,8 @@ struct Walk : Mode {
             }
             message = "(animation " + (file.empty() ? std::to_string(a) : file) + " not available)";
         }
-        arrive(pending.location, pending.view);
+        if (!arrivedEarly) arrive(pending.location, pending.view);
+        arrivedEarly = false;
         if (menuAfterAnim) { int p = menuAfterAnim; menuAfterAnim = 0; openMenu(p); }
     }
     int menuAfterAnim = 0;   // open this menu page once the animations have played
