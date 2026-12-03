@@ -456,6 +456,10 @@ void Actor::modeLogic(const ActorWorld& w) {    // 0x1383b
 void Actor::blocked(const ActorWorld& w, int col, int row) {
     const LocationPaths& p = *w.paths;
     auto stuck = [&]() { mode = 9; modeLogic(w); };   // 0x13828
+    // Enhanced: a side-step into a blocked cell is given up, back to the fight. In the game it
+    // goes round instead (mode 8), and as you are near, mode 8 at once returns to the step,
+    // which is blocked again: the character stands frozen for good.
+    if (steady && mode == 3) { pop(); counter = 0; arrived = 0; return; }
     if (mode == 8) { stuck(); return; }
     auto rowScan = [&]() -> bool {
         int cw = p.cellW();

@@ -72,7 +72,8 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   character you fight, as bars at the top.
 - **Steady characters** (`--steady-foes`): a character that keeps side-stepping into walls beside
   you no longer forgets it was fighting. In the original its stack of modes can fill up, and it
-  stays idle without striking back, or stands frozen (see FORMATS.md).
+  stays idle without striking back, or stands frozen (see FORMATS.md). A side-step into a wall
+  is given up instead of going round, which in the original can freeze it on the spot.
 - **No damage** (`--no-damage`): blows, traps and deadly scripts leave your life as it is.
 - **Fade between scenes** (`--fade`): a new view, an animation or a conversation cross-fades in
   (0.6 s) instead of cutting. Menus and the satchel don't fade.
