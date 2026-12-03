@@ -414,12 +414,12 @@ bool act(const ScriptOp& a, World& w, ScriptResult& r, bool& skipNext) {
     case 49: w.balance = std::max(0, w.balance - int(arg(a, 0))); return true;
     case 50: w.balance = std::min(256, w.balance + int(arg(a, 0))); return true;
     case 57: w.life = std::min(w.maxLife, w.life + int(int16_t(arg(a, 0)))); return true;
-    case 58: w.life = 0; return true;                    // 0x14815; the game loop handles death
+    case 58: if (!w.noDamage) w.life = 0; return true;   // 0x14815; the game loop handles death
     case 23: w.setMonsterActive(w.location, true); return true;   // 0x15350
     case 24: w.setMonsterActive(w.location, false); return true;  // 0x15301
     case 28:   // 0x152c2: animation a + random(4), life - 50, balance - 10 (0x14fd7)
         r.events.push_back({'A', arg(a, 0) + w.random(4), 0});
-        w.life -= 50;
+        if (!w.noDamage) w.life -= 50;
         w.balance = std::max(0, w.balance - 10);
         return true;
     case 46: w.requestKill = true; return true;          // 0x15004: combat event 7

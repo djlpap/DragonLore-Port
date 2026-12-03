@@ -27,9 +27,12 @@
 //   --give N      (game, with --goto) put object N in the satchel; may be repeated
 //     locations     list every location (number, name, character, views if its KFG is here)
 //     objects       list every object's number and name
-//   --bars        (walk, game) enhanced: show life and mana bars (also F2 in the game)
-//   --steady-foes (walk, game) enhanced: a character doesn't lose its fight to blocked
-//                 side-steps (also F3 in the game)
+//   F1 in the game opens the PORT menu of enhancements (not in the original, kept in
+//   DLPORT.CFG next to the saves); these switch them on from the command line:
+//   --bars        (walk, game) life and mana bars
+//   --steady-foes (walk, game) a character doesn't lose its fight to blocked side-steps
+//   --no-damage   (walk, game) nothing lowers your life
+//   --fade        (walk, game) cross-fades between scenes, as in Myst
 //     spr NAME      browse a sprite bank (.SPR, or CURSOR.BIN)
 //     sound NAME    play a .VOC / .MUS file or every sound in a .SND bank
 //   --shot FILE.bmp --after N   render N steps without a window, save a screenshot, exit
@@ -95,6 +98,37 @@ struct Screen {
             const uint8_t* c = &pal.rgb[px[size_t(i)] * 3];
             out[i] = 0xFF000000u | uint32_t(c[0]) << 16 | uint32_t(c[1]) << 8 | c[2];
         }
+    }
+};
+
+// Enhanced, not in the original: a cross-fade, like Myst's, from the last frame shown to the
+// new scene whenever the mode's scene changes (a new view or location, an animation, a
+// conversation). Works on the final colours, so the two palettes don't matter.
+struct Fader {
+    static constexpr double kSeconds = 0.6;
+    std::vector<uint32_t> from, shown;
+    std::string key;
+    double t = -1;   // seconds into the fade; < 0: none
+    void frame(uint32_t* px, const std::string& k, bool on, double dt) {
+        size_t n = size_t(kW * kH);
+        if (!on) t = -1;
+        else if (!key.empty() && !k.empty() && k != key && shown.size() == n) { from = shown; t = 0; }
+        if (!k.empty()) key = k;
+        if (t >= 0) {
+            double a = std::min(1.0, t / kSeconds);
+            a = a * a * (3 - 2 * a);   // smooth start and end
+            int w = int(a * 256), v = 256 - w;
+            for (size_t i = 0; i < n; i++) {
+                uint32_t p = px[i], q = from[i];
+                uint32_t r = (((p >> 16) & 255) * w + ((q >> 16) & 255) * v) >> 8;
+                uint32_t g = (((p >> 8) & 255) * w + ((q >> 8) & 255) * v) >> 8;
+                uint32_t b = ((p & 255) * w + (q & 255) * v) >> 8;
+                px[i] = 0xFF000000u | r << 16 | g << 8 | b;
+            }
+            t += dt;
+            if (t >= kSeconds) t = -1;
+        }
+        shown.assign(px, px + n);
     }
 };
 
@@ -190,6 +224,9 @@ struct Mode {
     virtual void rightClick(int, int) {}
     virtual bool ownsCursor() const { return false; }  // hide the system cursor
     virtual bool handlesEscape() const { return false; }  // Esc goes to the mode instead of quitting
+    // Enhanced fades: while fades() is on, a change of sceneKey() cross-fades the screen.
+    virtual bool fades() const { return false; }
+    virtual std::string sceneKey() const { return ""; }
     bool quitRequested = false;
     virtual void render(Screen& s) = 0;
     virtual std::string title() const = 0;
@@ -382,16 +419,17 @@ struct Font {
         drawAt(s, text, kH - bottom - 12 * int(wrap(text).size()), r, g, b);
     }
     // One line from (x, y), its top left, as the game draws SMALLENG.BIN strings (0x16336).
-    void drawLeft(Screen& s, const std::string& text, int x, int y, int r = 63, int g = 63, int b = 63) const {
+    void drawLeft(Screen& s, const std::string& text, int x, int y, int r = 63, int g = 63, int b = 63,
+                  int index = 255) const {
         if (!font) return;
         s.pal.put(254, 0, 0, 0);
-        s.pal.put(255, r, g, b);
+        s.pal.put(index, r, g, b);
         for (unsigned char ch : text) {
             int gl = glyphOf(ch);
             if (size_t(gl) >= font->size()) continue;
             const Sprite& sp = (*font)[size_t(gl)];
             Bytes px(sp.pixels.size());
-            for (size_t i = 0; i < px.size(); i++) px[i] = sp.pixels[i] == 0 ? 0 : sp.pixels[i] == 1 ? 254 : 255;
+            for (size_t i = 0; i < px.size(); i++) px[i] = sp.pixels[i] == 0 ? 0 : sp.pixels[i] == 1 ? 254 : uint8_t(index);
             s.blit(px.data(), x, y, sp.w, sp.h, true);
             x += sp.w;
         }
@@ -1081,10 +1119,103 @@ struct Walk : Mode {
     std::unique_ptr<Hnm> menuHnm;
     int menuPage = 0, menuPrev = 0, menuHover = -1, menuGlow = 0;
     bool optSound = true, optMusic = true, optSpeech = true, optSubtitles = true;
-    // Enhanced (not in the original): life and mana bars. F2 or --bars.
-    bool optBars = false;
-    // Enhanced: characters don't lose their fight to blocked side-steps. F3 or --steady-foes.
-    bool optSteady = false;
+    // ---- The PORT menu (F1): enhancements, none in the original, all off by default. They
+    // are kept in DLPORT.CFG next to the saves (not in the saves, which stay the game's own).
+    bool optBars = false;      // life and mana bars (--bars)
+    bool optSteady = false;    // characters keep fighting (--steady-foes; see actors.h)
+    bool optNoDamage = false;  // nothing lowers your life (--no-damage)
+    bool optFade = false;      // cross-fades between scenes (--fade)
+    struct PortOption { const char* name; const char* text; bool Walk::*flag; };
+    static const std::vector<PortOption>& portOptions() {
+        static const std::vector<PortOption> o = {
+            {"Life and mana bars",
+             "Bars at the top of the screen: your life (and mana with the Spell Book), and the "
+             "life of the character you fight.", &Walk::optBars},
+            {"Steady characters",
+             "A character that keeps side-stepping into walls beside you no longer forgets that "
+             "it was fighting. In the original it can end up idle, never striking back, or frozen.",
+             &Walk::optSteady},
+            {"No damage",
+             "Nothing lowers your life: blows, traps and deadly scripts leave it as it is. For "
+             "playing through without dying.", &Walk::optNoDamage},
+            {"Fade between scenes",
+             "Moving to another view, an animation or a conversation cross-fades the picture, "
+             "as in Myst, instead of cutting.", &Walk::optFade},
+        };
+        return o;
+    }
+    bool portMenu = false;
+    int portSel = 0;
+    std::string portFile() const { return saveDir + "/DLPORT.CFG"; }
+    void loadPortOptions() {
+        std::ifstream in(portFile());
+        std::string name;
+        int v = 0;
+        while (in >> name >> v)
+            for (const auto& o : portOptions()) {
+                std::string key = o.name;
+                for (auto& c : key) c = c == ' ' ? '_' : char(std::tolower(static_cast<unsigned char>(c)));
+                if (key == name) this->*o.flag = v != 0;
+            }
+    }
+    void savePortOptions() const {
+        std::ofstream out(portFile());
+        for (const auto& o : portOptions()) {
+            std::string key = o.name;
+            for (auto& c : key) c = c == ' ' ? '_' : char(std::tolower(static_cast<unsigned char>(c)));
+            out << key << ' ' << (this->*o.flag ? 1 : 0) << '\n';
+        }
+    }
+    static constexpr int kPortTop = 34, kPortRow = 15;
+    int portRowAt(int x, int y) const {
+        (void)x;
+        int r = (y - kPortTop + 2) / kPortRow;
+        return y >= kPortTop - 2 && r >= 0 && r < int(portOptions().size()) ? r : -1;
+    }
+    void portToggle(int i) {
+        if (i < 0 || i >= int(portOptions().size())) return;
+        bool& f = this->*portOptions()[size_t(i)].flag;
+        f = !f;
+        world.noDamage = optNoDamage;
+        savePortOptions();
+    }
+    void portKey(SDL_Keycode k) {
+        int n = int(portOptions().size());
+        if (k == SDLK_F1 || k == SDLK_ESCAPE) portMenu = false;
+        else if (k == SDLK_UP) portSel = (portSel + n - 1) % n;
+        else if (k == SDLK_DOWN) portSel = (portSel + 1) % n;
+        else if (k == SDLK_RETURN || k == SDLK_SPACE) portToggle(portSel);
+    }
+    void drawPortMenu(Screen& s) {
+        s.pal = Palette();
+        s.pal.put(0, 0, 0, 0);
+        s.pal.put(253, 4, 5, 9);
+        std::fill(s.px.begin(), s.px.end(), uint8_t(253));
+        font.drawLeft(s, "PORT OPTIONS", (kW - font.widthOf("PORT OPTIONS")) / 2, 10, 63, 52, 20, 252);
+        const auto& o = portOptions();
+        for (size_t i = 0; i < o.size(); i++) {
+            bool sel = int(i) == portSel;
+            std::string line = std::string(this->*o[i].flag ? "[x] " : "[ ] ") + o[i].name;
+            if (sel) font.drawLeft(s, line, 30, kPortTop + kPortRow * int(i), 63, 63, 63, 255);
+            else font.drawLeft(s, line, 30, kPortTop + kPortRow * int(i), 40, 40, 44, 251);
+            if (sel) font.drawLeft(s, ">", 18, kPortTop + kPortRow * int(i), 63, 52, 20, 252);
+        }
+        int y = kPortTop + kPortRow * int(o.size()) + 12;
+        for (const auto& row : font.wrap(o[size_t(portSel)].text)) {
+            font.drawLeft(s, row, (kW - font.widthOf(row)) / 2, y, 50, 50, 54, 250);
+            y += 12;
+        }
+        std::string foot = "Up/Down, Enter or click: switch. F1 or Esc: back.";
+        font.drawLeft(s, foot, (kW - font.widthOf(foot)) / 2, kH - 16, 32, 32, 36, 249);
+    }
+    bool fades() const override { return optFade; }
+    std::string sceneKey() const override {
+        // Menus, the satchel and the port menu are not scenes: no fade into or out of them.
+        if (portMenu || menuPage || showInventory) return "";
+        if (talk) return "talk";
+        if (anim) return "anim " + std::to_string(reinterpret_cast<uintptr_t>(anim.get()));
+        return locFile + " " + std::to_string(node);
+    }
     std::string saveDir = ".";
     std::string slotFile(int i) const { return saveDir + "/DRAGON.S" + std::to_string(i + 1); }
     bool slotUsed(int i) const { std::ifstream f(slotFile(i), std::ios::binary); return bool(f); }   // 0x119ea
@@ -1537,10 +1668,11 @@ struct Walk : Mode {
         Foe f = Foe::of(world, locNumber);
         if (!foeHits(rng, world, f)) { say(foeName() + " misses you"); return; }
         int d = foeDamage(rng, world, f, locNumber);
+        if (world.noDamage) d = 0;   // enhanced: the port menu's "No damage"
         world.life -= d;
         hurtFlash = 6;
         jolt = 3;
-        say(foeName() + " hits you: -" + std::to_string(d));
+        say(foeName() + " hits you: " + (world.noDamage ? std::string("no damage") : "-" + std::to_string(d)));
         runMonsterScript(world.tapeScripts, 0x23, "CONDTAPE script");
         if (world.life <= 0) { world.life = 0; playerDead = true; }
     }
@@ -1935,6 +2067,8 @@ struct Walk : Mode {
     Gate actorGate, swingGate, runeGate, cursorGate, regenGate;
     int cursorFrame = 0;
     void step() override {
+        if (portMenu) return;   // the game stands still behind the port menu
+        world.noDamage = optNoDamage;
         tick++;
         if (talk) {
             // The conversation runs at its own rate (the .PLS frame rate).
@@ -2001,6 +2135,7 @@ struct Walk : Mode {
     bool ownsCursor() const override { return true; }
     void mouseMove(int x, int y) override {
         mx = x; my = y;
+        if (portMenu) { if (int r = portRowAt(x, y); r >= 0) portSel = r; return; }
         if (menuPage) {
             int h = menuButtonAt(x, y);
             if (h != menuHover) { menuHover = h; menuGlow = 0; }
@@ -2009,6 +2144,8 @@ struct Walk : Mode {
     bool handlesEscape() const override { return true; }
     void click(int x, int y) override {
         mx = x; my = y;
+        if (portMenu) { if (int r = portRowAt(x, y); r >= 0) { portSel = r; portToggle(r); } return; }
+        world.noDamage = optNoDamage;
         if (talk) { talk->click(x, y); if (talk->done) { talk.reset(); nextAnimation(); } return; }
         if (anim) { finishAnimation(true); return; }  // click skips
         if (menuPage) { menuClick(x, y); return; }
@@ -2033,6 +2170,8 @@ struct Walk : Mode {
         if (const Hotspot* h = hotspotAt(x, y)) follow(*h);
     }
     void key(SDL_Keycode k) override {
+        if (portMenu) { portKey(k); return; }
+        if (k == SDLK_F1) { portMenu = true; return; }   // enhanced: the PORT menu
         if (talk) {
             talk->key(k);
             if (talk->done) { talk.reset(); nextAnimation(); }
@@ -2055,8 +2194,6 @@ struct Walk : Mode {
             return;
         }
         if (k == SDLK_F5) { saveGame(); return; }
-        if (k == SDLK_F3) { optSteady = !optSteady; message = optSteady ? "steady characters on" : "steady characters off"; return; }
-        if (k == SDLK_F2) { optBars = !optBars; message = optBars ? "life and mana bars on" : "life and mana bars off"; return; }
         int want = k == SDLK_LEFT ? kTurnLeft : k == SDLK_RIGHT ? kTurnRight : k == SDLK_UP ? kForward
                  : k == SDLK_DOWN ? kBack : -1;
         if (want >= 0) {
@@ -2070,6 +2207,7 @@ struct Walk : Mode {
         if (k == SDLK_PAGEUP) go((node + loc->nodeCount() - 1) % loc->nodeCount());
     }
     void render(Screen& s) override {
+        if (portMenu) { drawPortMenu(s); drawCursor(s, kDefault); return; }
         if (talk) { talk->render(s); return; }
         if (anim) { anim->render(s); return; }
         if (menuPage) { drawMenu(s); drawCursor(s, kDefault); return; }
@@ -2455,7 +2593,7 @@ struct Walk : Mode {
     // casts the runes chosen; with a weapon it swings it (0x18385), where the click was.
     void rightClick(int x, int y) override {
         mx = x; my = y;
-        if (talk || anim || playerDead || menuPage) return;
+        if (portMenu || talk || anim || playerDead || menuPage) return;
         if (statsScreen || satchelText >= 0) { statsScreen = false; satchelText = -1; return; }   // any button
         if (showInventory) { showInventory = false; searching = false; return; }   // 0x195d6: mode 3/5 -> 4/6
         if (world.specialPlace) { leaveSpecialPlace(); return; }
@@ -2629,7 +2767,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     std::string saveTo, saveDir;
     bool startMenu = false;
     bool barsOption = false;
-    bool steadyOption = false;
+    bool steadyOption = false, noDamageOption = false, fadeOption = false;
     bool smoothOption = true;
     std::string gotoOption;   // --goto LOCATION[:VIEW]
     std::vector<int> giveOptions;   // --give OBJECT (with --goto)
@@ -2657,6 +2795,8 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             else if (a == "--menu") startMenu = true;
             else if (a == "--bars") barsOption = true;
             else if (a == "--steady-foes") steadyOption = true;
+            else if (a == "--no-damage") noDamageOption = true;
+            else if (a == "--fade") fadeOption = true;
             else if (a == "--no-smooth") smoothOption = false;
             else if (a == "--goto") gotoOption = value();
             else if (a == "--give") giveOptions.push_back(std::atoi(value().c_str()));
@@ -2978,8 +3118,11 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             auto w = std::make_unique<Walk>(res, kfg, mixer.get(), nullptr);
             if (!saveDir.empty()) w->saveDir = saveDir;
             if (!saveTo.empty()) w->savePath = saveTo;
-            w->optBars = barsOption;
-            w->optSteady = steadyOption;
+            w->loadPortOptions();   // DLPORT.CFG, then the command line's switches on top
+            if (barsOption) w->optBars = true;
+            if (steadyOption) w->optSteady = true;
+            if (noDamageOption) w->optNoDamage = true;
+            if (fadeOption) w->optFade = true;
             if (!gotoOption.empty()) {   // --goto: a new game there, no intro or menu
                 int l = 0, v = 0;
                 std::string g = gotoOption, view;
@@ -3012,8 +3155,11 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
                 if (n >= 1 && size_t(n) <= w->world.globals.size()) w->world.globals[size_t(n - 1)] = uint16_t(v);
             if (!saveTo.empty()) w->savePath = saveTo;
             if (!saveDir.empty()) w->saveDir = saveDir;
-            w->optBars = barsOption;
-            w->optSteady = steadyOption;
+            w->loadPortOptions();   // DLPORT.CFG, then the command line's switches on top
+            if (barsOption) w->optBars = true;
+            if (steadyOption) w->optSteady = true;
+            if (noDamageOption) w->optNoDamage = true;
+            if (fadeOption) w->optFade = true;
             w->optSmooth = smoothOption;
             if (holdObject) w->world.hold(holdObject);   // test: an object on the cursor
             if (startMenu) w->openMenu(1);
@@ -3040,24 +3186,35 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
 
     Screen screen;
     std::vector<uint32_t> argb(kW * kH);
+    Fader fader;
 
     if (headless) {
+        // With fades on, every step is rendered so the fade runs as it would in the window.
+        auto stepShown = [&]() {
+            mode->step();
+            if (!mode->fades()) return;
+            mode->render(screen);
+            screen.toArgb(argb.data());
+            double sps = mode->stepsPerSecond();
+            fader.frame(argb.data(), mode->sceneKey(), true, sps > 0 ? 1.0 / sps : 0.0);
+        };
         try {
             for (auto& in : inputs) {
-                if (in.wait >= 0) { for (int i = 0; i < in.wait; i++) mode->step(); continue; }
+                if (in.wait >= 0) { for (int i = 0; i < in.wait; i++) stepShown(); continue; }
                 if (!in.isKey) { mode->click(in.x, in.y); continue; }
                 if (in.key == "\x01right") { mode->rightClick(in.x, in.y); continue; }
                 SDL_Keycode k = SDL_GetKeyFromName(in.key.c_str());
                 if (k == SDLK_UNKNOWN) throw std::runtime_error("unknown key name: " + in.key);
                 mode->key(k);
             }
-            for (int i = 0; i < after; i++) mode->step();
+            for (int i = 0; i < after; i++) stepShown();
             mode->render(screen);
         } catch (std::exception& e) {
             std::fprintf(stderr, "%s\n", e.what());
             return 1;
         }
         screen.toArgb(argb.data());
+        if (fader.t >= 0) fader.frame(argb.data(), mode->sceneKey(), mode->fades(), 0);
         SDL_Surface* surf = SDL_CreateRGBSurfaceWithFormatFrom(argb.data(), kW, kH, 32, kW * 4, SDL_PIXELFORMAT_ARGB8888);
         int rc = SDL_SaveBMP(surf, shot.c_str());
         SDL_FreeSurface(surf);
@@ -3106,6 +3263,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             }
         }
         Uint64 now = SDL_GetPerformanceCounter();
+        double frameDt = std::min(double(now - last) / freq, 0.1);   // for the fade
         acc += double(now - last) / freq;
         last = now;
         if (acc > 0.25) acc = 0.25;   // after a stall (loading), don't race to catch up
@@ -3124,6 +3282,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
         if (gameMode) t = "Dragon Lore";
         if (t != lastTitle) { SDL_SetWindowTitle(win, t.c_str()); lastTitle = t; }
         screen.toArgb(argb.data());
+        fader.frame(argb.data(), mode->sceneKey(), mode->fades(), frameDt);
         SDL_UpdateTexture(tex, nullptr, argb.data(), kW * 4);
         SDL_RenderClear(ren);
         SDL_RenderCopy(ren, tex, nullptr, nullptr);
@@ -3144,9 +3303,9 @@ int main(int argc, char** argv) { return dlviewMain(argc, argv, false, false); }
 #include <filesystem>
 // dragonlore: the game itself, as the original starts (the intro, then the main menu).
 //   dragonlore [--archive DRAGON1] [--archive DRAGON2] [--data DIR] [--save-dir DIR]
-//              [--scale N] [--fullscreen] [--bars] [--steady-foes]
-// --bars (enhanced, not in the original): life and mana bars; F2 toggles them in the game.
-// --steady-foes (enhanced): a character does not lose its fight to blocked side-steps; F3.
+//              [--scale N] [--fullscreen] [--bars] [--steady-foes] [--no-damage] [--fade]
+// F1 opens the PORT menu of enhancements (not in the original): life and mana bars, steady
+// characters, no damage, fades between scenes; the switches above turn them on at the start.
 // --goto LOC[:VIEW]: a new game starting at that location (e.g. PONT, or PONT:5, or 3), with no
 //   intro; save from the game menu and the save works in the original too.
 // With no --archive or --data it looks for DRAGON1 and DRAGON2 next to the program, in the

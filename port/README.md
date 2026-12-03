@@ -57,15 +57,26 @@ or in an installed game's folder; it also looks at the root of drives D: to Z: f
 CD. Otherwise:
 ```
 dragonlore [--archive PATH/DRAGON1] [--archive PATH/DRAGON2] [--data DIR] [--save-dir DIR]
-           [--scale N] [--fullscreen] [--bars] [--steady-foes] [--goto LOC[:VIEW]]
+           [--scale N] [--fullscreen] [--bars] [--steady-foes] [--no-damage] [--fade] [--goto LOC[:VIEW]]
 ```
 Saves are `DRAGON.S1`..`DRAGON.S4` in the current folder (or `--save-dir`), in the game's own
 format, so they work with the original too. Esc opens the game menu, F11 or Alt+Enter switches
-fullscreen; F2 shows or hides life and mana bars (an enhancement, off by default as in the
-original). F3 (or `--steady-foes`) turns on a fix the original doesn't have, also off by default: a
-character that has side-stepped into walls beside you many times can stop fighting back for good
-(its stack of modes fills up; see FORMATS.md), and with it on it keeps fighting. Everything below
-about `walk` applies to the game.
+fullscreen.
+
+F1 opens the PORT menu: enhancements that are not in the original, all off by default, each
+with a line saying what it does. Up/Down and Enter, or the mouse, switch them; F1 or Esc goes
+back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` next to the saves
+(the saves themselves stay the game's own format):
+- **Life and mana bars** (`--bars`): your life (and mana with the Spell Book) and the life of the
+  character you fight, as bars at the top.
+- **Steady characters** (`--steady-foes`): a character that keeps side-stepping into walls beside
+  you no longer forgets it was fighting. In the original its stack of modes can fill up, and it
+  stays idle without striking back, or stands frozen (see FORMATS.md).
+- **No damage** (`--no-damage`): blows, traps and deadly scripts leave your life as it is.
+- **Fade between scenes** (`--fade`): a new view, an animation or a conversation cross-fades in
+  (0.6 s), as in Myst, instead of cutting. Menus and the satchel don't fade.
+
+The switches turn an option on at the start, whatever the file says. Everything below about `walk` applies to the game.
 
 To start somewhere else (for testing, or to make a save for the original without playing up
 to that point), give `--goto` a location name or number and optionally a view:
@@ -118,10 +129,14 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   --no-smooth   draw characters with hard edges (the game smooths them, as the port does by default)
   locations     list every location: number, name, character, views
   objects       list every object's number and name
-  --bars        with walk (and dragonlore): enhanced, not in the original: life and mana bars (F2 toggles)
-  --steady-foes with walk (and dragonlore): enhanced: characters don't lose their fight to blocked side-steps (F3 toggles)
+  --bars        with walk (and dragonlore): enhanced, not in the original: life and mana bars
+  --steady-foes with walk (and dragonlore): enhanced: characters don't lose their fight to blocked side-steps
+  --no-damage   with walk (and dragonlore): enhanced: nothing lowers your life
+  --fade        with walk (and dragonlore): enhanced: cross-fades between scenes
+                (all four are also in the PORT menu, F1 in the game)
   --hold N      with walk: start holding object N
   F11, Alt+Enter   fullscreen on/off (dlview and dragonlore)
+  F1               the PORT menu of enhancements (walk and dragonlore)
   --weapon N    with walk, fight or game --goto: put weapon class N in the player's hand
                 (255 = Spell Book, 32 = the cow on its rope)
   --global N=V  with walk or game --goto: set script variable N (1-based) to V, e.g. --global 2=1
@@ -193,7 +208,7 @@ come towards you when you are out of their reach, step about and attack with the
 go round obstacles using the location's collision map (or give up and wait when there is no way
 round), pick up objects you dropped, and carry on where they were when you come back to a
 location or load a save (`DLVIEW_ACTORLOG=1` traces what the character does). The original shows no life or
-mana bars; F2 (or `--bars`) turns on bars at the top as an enhancement (yours on the left). A character whose life runs out dies, its death script runs (the farmer's
+mana bars; the PORT menu (F1, or `--bars`) turns on bars at the top as an enhancement (yours on the left). A character whose life runs out dies, its death script runs (the farmer's
 opens a door and costs balance), and clicking the body (either button) shows it with what it
 carried, to take. Mana and fighting skill come back slowly over time (about every
 0.75 seconds); life does not, only potions and other scripts restore it. With the Spell Book in hand, a bar of four runes appears at the bottom. Each rune

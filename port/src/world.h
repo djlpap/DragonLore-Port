@@ -88,6 +88,9 @@ struct World {
     // A blow that lands raises the maximum life and the skill ceiling; the skill itself
     // climbs towards its ceiling over time (regenerate()).
     int life = 64, maxLife = 64, skill = 64, maxSkill = 64, balance = 128;
+    // Enhanced, not in the original (the port menu's "No damage"): blows and scripts leave
+    // the player's life as it is. Not saved.
+    bool noDamage = false;
     // Equipment slots (variables +0x51 + 3k): 0 weapon (also `weapon`), 1 shield (+0x54),
     // 2 head (+0x57), 3 legs (+0x5a), 4 armour (+0x5d). See wear().
     std::array<int, 5> equipObject{};
