@@ -24,6 +24,10 @@ struct CueTrack {
     uint16_t rate = 0;  // the engine waits 200 / rate timer ticks per frame
     std::vector<std::string> names;   // 48 slots, may be empty
     std::vector<Cue> tracks[4];
+    // FAB files: how each track plays (0x11df7, table 0x1c8d8a): 0 = a cue at its frame replaces
+    // the track's sound (0x223ad); 1 = the cues, in the order of their numbers, are queued to
+    // play one after another (0x223e2, up to 4 waiting), as music in pieces.
+    uint8_t modes[4] = {0, 0, 0, 0};
 };
 CueTrack readCueTrack(Span s);
 

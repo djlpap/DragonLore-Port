@@ -35,8 +35,9 @@ struct ScriptResult {
     bool matched = false;         // a rule's condition held (the engine's carry flag)
     bool skipDefault = false;     // flag 0x1ca441 (opcode 30): don't do the normal action
     std::vector<int> animations;  // animations to play, in order (opcode 5)
-    // Animations and speech in script order: kind 'A' (animation a) or 'S'
-    // (character a says line b; opcode 20 picks the character, 21 the line).
+    // Animations and speech in script order: kind 'A' (animation a), 'S'
+    // (character a says line b; opcode 20 picks the character, 21 the line) or 'M'
+    // (opcode 11: the move to location a, view b (0 = the same number) happens here).
     struct Event { char kind; int a, b; };
     std::vector<Event> events;
     int gotoLocation = 0, gotoView = 0;  // opcode 11 / 34 / 37 (0 = unchanged)

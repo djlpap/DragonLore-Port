@@ -410,6 +410,10 @@ per location (124):
   locations 121, 41 or 123 (`0x16ba8`) shows the plain dragon (cursor 8) and clears the holding
   flag (`0x1cafa2`), so hotspots show their own cursors and act as for an empty hand. The
   satchel corner does nothing there (`0x18b29`).
+- **Moves in scripts**: opcode 11 (`0x1587e`) moves at once (`0x1b3b8` loads the place and sets
+  the current location `0x1ca82a`), so the actions after it, "the character here comes back"
+  included, act on the new place: picking a flower in REVE (`COND.OBJ` 11) flies you to CROI
+  (70) and brings back the character there. Opcodes 34 and 37 only set where to go.
 - **Animations named by scripts** (`0x21edb`): `A4\NAME.HNM` is played if it is HNM4
   (`0x20a61`), otherwise `AM\NAME.HNM`, an old-format HNM (`0x20ac1`); in the special places
   (`0x11cc0`) `AM\` is used straight away. This is how the Spell Book turns its pages
@@ -894,6 +898,15 @@ FABn: 4 bytes; FAB2+: 4 bytes; FAB3: u32
 48 NUL-terminated file names (empty slot = one 0 byte)
 4 tracks: u32 n, n x {u16 frame, u8 sound 1..48, u8 volume 0..127}
 ```
+The 4 bytes after the rate in a `FAB` file are the tracks' modes (`0x11df7`); after the parse
+each track becomes an array indexed by its cue's number, the last cue winning (`0x11f34`).
+Each track has its own channel, 5..8 (`0x12154`..`0x121f9`, called once a frame by `0x12123`):
+- mode 0 (`0x223ad`): the entry for the frame just shown, if any, stops the channel's sound and
+  plays its own;
+- mode 1 (`0x223e2`): the entries are taken in order, one a frame from the track's own counter
+  (`0x1ca3ff`..), empty ones skipped, and queued on the channel to play one after another (up
+  to 4 waiting; when full, the counter waits): music in pieces.
+When the animation ends, the 4 channels are stopped (`0x11e94` -> `0x2205a`).
 
 ## Characters, voices and lip-sync ✅
 - `MO\*.HNM`: old-style HNM, full-body character animation (e.g. FARM, 356 frames).

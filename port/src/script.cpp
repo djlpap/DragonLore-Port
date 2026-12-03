@@ -305,9 +305,12 @@ bool act(const ScriptOp& a, World& w, ScriptResult& r, bool& skipNext) {
     case 6: if (auto g = gi(0)) *g = arg(a, 1); return true;
     case 7: if (auto g = gi(0)) *g = uint16_t(*g & ~(1u << (arg(a, 1) & 15))); return true;
     case 8: if (auto g = gi(0)) *g = uint16_t(*g | (1u << (arg(a, 1) & 15))); return true;
-    case 11:
+    case 11:   // 0x1587e: the move happens at once (0x1b3b8), so what follows acts on the new place
         r.gotoLocation = arg(a, 0);
         if (arg(a, 1)) r.gotoView = arg(a, 1);
+        r.events.push_back({'M', arg(a, 0), arg(a, 1)});
+        if (arg(a, 0)) w.location = arg(a, 0);
+        if (arg(a, 1)) w.view = arg(a, 1);
         return true;
     case 12: return true;
     case 13:

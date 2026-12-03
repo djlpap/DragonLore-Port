@@ -57,6 +57,7 @@ CueTrack readCueTrack(Span s) {
     t.rate = s.u16(p + 4);
     p += 6;
     if (t.version) {
+        for (int k = 0; k < 4; k++) t.modes[k] = s.u8(p + size_t(k));
         p += 4;
         if (t.version != 1) p += 4;
         if (t.version == 3) p += 4;

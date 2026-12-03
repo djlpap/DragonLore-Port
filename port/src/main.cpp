@@ -64,6 +64,7 @@
 #include <SDL.h>
 
 #include <algorithm>
+#include <deque>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -286,11 +287,27 @@ public:
     int play(std::shared_ptr<const Pcm> pcm, int volume) {  // volume 0..127
         if (!dev_ || !pcm || pcm->rate <= 0) return 0;
         std::lock_guard<std::mutex> lock(m_);
-        Voice v{std::move(pcm), 0.0, std::clamp(volume, 0, 127), ++lastId_};
+        Voice v{std::move(pcm), 0.0, std::clamp(volume, 0, 127), ++lastId_, {}};
         for (auto& slot : voices_)
             if (!slot.pcm) { slot = v; return v.id; }
         voices_[next_++ % voices_.size()] = v;  // steal a voice
         return v.id;
+    }
+    // Plays `pcm` after what voice `id` has queued (0x223e2); if that voice is silent, starts it.
+    int queue(int id, std::shared_ptr<const Pcm> pcm, int volume) {
+        if (!dev_ || !pcm || pcm->rate <= 0) return 0;
+        {
+            std::lock_guard<std::mutex> lock(m_);
+            for (auto& v : voices_)
+                if (v.pcm && v.id == id) { v.queued.push_back({std::move(pcm), std::clamp(volume, 0, 127)}); return id; }
+        }
+        return play(std::move(pcm), volume);
+    }
+    size_t queued(int id) {   // pieces waiting after the one playing
+        std::lock_guard<std::mutex> lock(m_);
+        for (auto& v : voices_)
+            if (v.pcm && v.id == id) return v.queued.size();
+        return 0;
     }
     bool playing(int id) {
         std::lock_guard<std::mutex> lock(m_);
@@ -301,7 +318,7 @@ public:
     void stop(int id) {
         std::lock_guard<std::mutex> lock(m_);
         for (auto& v : voices_)
-            if (v.id == id) v.pcm.reset();
+            if (v.id == id) { v.pcm.reset(); v.queued.clear(); }
     }
     bool busy() {
         std::lock_guard<std::mutex> lock(m_);
@@ -316,6 +333,7 @@ private:
         double pos = 0;
         int volume = 127;
         int id = 0;
+        std::deque<std::pair<std::shared_ptr<const Pcm>, int>> queued;   // pieces to follow
     };
     static void callback(void* user, Uint8* stream, int len) {
         auto* self = static_cast<Mixer*>(user);
@@ -327,7 +345,15 @@ private:
             for (auto& v : self->voices_) {
                 if (!v.pcm) continue;
                 size_t idx = size_t(v.pos);
-                if (idx >= v.pcm->samples.size()) { v.pcm.reset(); continue; }
+                if (idx >= v.pcm->samples.size()) {
+                    if (v.queued.empty()) { v.pcm.reset(); continue; }
+                    v.pcm = std::move(v.queued.front().first);   // the next piece, without a gap
+                    v.volume = v.queued.front().second;
+                    v.queued.pop_front();
+                    v.pos = 0;
+                    idx = 0;
+                    if (v.pcm->samples.empty()) continue;
+                }
                 acc += (int(v.pcm->samples[idx]) - 128) * 256 * v.volume / 127;
                 v.pos += double(v.pcm->rate) / self->rate_;
             }
@@ -424,12 +450,39 @@ struct PlayAnim : Mode {
             }
         }
     }
-    void fireCues(uint32_t f) {   // f: the 0-based frame just shown
+    // Each of the 4 tracks has its own channel (5..8, 0x12154..0x121f9).
+    int trackVoice[4] = {0, 0, 0, 0};
+    uint32_t trackCounter[4] = {0, 0, 0, 0};   // mode 1: the next cue number (0x1ca3ff..)
+    bool stopAtEnd = true;   // films keep their own rules for sound (Film)
+    ~PlayAnim() override { if (stopAtEnd) stopSounds(); }
+    void stopSounds() {   // 0x2205a: the end of an animation silences its 4 channels
+        if (mixer)
+            for (int& id : trackVoice) { if (id) mixer->stop(id); id = 0; }
+    }
+    const Cue* cueAt(int t, uint32_t n) const {   // the track's array entry n (0x11f34: the last one wins)
+        const Cue* r = nullptr;
+        for (auto& c : cues.tracks[t]) if (c.frame == n) r = &c;
+        return r;
+    }
+    void fireCues(uint32_t f) {   // f: the 0-based frame just shown (0x12123, once a frame)
         if (!haveCues || !mixer) return;
-        for (auto& t : cues.tracks)
-            for (auto& c : t)
-                if (c.frame == f && c.sound >= 1 && c.sound <= sounds.size())
-                    mixer->play(sounds[c.sound - 1], c.volume);
+        for (int t = 0; t < 4; t++) {
+            if (cues.modes[t] == 1) {
+                uint32_t n = trackCounter[t];
+                if (n > cues.frames) continue;
+                const Cue* c = cueAt(t, n);
+                if (!c || c->sound < 1 || c->sound > sounds.size() || !sounds[c->sound - 1]) { trackCounter[t]++; continue; }
+                bool busy = trackVoice[t] && mixer->playing(trackVoice[t]);
+                if (busy && mixer->queued(trackVoice[t]) >= 4) continue;   // full: try again next frame
+                trackVoice[t] = busy ? mixer->queue(trackVoice[t], sounds[c->sound - 1], c->volume)
+                                     : mixer->play(sounds[c->sound - 1], c->volume);
+                trackCounter[t]++;
+            } else if (const Cue* c = cueAt(t, f)) {
+                if (c->sound < 1 || c->sound > sounds.size()) continue;
+                if (trackVoice[t]) mixer->stop(trackVoice[t]);   // 0x223ad: the channel's sound stops
+                trackVoice[t] = mixer->play(sounds[c->sound - 1], c->volume);
+            }
+        }
     }
     // The game's timer runs at 200 Hz (PIT divisor 0x1745, 0x2556a). A frame waits `ticks`
     // ticks (0x2385b): 200 / rate (integer) from the cue file (0x11ddf, 0x11ea4); without one,
@@ -803,7 +856,8 @@ struct Walk : Mode {
     struct Pending { int location; int view; };
     std::unique_ptr<PlayAnim> anim;
     Pending pending{0, 0};
-    bool arrivedEarly = false;   // the move was made before an AM\ animation (special places)
+    bool arrivedEarly = false;
+    bool scriptMoved = false;    // a script's opcode 11 has made its move during the queue   // the move was made before an AM\ animation (special places)
     std::vector<ScriptResult::Event> animQueue;  // animations / speech to play before arriving
     std::unique_ptr<Talk> talk;
     Font font{res};
@@ -1095,6 +1149,7 @@ struct Walk : Mode {
     void travelEvents(int location, int view, std::vector<ScriptResult::Event> events) {
         pending = {location, view};
         arrivedEarly = false;
+        scriptMoved = false;
         animQueue = std::move(events);
         nextAnimation();
     }
@@ -1116,6 +1171,13 @@ struct Walk : Mode {
                 talk->backdrop = sceneShot;
                 talk->backdropPal = scenePal;
                 return;
+            }
+            if (animQueue.front().kind == 'M') {   // opcode 11 moves at once (0x1b3b8)
+                auto m = animQueue.front();
+                animQueue.erase(animQueue.begin());
+                arrive(m.a, m.b ? m.b : int(node) + 1);
+                scriptMoved = true;
+                continue;
             }
             int a = animQueue.front().a;
             animQueue.erase(animQueue.begin());
@@ -1149,7 +1211,10 @@ struct Walk : Mode {
             }
             message = "(animation " + (file.empty() ? std::to_string(a) : file) + " not available)";
         }
-        if (!arrivedEarly) arrive(pending.location, pending.view);
+        // (already there when the script's own move came last)
+        bool there = scriptMoved && (pending.location == 0 || pending.location == locNumber) && pending.view == int(node) + 1;
+        if (!arrivedEarly && !there) arrive(pending.location, pending.view);
+        scriptMoved = false;
         arrivedEarly = false;
         if (menuAfterAnim) { int p = menuAfterAnim; menuAfterAnim = 0; openMenu(p); }
     }
@@ -1578,6 +1643,7 @@ struct Walk : Mode {
             if (!d || !Hnm4::detect(*d)) { say("A4\\" + f.video + " not available"); continue; }
             anim = std::make_unique<PlayHnm4>(std::move(*d), "A4\\" + f.video, res, optSound ? mixer : nullptr);
             anim->loop = false;
+            anim->stopAtEnd = false;
             anim->defaultTicks = f.ticks;
             if (f.group != filmGroup) stopFilmSounds();   // a group's sounds end with it
             filmGroup = f.group;
@@ -2143,6 +2209,8 @@ struct Walk : Mode {
             if (kfg.empty() || !res.tryLoad(kfg)) {
                 message = "can't enter " + (kfg.empty() ? "location " + std::to_string(location) : kfg) +
                           (kfg.empty() ? " (TMP.GAM not loaded)" : " (file not available)");
+                world.location = locNumber;   // a script's move (opcode 11) set it already
+                world.view = int(node) + 1;
                 return;
             }
             loadLocation(kfg);
