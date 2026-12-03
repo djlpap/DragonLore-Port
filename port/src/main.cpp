@@ -487,10 +487,11 @@ struct PlayAm : PlayAnim {
     Hnm h;
     size_t frame = 0;
     Screen shown;
+    Bytes back;   // the scene under the animation, put back before every frame (0x233fc)
     PlayAm(Bytes d, std::string n, const Resources& res, Mixer* m, const Bytes& backdrop, const Palette& backPal)
         : PlayAnim(n, "A4\\" + n.substr(n.find('\\') + 1, n.rfind('.') - n.find('\\') - 1) + ".GLD", res, m),
           h(std::move(d)) {
-        if (backdrop.size() == shown.px.size()) shown.px = backdrop;
+        if (backdrop.size() == shown.px.size()) back = backdrop;
         shown.pal = backPal;
         shown.pal.merge(h.palette());
         drawFrame();
@@ -499,6 +500,10 @@ struct PlayAm : PlayAnim {
     void drawFrame() {
         if (frame >= h.frameCount()) return;
         Image im = h.frame(frame);
+        // The original copies the clean scene (0x597f0) to the work screen (0x497f0) and then
+        // draws the frame over it with colour 0 transparent (0x23c20), so frames don't pile up.
+        if (!back.empty()) shown.px = back;
+        else std::fill(shown.px.begin(), shown.px.end(), uint8_t(0));
         if (im.w) shown.blit(im.pixels.data(), im.x, im.y, im.w, im.h, !im.opaque && !im.fullScreen);
     }
     void step() override {
