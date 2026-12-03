@@ -58,7 +58,7 @@ CD. Otherwise:
 ```
 dragonlore [--archive PATH/DRAGON1] [--archive PATH/DRAGON2] [--data DIR] [--save-dir DIR]
            [--scale N] [--fullscreen] [--bars] [--better-enemies] [--no-damage] [--fade] [--smooth-scaling | --sharp-scaling]
-           [--touch] [--goto LOC[:VIEW]]
+           [--touch] [--clean-outlines] [--goto LOC[:VIEW]]
 ```
 Saves are `DRAGON.S1`..`DRAGON.S4` in the current folder (or `--save-dir`), in the game's own
 format, so they work with the original too. Esc opens the game menu, F11 or Alt+Enter switches
@@ -90,7 +90,8 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   - **Tap**: a click: move, take, use, talk, skip. Tapping a second time straight away
     on an object just taken puts it in the first free slot of the satchel.
   - **Hold, then drag**: carry an object (lying in the scene, or in the satchel, or worn)
-    and let go where it goes: on a hotspot or a character it is used there, on the satchel
+    and let go where it goes (in the satchel the object comes up once the finger moves, so a
+    hold there without moving is the right button: on a bag it opens it): on a hotspot or a character it is used there, on the satchel
     corner it goes in the satchel, on bare ground it is put down. Holding an object already,
     a drag carries it the same way.
   - **Swipe** (a quick stroke): a blow toward that side, as a right-click in the weapon's
@@ -102,6 +103,10 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
     **Top-right corner**: the game menu; hold it for this PORT menu. In the PORT menu a tap
     on an option switches it and a tap on the bottom line goes back.
   The pointer isn't drawn after a touch (an object carried still is).
+- **Clean body outlines** (`--clean-outlines`): some characters' bodies, shown when you search
+  them, were drawn against blue and keep a fringe of bluish pixels along their edges (in the
+  original too). With this on, a bluish pixel on the edge goes unless blue lies inside the
+  figure within 2 pixels, so blue that belongs to it (a cloak, trousers) stays.
 
 The switches turn an option on at the start, whatever the file says. Everything below about `walk` applies to the game.
 
@@ -165,6 +170,7 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   --smooth-scaling with walk (and dragonlore): enhanced: bicubic scaling instead of square pixels
   --sharp-scaling  with walk (and dragonlore): enhanced: the same, sharpened first
   --touch       with walk (and dragonlore): enhanced: touch controls (taps, holds, drags, swipes)
+  --clean-outlines with walk (and dragonlore): enhanced: bodies in the satchel without their blue fringe
                 (all of these are also in the PORT menu, F1 in the game)
   --hold N      with walk: start holding object N
   F11, Alt+Enter   fullscreen on/off (dlview and dragonlore)

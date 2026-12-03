@@ -330,6 +330,8 @@ print the same blow-by-blow report.
 - **The panel** (`0x19e8f`) of a body or an open bag: a bar down the screen at x = 100..103
   (y 1..198) in colours 0x80, 0x90, 0x90, 0x80, and one across at y = 40..43 (x 0..99, 0..100,
   0..100, 0..99) in the same colours: greys 32 and 48 of the greyed scene.
+- **The weapon in hand** is drawn only while it swings (`0x1843a`; its `AR\` file is loaded at
+  `0x18199`); in the Spell Book and on the maps nothing of it shows.
 
 ## Timing ✅
 The game programs the PC timer to 200 Hz (PIT divisor `0x1745` = 5957, `0x2556a`); the interrupt

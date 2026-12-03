@@ -36,6 +36,7 @@
 //   --smooth-scaling (walk, game) the picture enlarged with a bicubic filter
 //   --sharp-scaling  (walk, game) the same, then sharpened
 //   --touch       (walk, game) touch controls (the left button too)
+//   --clean-outlines (walk, game) bodies in the satchel without their blue fringe
 //     spr NAME      browse a sprite bank (.SPR, or CURSOR.BIN)
 //     sound NAME    play a .VOC / .MUS file or every sound in a .SND bank
 //   --shot FILE.bmp --after N   render N steps without a window, save a screenshot, exit
@@ -370,6 +371,36 @@ private:
     size_t next_ = 0;
     int lastId_ = 0;
 };
+
+// Enhanced (Clean body outlines): some pictures were drawn against blue, and keep a fringe
+// of bluish pixels along their edges. An edge pixel (next to a transparent one) whose colour is
+// mostly blue goes, unless blue lies inside the figure within 2 pixels of it: blue that is part
+// of the figure (a cloak, trousers) stays.
+static void cleanFringe(Image& im, const Palette& pal) {
+    const int W = im.w, H = im.h;
+    auto at = [&](int x, int y) -> int { return x < 0 || y < 0 || x >= W || y >= H ? 0 : im.pixels[size_t(y * W + x)]; };
+    auto blue = [&](int c) { const uint8_t* q = &pal.rgb[size_t(c) * 3]; return q[2] >= q[0] + 24 && q[2] >= q[1] + 24; };
+    auto edge = [&](int x, int y) {
+        for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++)
+                if (!at(x + dx, y + dy)) return true;
+        return false;
+    };
+    std::vector<size_t> fringe;
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            int p = at(x, y);
+            if (!p || !blue(p) || !edge(x, y)) continue;
+            bool inside = false;
+            for (int dy = -2; dy <= 2 && !inside; dy++)
+                for (int dx = -2; dx <= 2; dx++) {
+                    int q = at(x + dx, y + dy);
+                    if (q && blue(q) && !edge(x + dx, y + dy)) { inside = true; break; }
+                }
+            if (!inside) fringe.push_back(size_t(y * W + x));
+        }
+    for (size_t i : fringe) im.pixels[i] = 0;
+}
 
 // The scene greyed behind the satchel and a conversation (0x1ee5c: 0x2327f, 0x1ee78): each
 // colour becomes the mean of its red, green and blue (0..63), then each pixel the mean of the
@@ -1438,6 +1469,7 @@ struct Walk : Mode {
     bool optFade = false;      // cross-fades between scenes (--fade)
     int optScaling = 0;        // 0 square pixels, 1 smooth, 2 smooth and sharp (SmoothScaler)
     bool optTouch = false;     // touch controls: taps, holds, drags and swipes (--touch)
+    bool optOutlines = false;  // bodies in the satchel without their blue fringe (--clean-outlines)
     // An option is on/off (flag) or one of several values (choice, Enter steps through them).
     struct PortOption {
         const char* name;
@@ -1471,6 +1503,10 @@ struct Walk : Mode {
              "Swipe: strike (or cast). Hold: right button. Top corners: satchel, menu (hold: "
              "this one).",
              &Walk::optTouch, nullptr, {}},
+            {"Clean body outlines",
+             "Searching a body, its picture loses the blue fringe some have along their edges "
+             "(drawn against blue in the original), keeping blue that belongs to them.",
+             &Walk::optOutlines, nullptr, {}},
         };
         return o;
     }
@@ -1501,7 +1537,7 @@ struct Walk : Mode {
         std::ofstream out(portFile());
         for (const auto& o : portOptions()) out << portKeyName(o) << ' ' << portValue(o) << '\n';
     }
-    static constexpr int kPortTop = 34, kPortRow = 15;
+    static constexpr int kPortTop = 30, kPortRow = 13;
     int portRowAt(int x, int y) const {
         (void)x;
         int r = (y - kPortTop + 2) / kPortRow;
@@ -1536,7 +1572,7 @@ struct Walk : Mode {
             else font.drawLeft(s, line, 30, kPortTop + kPortRow * int(i), 40, 40, 44, 251);
             if (sel) font.drawLeft(s, ">", 18, kPortTop + kPortRow * int(i), 63, 52, 20, 252);
         }
-        int y = kPortTop + kPortRow * int(o.size()) + 12;
+        int y = kPortTop + kPortRow * int(o.size()) + 8;
         for (const auto& row : font.wrap(o[size_t(portSel)].text)) {
             font.drawLeft(s, row, (kW - font.widthOf(row)) / 2, y, 50, 50, 54, 250);
             y += 12;
@@ -2621,7 +2657,8 @@ struct Walk : Mode {
             // With no swing the weapon's first frame is drawn (0x18199): empty for real
             // weapons, but class 32 (AR\VACH0001.HNM) is the cow on its rope, led along
             // until a script (COND.VID) takes the rope back.
-            else drawWeapon(1, false, 0, 0);
+            // The Spell Book and the maps don't show it (the swing alone is drawn there).
+            else if (!world.specialPlace) drawWeapon(1, false, 0, 0);
         }
         // A spell on its way, drawn like a character (0x17ad2), and the rune bar.
         spellDraw = ActorDraw();
@@ -2943,10 +2980,11 @@ struct Walk : Mode {
                     s.pal.put(i + 15, c[0] >> 2, c[1] >> 2, c[2] >> 2);
                 }
         if (inveHnm) s.pal.merge(inveHnm->palette());   // 192..255
-        auto inve = [&](int number) {
+        auto inve = [&](int number, bool body = false) {
             if (!inveHnm || number < 1 || size_t(number) > inveHnm->frameCount()) return;
             try {
                 Image f = inveHnm->frame(size_t(number - 1));
+                if (body && optOutlines) cleanFringe(f, inveHnm->palette());
                 if (f.w) s.blit(f.pixels.data(), f.x, f.y, f.w, f.h, true);
             } catch (std::exception&) {}
         };
@@ -2961,7 +2999,7 @@ struct Walk : Mode {
                 for (int x = 0; x < (i == 0 || i == 3 ? 100 : 101); x++) s.px[size_t((40 + i) * kW + x)] = bar[i];
         };
         if (searching) {
-            inve(world.monsterType(locNumber) + 0x26);   // the body (0x19b38)
+            inve(world.monsterType(locNumber) + 0x26, true);   // the body (0x19b38)
             panel();   // 0x19e36
             const Bytes& r = world.monsters[size_t(locNumber - 1)];
             if (r[0x1e])
@@ -3051,6 +3089,7 @@ struct Walk : Mode {
     //   two fingers: the right button.
     struct Pointer {
         bool down = false, moved = false, holding = false, dragging = false, took = false, multi = false;
+        bool deferred = false;   // in the satchel: held, carried once the finger moves
         int x0 = 0, y0 = 0, x = 0, y = 0;
         uint32_t t0 = 0;
     } ptr;
@@ -3084,12 +3123,19 @@ struct Walk : Mode {
         if (!ptr.down) return;
         ptr.x = x; ptr.y = y;
         if (std::abs(x - ptr.x0) > kTapSlop || std::abs(y - ptr.y0) > kTapSlop) ptr.moved = true;
+        if (ptr.deferred && ptr.moved) {   // the drag begins: take what the hold started on
+            ptr.deferred = false;
+            click(ptr.x0, ptr.y0);
+            ptr.dragging = ptr.took = world.held != 0;
+            mouseMove(x, y);
+        }
         pointerTick(ms);
     }
     void pointerTick(uint32_t ms) override {
         if (!ptr.down || ptr.moved || ptr.holding || ptr.multi || ms - ptr.t0 < kHoldMs) return;
         ptr.holding = true;
         if (inScene() && world.held) ptr.dragging = true;   // carry what is in hand already
+        else if (showInventory && carriable(ptr.x0, ptr.y0)) ptr.deferred = true;   // let go: the right button (a bag opens)
         else if (carriable(ptr.x0, ptr.y0)) {
             click(ptr.x0, ptr.y0);
             ptr.dragging = ptr.took = world.held != 0;
@@ -3320,7 +3366,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     std::string saveTo, saveDir;
     bool startMenu = false;
     bool barsOption = false;
-    bool steadyOption = false, noDamageOption = false, fadeOption = false, touchOption = false;
+    bool steadyOption = false, noDamageOption = false, fadeOption = false, touchOption = false, outlinesOption = false;
     int scaleOption = 0;
     bool smoothOption = true;
     std::string gotoOption;   // --goto LOCATION[:VIEW]
@@ -3352,6 +3398,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             else if (a == "--no-damage") noDamageOption = true;
             else if (a == "--fade") fadeOption = true;
             else if (a == "--touch") touchOption = true;
+            else if (a == "--clean-outlines") outlinesOption = true;
             else if (a == "--smooth-scaling") scaleOption = 1;
             else if (a == "--sharp-scaling") scaleOption = 2;
             else if (a == "--no-smooth") smoothOption = false;
@@ -3693,6 +3740,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             if (noDamageOption) w->optNoDamage = true;
             if (fadeOption) w->optFade = true;
             if (touchOption) w->optTouch = true;
+            if (outlinesOption) w->optOutlines = true;
             if (scaleOption) w->optScaling = scaleOption;
             if (!gotoOption.empty()) {   // --goto: a new game there, no intro or menu
                 int l = 0, v = 0;
@@ -3733,6 +3781,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             if (noDamageOption) w->optNoDamage = true;
             if (fadeOption) w->optFade = true;
             if (touchOption) w->optTouch = true;
+            if (outlinesOption) w->optOutlines = true;
             if (scaleOption) w->optScaling = scaleOption;
             w->optSmooth = smoothOption;
             if (holdObject) w->world.hold(holdObject);   // test: an object on the cursor
