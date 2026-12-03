@@ -34,6 +34,7 @@
 //   --no-damage   (walk, game) nothing lowers your life
 //   --fade        (walk, game) cross-fades between scenes
 //   --smooth-scaling (walk, game) the picture enlarged with a bicubic filter
+//   --sharp-scaling  (walk, game) the same, then sharpened
 //     spr NAME      browse a sprite bank (.SPR, or CURSOR.BIN)
 //     sound NAME    play a .VOC / .MUS file or every sound in a .SND bank
 //   --shot FILE.bmp --after N   render N steps without a window, save a screenshot, exit
@@ -166,7 +167,66 @@ struct SmoothScaler {
         return t;
     }
     SmoothScaler() : cols(taps(kW, kOutW)), rows(taps(kH, kOutH)), mid(size_t(kOutW) * kH * 3) {}
-    const uint32_t* scale(const uint32_t* src) {
+    // Contrast-adaptive sharpening, after RCAS in AMD's FidelityFX Super Resolution 1.0 (MIT
+    // licence): each pixel is pushed away from its 4 neighbours by a negative lobe as large as
+    // it can be without leaving the range of those 5 pixels, so edges get crisper without halos.
+    static constexpr float kSharpness = 0.4f;   // weaker than FSR's default: it acts on the small picture, so it is magnified 3x
+    // Brightness (r + 2g + b), 0..1020, and tables for the divisions: 1 / (4 max + e),
+    // 1 / (4 min - 4 - e) by brightness, and 1 / (4 lobe + 1) by the lobe in 1/4096.
+    std::vector<uint16_t> luma;
+    std::vector<float> rcpMax, rcpMin;
+    std::vector<int> rcpLobe;
+    void sharpen(const uint32_t* in, int W, int H, uint32_t* res) {
+        if (rcpMax.empty()) {
+            for (int v = 0; v <= 1020; v++) {
+                float f = float(v) / 1020;
+                rcpMax.push_back(1.0f / (4.0f * f + 1e-5f));
+                rcpMin.push_back(1.0f / (4.0f * f - 4.0f - 1e-5f));
+            }
+            for (int l = 0; l <= 4096; l++) rcpLobe.push_back(int(4096.0f / (1.0f - 4.0f * float(l) / 4096)));
+        }
+        luma.resize(size_t(W) * size_t(H));
+        for (size_t i = 0; i < luma.size(); i++) {
+            uint32_t p = in[i];
+            luma[i] = uint16_t(((p >> 16) & 255) + 2 * ((p >> 8) & 255) + (p & 255));
+        }
+        const float kLimit = (0.25f - 1.0f / 16) * kSharpness;
+        for (int y = 0; y < H; y++) {
+            size_t row = size_t(y) * size_t(W);
+            size_t rowUp = size_t(std::max(y - 1, 0)) * size_t(W), rowDn = size_t(std::min(y + 1, H - 1)) * size_t(W);
+            uint32_t* o = &res[row];
+            for (int x = 0; x < W; x++) {
+                size_t xl = size_t(std::max(x - 1, 0)), xr = size_t(std::min(x + 1, W - 1));
+                int b = luma[rowUp + size_t(x)], d = luma[row + xl], e = luma[row + size_t(x)], f = luma[row + xr],
+                    h = luma[rowDn + size_t(x)];
+                int mn4 = std::min(std::min(b, d), std::min(f, h)), mx4 = std::max(std::max(b, d), std::max(f, h));
+                float hitMin = float(std::min(mn4, e)) * (1.0f / 1020) * rcpMax[size_t(mx4)];
+                float hitMax = (1.0f - float(std::max(mx4, e)) * (1.0f / 1020)) * rcpMin[size_t(mn4)];
+                float lobe = std::min(std::max(-hitMin, hitMax), 0.0f) * kSharpness;   // <= 0
+                lobe = std::max(lobe, -kLimit);
+                int l = int(-lobe * 4096);   // 0..~670
+                int rcp = rcpLobe[size_t(l)];
+                uint32_t pb = in[rowUp + size_t(x)], pd = in[row + xl], pe = in[row + size_t(x)], pf = in[row + xr],
+                         ph = in[rowDn + size_t(x)];
+                uint32_t px = 0xFF000000u;
+                for (int sh = 16; sh >= 0; sh -= 8) {
+                    int sum = int((pb >> sh) & 255) + int((pd >> sh) & 255) + int((pf >> sh) & 255) + int((ph >> sh) & 255);
+                    int t = (((int((pe >> sh) & 255) << 12) - l * sum) >> 12) * rcp >> 12;
+                    px |= uint32_t(std::clamp(t, 0, 255)) << sh;
+                }
+                o[x] = px;
+            }
+        }
+    }
+    // Sharpened, the 320x200 picture is sharpened first and then enlarged: a tenth of the
+    // work of sharpening the enlarged one, and the bicubic smooths what the sharpening steps up.
+    std::vector<uint32_t> sharpSrc = std::vector<uint32_t>(size_t(kW) * kH);
+    const uint32_t* scale(const uint32_t* src, bool sharpened = false) {
+        if (!sharpened) return scaleOnly(src);
+        sharpen(src, kW, kH, sharpSrc.data());
+        return scaleOnly(sharpSrc.data());
+    }
+    const uint32_t* scaleOnly(const uint32_t* src) {
         for (int y = 0; y < kH; y++) {
             const uint32_t* r = src + size_t(y) * kW;
             int32_t* m = &mid[size_t(y) * kOutW * 3];
@@ -295,7 +355,7 @@ struct Mode {
     virtual bool handlesEscape() const { return false; }  // Esc goes to the mode instead of quitting
     // Enhanced fades: while fades() is on, a change of sceneKey() cross-fades the screen.
     virtual bool fades() const { return false; }
-    virtual bool smooth() const { return false; }   // enhanced: smooth scaling (SmoothScaler)
+    virtual int scaling() const { return 0; }   // enhanced: 1 smooth, 2 smooth and sharp (SmoothScaler)
     virtual std::string sceneKey() const { return ""; }
     bool quitRequested = false;
     virtual void render(Screen& s) = 0;
@@ -337,16 +397,18 @@ struct PlayOld : Mode {
     }
 };
 
-struct PlayHnm4 : Mode {
-    Hnm4 v;
+// An animation the game plays between scenes: its sound cues and timing come from the
+// A4\NAME.GLD file (0x11d69, 0x11f8f), whichever format the pictures are in.
+struct PlayAnim : Mode {
     std::string name;
     bool paused = false;
     CueTrack cues;
     bool haveCues = false;
     std::vector<std::shared_ptr<const Pcm>> sounds;  // by cue sound number - 1
     Mixer* mixer;
-    PlayHnm4(Bytes d, std::string n, const Resources& res, Mixer* m) : v(std::move(d)), name(std::move(n)), mixer(m) {
-        std::string gld = name.substr(0, name.rfind('.')) + ".GLD";
+    bool loop = true;      // false: stop at the last frame and set `finished`
+    bool finished = false;
+    PlayAnim(std::string n, const std::string& gld, const Resources& res, Mixer* m) : name(std::move(n)), mixer(m) {
         if (auto g = res.tryLoad(gld)) {
             try {
                 cues = readCueTrack(*g);
@@ -361,33 +423,14 @@ struct PlayHnm4 : Mode {
                 std::fprintf(stderr, "%s: %s\n", gld.c_str(), e.what());
             }
         }
-        v.next();
-        fireCues();
     }
-    void fireCues() {
+    void fireCues(uint32_t f) {   // f: the 0-based frame just shown
         if (!haveCues || !mixer) return;
-        uint32_t f = v.frameIndex() - 1;  // 0-based frame just shown
         for (auto& t : cues.tracks)
             for (auto& c : t)
                 if (c.frame == f && c.sound >= 1 && c.sound <= sounds.size())
                     mixer->play(sounds[c.sound - 1], c.volume);
     }
-    bool loop = true;      // false: stop at the last frame and set `finished`
-    bool finished = false;
-    void step() override {
-        if (paused || finished) return;
-        if (!v.next()) {
-            if (!loop) { finished = true; return; }
-            v.rewind();
-            v.next();
-        }
-        fireCues();
-        if (v.outOfRange() && !warnedRange) {   // tolerated, but worth knowing about
-            warnedRange = true;
-            std::fprintf(stderr, "%s: frame %u refers outside the picture (skipped)\n", name.c_str(), v.frameIndex());
-        }
-    }
-    bool warnedRange = false;
     // The game's timer runs at 200 Hz (PIT divisor 0x1745, 0x2556a). A frame waits `ticks`
     // ticks (0x2385b): 200 / rate (integer) from the cue file (0x11ddf, 0x11ea4); without one,
     // the last value set: 6 at start-up, 8 for the intro (0x11b3a).
@@ -397,6 +440,29 @@ struct PlayHnm4 : Mode {
         return defaultTicks;
     }
     double stepsPerSecond() const override { return 200.0 / ticksPerFrame(); }
+};
+
+struct PlayHnm4 : PlayAnim {
+    Hnm4 v;
+    PlayHnm4(Bytes d, std::string n, const Resources& res, Mixer* m)
+        : PlayAnim(n, n.substr(0, n.rfind('.')) + ".GLD", res, m), v(std::move(d)) {
+        v.next();
+        fireCues(v.frameIndex() - 1);
+    }
+    void step() override {
+        if (paused || finished) return;
+        if (!v.next()) {
+            if (!loop) { finished = true; return; }
+            v.rewind();
+            v.next();
+        }
+        fireCues(v.frameIndex() - 1);
+        if (v.outOfRange() && !warnedRange) {   // tolerated, but worth knowing about
+            warnedRange = true;
+            std::fprintf(stderr, "%s: frame %u refers outside the picture (skipped)\n", name.c_str(), v.frameIndex());
+        }
+    }
+    bool warnedRange = false;
     void key(SDL_Keycode k) override {
         if (k == SDLK_SPACE) paused = !paused;
         if (k == SDLK_RIGHT) { paused = true; if (!v.next()) { v.rewind(); v.next(); } }
@@ -410,6 +476,43 @@ struct PlayHnm4 : Mode {
         char fps[32];
         std::snprintf(fps, sizeof fps, "  %.1f fps", stepsPerSecond());
         return name + "  frame " + std::to_string(v.frameIndex()) + "/" + std::to_string(v.frameCount()) + fps +
+               (haveCues ? "  (with sound cues)" : "");
+    }
+};
+
+// An animation in the older HNM format, from AM\ (0x20ac1): the game's fallback when A4\NAME is
+// not an HNM4, and what it plays in the Spell Book and on the maps (0x11cc0) - the pages
+// turning. Its frames are drawn over the picture on screen, its cues are A4\NAME.GLD.
+struct PlayAm : PlayAnim {
+    Hnm h;
+    size_t frame = 0;
+    Screen shown;
+    PlayAm(Bytes d, std::string n, const Resources& res, Mixer* m, const Bytes& backdrop, const Palette& backPal)
+        : PlayAnim(n, "A4\\" + n.substr(n.find('\\') + 1, n.rfind('.') - n.find('\\') - 1) + ".GLD", res, m),
+          h(std::move(d)) {
+        if (backdrop.size() == shown.px.size()) shown.px = backdrop;
+        shown.pal = backPal;
+        shown.pal.merge(h.palette());
+        drawFrame();
+        fireCues(0);
+    }
+    void drawFrame() {
+        if (frame >= h.frameCount()) return;
+        Image im = h.frame(frame);
+        if (im.w) shown.blit(im.pixels.data(), im.x, im.y, im.w, im.h, !im.opaque && !im.fullScreen);
+    }
+    void step() override {
+        if (paused || finished) return;
+        if (frame + 1 >= h.frameCount()) {
+            if (!loop) { finished = true; return; }
+            frame = 0;
+        } else frame++;
+        drawFrame();
+        fireCues(uint32_t(frame));
+    }
+    void render(Screen& s) override { s = shown; }
+    std::string title() const override {
+        return name + "  frame " + std::to_string(frame + 1) + "/" + std::to_string(h.frameCount()) +
                (haveCues ? "  (with sound cues)" : "");
     }
 };
@@ -678,7 +781,7 @@ struct Walk : Mode {
 
     // Transition animation played before arriving somewhere.
     struct Pending { int location; int view; };
-    std::unique_ptr<PlayHnm4> anim;
+    std::unique_ptr<PlayAnim> anim;
     Pending pending{0, 0};
     std::vector<ScriptResult::Event> animQueue;  // animations / speech to play before arriving
     std::unique_ptr<Talk> talk;
@@ -995,17 +1098,31 @@ struct Walk : Mode {
             int a = animQueue.front().a;
             animQueue.erase(animQueue.begin());
             std::string file = world.animationFile(a);
-            auto data = file.empty() ? std::nullopt : res.tryLoad(file);
-            if (!data) { message = "(animation " + (file.empty() ? std::to_string(a) : file) + " not available)"; continue; }
+            // 0x21edb: A4\NAME if it is an HNM4, else the older AM\NAME (0x20ac1); in the Spell
+            // Book and on the maps only AM\NAME (0x11cc0).
+            bool special = world.specialPlace != 0;
+            auto data = file.empty() || special ? std::nullopt : res.tryLoad(file);
             try {
-                if (Hnm4::detect(*data)) {
+                if (data && Hnm4::detect(*data)) {
                     anim = std::make_unique<PlayHnm4>(std::move(*data), Resources::normalize(file), res, optSound ? mixer : nullptr);
+                    anim->loop = false;
+                    return;
+                }
+                std::string am = file.empty() ? file : "AM\\" + file.substr(3);
+                auto old = am.empty() ? std::nullopt : res.tryLoad(am);
+                if (old && !Hnm4::detect(*old)) {
+                    // drawn over the picture on screen: render() keeps it without the cursor
+                    { Screen tmp; render(tmp); }
+                    anim = std::make_unique<PlayAm>(std::move(*old), Resources::normalize(am), res, optSound ? mixer : nullptr,
+                                                    sceneShot, scenePal);
                     anim->loop = false;
                     return;
                 }
             } catch (std::exception& e) {
                 message = file + ": " + e.what();
+                continue;
             }
+            message = "(animation " + (file.empty() ? std::to_string(a) : file) + " not available)";
         }
         arrive(pending.location, pending.view);
         if (menuAfterAnim) { int p = menuAfterAnim; menuAfterAnim = 0; openMenu(p); }
@@ -1195,50 +1312,61 @@ struct Walk : Mode {
     bool optSteady = false;    // characters keep fighting (--steady-foes; see actors.h)
     bool optNoDamage = false;  // nothing lowers your life (--no-damage)
     bool optFade = false;      // cross-fades between scenes (--fade)
-    bool optSmooth2 = false;   // smooth scaling (--smooth-scaling; SmoothScaler)
-    struct PortOption { const char* name; const char* text; bool Walk::*flag; };
+    int optScaling = 0;        // 0 square pixels, 1 smooth, 2 smooth and sharp (SmoothScaler)
+    // An option is on/off (flag) or one of several values (choice, Enter steps through them).
+    struct PortOption {
+        const char* name;
+        const char* text;
+        bool Walk::*flag;
+        int Walk::*choice;
+        std::vector<const char*> values;
+    };
     static const std::vector<PortOption>& portOptions() {
         static const std::vector<PortOption> o = {
             {"Life and mana bars",
              "Bars at the top of the screen: your life (and mana with the Spell Book), and the "
-             "life of the character you fight.", &Walk::optBars},
+             "life of the character you fight.", &Walk::optBars, nullptr, {}},
             {"Steady characters",
              "A character that keeps side-stepping into walls beside you no longer forgets that "
              "it was fighting. In the original it can end up idle, never striking back, or frozen.",
-             &Walk::optSteady},
+             &Walk::optSteady, nullptr, {}},
             {"No damage",
              "Nothing lowers your life: blows, traps and deadly scripts leave it as it is. For "
-             "playing through without dying.", &Walk::optNoDamage},
+             "playing through without dying.", &Walk::optNoDamage, nullptr, {}},
             {"Fade between scenes",
              "Moving to another view, an animation or a conversation cross-fades the picture "
-             "instead of cutting.", &Walk::optFade},
-            {"Smooth scaling",
-             "The picture is enlarged with a smooth (bicubic) filter instead of square pixels, "
-             "softer at large window sizes.", &Walk::optSmooth2},
+             "instead of cutting.", &Walk::optFade, nullptr, {}},
+            {"Scaling",
+             "Square pixels as the original; smooth (bicubic); or smooth and sharp: then "
+             "sharpened where there is contrast, crisper without the blocks.",
+             nullptr, &Walk::optScaling, {"square pixels", "smooth", "smooth and sharp"}},
         };
         return o;
+    }
+    int portValue(const PortOption& o) const { return o.flag ? int(this->*o.flag) : this->*o.choice; }
+    void setPortValue(const PortOption& o, int v) {
+        if (o.flag) this->*o.flag = v != 0;
+        else this->*o.choice = std::clamp(v, 0, int(o.values.size()) - 1);
     }
     bool portMenu = false;
     int portSel = 0;
     std::string portFile() const { return saveDir + "/DLPORT.CFG"; }
+    static std::string portKeyName(const PortOption& o) {
+        std::string key = o.name;
+        for (auto& c : key) c = c == ' ' ? '_' : char(std::tolower(static_cast<unsigned char>(c)));
+        return key;
+    }
     void loadPortOptions() {
         std::ifstream in(portFile());
         std::string name;
         int v = 0;
         while (in >> name >> v)
-            for (const auto& o : portOptions()) {
-                std::string key = o.name;
-                for (auto& c : key) c = c == ' ' ? '_' : char(std::tolower(static_cast<unsigned char>(c)));
-                if (key == name) this->*o.flag = v != 0;
-            }
+            for (const auto& o : portOptions())
+                if (portKeyName(o) == name) setPortValue(o, v);
     }
     void savePortOptions() const {
         std::ofstream out(portFile());
-        for (const auto& o : portOptions()) {
-            std::string key = o.name;
-            for (auto& c : key) c = c == ' ' ? '_' : char(std::tolower(static_cast<unsigned char>(c)));
-            out << key << ' ' << (this->*o.flag ? 1 : 0) << '\n';
-        }
+        for (const auto& o : portOptions()) out << portKeyName(o) << ' ' << portValue(o) << '\n';
     }
     static constexpr int kPortTop = 34, kPortRow = 15;
     int portRowAt(int x, int y) const {
@@ -1248,8 +1376,8 @@ struct Walk : Mode {
     }
     void portToggle(int i) {
         if (i < 0 || i >= int(portOptions().size())) return;
-        bool& f = this->*portOptions()[size_t(i)].flag;
-        f = !f;
+        const PortOption& o = portOptions()[size_t(i)];
+        setPortValue(o, o.flag ? !portValue(o) : (portValue(o) + 1) % int(o.values.size()));
         world.noDamage = optNoDamage;
         savePortOptions();
     }
@@ -1269,7 +1397,8 @@ struct Walk : Mode {
         const auto& o = portOptions();
         for (size_t i = 0; i < o.size(); i++) {
             bool sel = int(i) == portSel;
-            std::string line = std::string(this->*o[i].flag ? "[x] " : "[ ] ") + o[i].name;
+            std::string line = o[i].flag ? std::string(portValue(o[i]) ? "[x] " : "[ ] ") + o[i].name
+                                         : std::string(o[i].name) + ": " + o[i].values[size_t(portValue(o[i]))];
             if (sel) font.drawLeft(s, line, 30, kPortTop + kPortRow * int(i), 63, 63, 63, 255);
             else font.drawLeft(s, line, 30, kPortTop + kPortRow * int(i), 40, 40, 44, 251);
             if (sel) font.drawLeft(s, ">", 18, kPortTop + kPortRow * int(i), 63, 52, 20, 252);
@@ -1283,7 +1412,7 @@ struct Walk : Mode {
         font.drawLeft(s, foot, (kW - font.widthOf(foot)) / 2, kH - 16, 32, 32, 36, 249);
     }
     bool fades() const override { return optFade; }
-    bool smooth() const override { return optSmooth2; }
+    int scaling() const override { return optScaling; }
     std::string sceneKey() const override {
         // Menus, the satchel and the port menu are not scenes: no fade into or out of them.
         if (portMenu || menuPage || showInventory) return "";
@@ -2849,7 +2978,8 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     std::string saveTo, saveDir;
     bool startMenu = false;
     bool barsOption = false;
-    bool steadyOption = false, noDamageOption = false, fadeOption = false, smoothScaleOption = false;
+    bool steadyOption = false, noDamageOption = false, fadeOption = false;
+    int scaleOption = 0;
     bool smoothOption = true;
     std::string gotoOption;   // --goto LOCATION[:VIEW]
     std::vector<int> giveOptions;   // --give OBJECT (with --goto)
@@ -2879,7 +3009,8 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             else if (a == "--steady-foes") steadyOption = true;
             else if (a == "--no-damage") noDamageOption = true;
             else if (a == "--fade") fadeOption = true;
-            else if (a == "--smooth-scaling") smoothScaleOption = true;
+            else if (a == "--smooth-scaling") scaleOption = 1;
+            else if (a == "--sharp-scaling") scaleOption = 2;
             else if (a == "--no-smooth") smoothOption = false;
             else if (a == "--goto") gotoOption = value();
             else if (a == "--give") giveOptions.push_back(std::atoi(value().c_str()));
@@ -3206,7 +3337,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             if (steadyOption) w->optSteady = true;
             if (noDamageOption) w->optNoDamage = true;
             if (fadeOption) w->optFade = true;
-            if (smoothScaleOption) w->optSmooth2 = true;
+            if (scaleOption) w->optScaling = scaleOption;
             if (!gotoOption.empty()) {   // --goto: a new game there, no intro or menu
                 int l = 0, v = 0;
                 std::string g = gotoOption, view;
@@ -3244,7 +3375,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             if (steadyOption) w->optSteady = true;
             if (noDamageOption) w->optNoDamage = true;
             if (fadeOption) w->optFade = true;
-            if (smoothScaleOption) w->optSmooth2 = true;
+            if (scaleOption) w->optScaling = scaleOption;
             w->optSmooth = smoothOption;
             if (holdObject) w->world.hold(holdObject);   // test: an object on the cursor
             if (startMenu) w->openMenu(1);
@@ -3301,8 +3432,8 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
         screen.toArgb(argb.data());
         if (fader.t >= 0) fader.frame(argb.data(), mode->sceneKey(), mode->fades(), 0);
         std::unique_ptr<SmoothScaler> big;
-        if (mode->smooth()) big = std::make_unique<SmoothScaler>();   // the shot as the window shows it
-        SDL_Surface* surf = big ? SDL_CreateRGBSurfaceWithFormatFrom(const_cast<uint32_t*>(big->scale(argb.data())),
+        if (mode->scaling()) big = std::make_unique<SmoothScaler>();   // the shot as the window shows it
+        SDL_Surface* surf = big ? SDL_CreateRGBSurfaceWithFormatFrom(const_cast<uint32_t*>(big->scale(argb.data(), mode->scaling() == 2)),
                                       SmoothScaler::kOutW, SmoothScaler::kOutH, 32, SmoothScaler::kOutW * 4, SDL_PIXELFORMAT_ARGB8888)
                                 : SDL_CreateRGBSurfaceWithFormatFrom(argb.data(), kW, kH, 32, kW * 4, SDL_PIXELFORMAT_ARGB8888);
         int rc = SDL_SaveBMP(surf, shot.c_str());
@@ -3375,7 +3506,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
         screen.toArgb(argb.data());
         fader.frame(argb.data(), mode->sceneKey(), mode->fades(), frameDt);
         SDL_RenderClear(ren);
-        if (mode->smooth()) {
+        if (mode->scaling()) {
             if (!scaler) scaler = std::make_unique<SmoothScaler>();
             if (!bigTex) {
                 bigTex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
@@ -3383,8 +3514,8 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
                 if (bigTex) SDL_SetTextureScaleMode(bigTex, SDL_ScaleModeLinear);
             }
         }
-        if (mode->smooth() && bigTex) {
-            SDL_UpdateTexture(bigTex, nullptr, scaler->scale(argb.data()), SmoothScaler::kOutW * 4);
+        if (mode->scaling() && bigTex) {
+            SDL_UpdateTexture(bigTex, nullptr, scaler->scale(argb.data(), mode->scaling() == 2), SmoothScaler::kOutW * 4);
             SDL_RenderCopy(ren, bigTex, nullptr, nullptr);
         } else {
             SDL_UpdateTexture(tex, nullptr, argb.data(), kW * 4);
@@ -3409,7 +3540,7 @@ int main(int argc, char** argv) { return dlviewMain(argc, argv, false, false); }
 // dragonlore: the game itself, as the original starts (the intro, then the main menu).
 //   dragonlore [--archive DRAGON1] [--archive DRAGON2] [--data DIR] [--save-dir DIR]
 //              [--scale N] [--fullscreen] [--bars] [--steady-foes] [--no-damage] [--fade]
-//              [--smooth-scaling]
+//              [--smooth-scaling | --sharp-scaling]
 // F1 opens the PORT menu of enhancements (not in the original): life and mana bars, steady
 // characters, no damage, fades between scenes, smooth scaling; the switches above turn them on.
 // --goto LOC[:VIEW]: a new game starting at that location (e.g. PONT, or PONT:5, or 3), with no

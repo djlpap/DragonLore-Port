@@ -410,6 +410,12 @@ per location (124):
   locations 121, 41 or 123 (`0x16ba8`) shows the plain dragon (cursor 8) and clears the holding
   flag (`0x1cafa2`), so hotspots show their own cursors and act as for an empty hand. The
   satchel corner does nothing there (`0x18b29`).
+- **Animations named by scripts** (`0x21edb`): `A4\NAME.HNM` is played if it is HNM4
+  (`0x20a61`), otherwise `AM\NAME.HNM`, an old-format HNM (`0x20ac1`); in the special places
+  (`0x11cc0`) `AM\` is used straight away. This is how the Spell Book turns its pages
+  (`AM\DISPELL.HNM` and the like, drawn over the page shown). Either way the sound cues come from
+  `A4\NAME.GLD` (`0x11f8f`, e.g. `SD\BOOK01.VOC`, `BOOK02.VOC`) and its rate gives the frame time,
+  200 / rate ticks (`0x11ddf`).
 - **The trial** (opcode 51, `0x14af0`; `COND.POR` 80 when global 29 is 9): the judge (dialogue
   character 8) calls, for each deed bit of global 39 that is clear, a witness: bit 0x10 character
   7, 0x02 17, 0x20 14, 0x01 13, 0x80 23 and 24, 0x40 16, 0x08 2, 0x100 5, 0x04 6, 0x200 4. Each
@@ -886,7 +892,7 @@ FABn: 4 bytes; FAB2+: 4 bytes; FAB3: u32
 |---|---|
 | root `*.KFG` | locations (pre-rendered viewpoints) |
 | `A4\*.HNM` + `*.GLD` | HNM4 location animations and cutscenes, plus their sound cue tracks |
-| `AM\*.HNM` | spell and level effects |
+| `AM\*.HNM` | spell and level effects, the Spell Book's page turns (old-format HNM) |
 | `AR\*.HNM` | weapons and armour (combat views) |
 | `MO\*.HNM` | characters and monsters |
 | `LE\*.VOC` + `*.PLS` | voice lines + lip-sync timing |

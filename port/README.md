@@ -57,7 +57,7 @@ or in an installed game's folder; it also looks at the root of drives D: to Z: f
 CD. Otherwise:
 ```
 dragonlore [--archive PATH/DRAGON1] [--archive PATH/DRAGON2] [--data DIR] [--save-dir DIR]
-           [--scale N] [--fullscreen] [--bars] [--steady-foes] [--no-damage] [--fade] [--smooth-scaling]
+           [--scale N] [--fullscreen] [--bars] [--steady-foes] [--no-damage] [--fade] [--smooth-scaling | --sharp-scaling]
            [--goto LOC[:VIEW]]
 ```
 Saves are `DRAGON.S1`..`DRAGON.S4` in the current folder (or `--save-dir`), in the game's own
@@ -80,6 +80,10 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   the 4:3 stretch) with a bicubic (Catmull-Rom) filter, then shown with linear filtering,
   instead of square pixels. The pictures are pre-rendered 3D rather than pixel art, so the
   pixel-art scalers (Scale2x, hqx, xBR) find little to work on; a bicubic suits them better.
+  **Smooth and sharp** (`--sharp-scaling`), the third choice of the same option, first sharpens
+  the 320x200 picture with a contrast-adaptive filter (after RCAS in AMD's FSR 1.0), so the
+  enlarged picture keeps its edges and texture without halos. Both run every frame (about 5-6 ms
+  a frame on one core) and need nothing prepared in advance.
 
 The switches turn an option on at the start, whatever the file says. Everything below about `walk` applies to the game.
 
@@ -139,6 +143,7 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   --no-damage   with walk (and dragonlore): enhanced: nothing lowers your life
   --fade        with walk (and dragonlore): enhanced: cross-fades between scenes
   --smooth-scaling with walk (and dragonlore): enhanced: bicubic scaling instead of square pixels
+  --sharp-scaling  with walk (and dragonlore): enhanced: the same, sharpened first
                 (all of these are also in the PORT menu, F1 in the game)
   --hold N      with walk: start holding object N
   F11, Alt+Enter   fullscreen on/off (dlview and dragonlore)
@@ -192,7 +197,7 @@ to put down or pick up an object, right-click to close. Your figure has five zon
 the game: drop a weapon on the right hand, a shield on the left, armour on the body and
 so on, or click a zone with an empty hand to take off what is there. Dropping an object
 on your head uses it: a potion restores life, the Spell Book opens at the spells you
-know (right-click to close it again); an object with no use there shows its name at the top.
+know (turning a page plays its animation and sound; right-click to close it again); an object with no use there shows its name at the top.
 Clicking your head with an empty hand (and nothing worn there) shows the game's stats screen:
 life and mana gauges and the balance between violence and wisdom; a click returns. Moving between locations needs
 `TMP.GAM` and the destination `.KFG`; doors and scripts need the `VARIABLE.*` and
