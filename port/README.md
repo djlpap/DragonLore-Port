@@ -57,7 +57,7 @@ or in an installed game's folder; it also looks at the root of drives D: to Z: f
 CD. Otherwise:
 ```
 dragonlore [--archive PATH/DRAGON1] [--archive PATH/DRAGON2] [--data DIR] [--save-dir DIR]
-           [--scale N] [--fullscreen] [--bars] [--steady-foes] [--no-damage] [--fade] [--smooth-scaling | --sharp-scaling]
+           [--scale N] [--fullscreen] [--bars] [--better-enemies] [--no-damage] [--fade] [--smooth-scaling | --sharp-scaling]
            [--goto LOC[:VIEW]]
 ```
 Saves are `DRAGON.S1`..`DRAGON.S4` in the current folder (or `--save-dir`), in the game's own
@@ -70,8 +70,8 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
 (the saves themselves stay the game's own format):
 - **Life and mana bars** (`--bars`): your life (and mana with the Spell Book) and the life of the
   character you fight, as bars at the top.
-- **Steady characters** (`--steady-foes`): a character that keeps side-stepping into walls beside
-  you no longer forgets it was fighting. In the original its stack of modes can fill up, and it
+- **Enemy improvements** (`--better-enemies`; `--steady-foes` still works): a character that
+  keeps side-stepping into walls beside you no longer forgets it was fighting. In the original its stack of modes can fill up, and it
   stays idle without striking back, or stands frozen (see FORMATS.md). A side-step into a wall
   is given up instead of going round, which in the original can freeze it on the spot.
 - **No damage** (`--no-damage`): blows, traps and deadly scripts leave your life as it is.
@@ -140,7 +140,7 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   locations     list every location: number, name, character, views
   objects       list every object's number and name
   --bars        with walk (and dragonlore): enhanced, not in the original: life and mana bars
-  --steady-foes with walk (and dragonlore): enhanced: characters don't lose their fight to blocked side-steps
+  --better-enemies with walk (and dragonlore): enhanced: characters don't go idle or freeze after blocked side-steps
   --no-damage   with walk (and dragonlore): enhanced: nothing lowers your life
   --fade        with walk (and dragonlore): enhanced: cross-fades between scenes
   --smooth-scaling with walk (and dragonlore): enhanced: bicubic scaling instead of square pixels

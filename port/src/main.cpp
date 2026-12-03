@@ -30,7 +30,7 @@
 //   F1 in the game opens the PORT menu of enhancements (not in the original, kept in
 //   DLPORT.CFG next to the saves); these switch them on from the command line:
 //   --bars        (walk, game) life and mana bars
-//   --steady-foes (walk, game) a character doesn't lose its fight to blocked side-steps
+//   --better-enemies (walk, game) enemy improvements: no idle or frozen characters (old name --steady-foes)
 //   --no-damage   (walk, game) nothing lowers your life
 //   --fade        (walk, game) cross-fades between scenes
 //   --smooth-scaling (walk, game) the picture enlarged with a bicubic filter
@@ -1337,9 +1337,10 @@ struct Walk : Mode {
             {"Life and mana bars",
              "Bars at the top of the screen: your life (and mana with the Spell Book), and the "
              "life of the character you fight.", &Walk::optBars, nullptr, {}},
-            {"Steady characters",
-             "A character that keeps side-stepping into walls beside you no longer forgets that "
-             "it was fighting. In the original it can end up idle, never striking back, or frozen.",
+            {"Enemy improvements",
+             "Fixes for the original's fighting characters: one that keeps side-stepping into walls "
+             "beside you no longer forgets that it was fighting (and stays idle, never striking "
+             "back) or freezes on the spot.",
              &Walk::optSteady, nullptr, {}},
             {"No damage",
              "Nothing lowers your life: blows, traps and deadly scripts leave it as it is. For "
@@ -1371,9 +1372,11 @@ struct Walk : Mode {
         std::ifstream in(portFile());
         std::string name;
         int v = 0;
-        while (in >> name >> v)
+        while (in >> name >> v) {
+            if (name == "steady_characters") name = "enemy_improvements";   // its earlier name
             for (const auto& o : portOptions())
                 if (portKeyName(o) == name) setPortValue(o, v);
+        }
     }
     void savePortOptions() const {
         std::ofstream out(portFile());
@@ -1702,6 +1705,18 @@ struct Walk : Mode {
             std::string keep = message;
             loadActor();
             if (message.empty()) message = keep;
+        } else if (actor && want && world.monsterType(locNumber) != actor->type) {
+            // Opcode 27 changed who is here (0x153a7): the game loads the new type's MO\ file
+            // and header (0x141df) but keeps the character where it is and what it is doing.
+            int type = world.monsterType(locNumber);
+            if (size_t(type) <= world.monsterTypeRecords.size()) {
+                if (auto data = res.tryLoad("MO\\" + world.monsterTypes[size_t(type - 1)])) {
+                    try {
+                        actorHnm = std::make_unique<Hnm>(std::move(*data));
+                        actor->type = type;
+                    } catch (std::exception& e) { message = world.monsterTypes[size_t(type - 1)] + ": " + e.what(); }
+                } else message = "(MO\\" + world.monsterTypes[size_t(type - 1)] + " not available)";
+            }
         }
         if (world.requestPath) {   // opcode 15 (0x1568a, 0x13290): to the first point of the new path
             int p = world.requestPath;
@@ -1861,8 +1876,8 @@ struct Walk : Mode {
         actorSound();
         if (std::getenv("DLVIEW_ACTORLOG")) {
             Camera c = camera();
-            std::fprintf(stderr, "actor: tick %d mode %d state %d counter %d at %d,%d to %d,%d facing %d near %d stack %zu life %d | cam %d,%d\n",
-                         int(tick), actor->mode, actor->state, actor->counter, actor->x, actor->z, actor->tx, actor->tz,
+            std::fprintf(stderr, "actor: tick %d type %d mode %d state %d counter %d at %d,%d to %d,%d facing %d near %d stack %zu life %d | cam %d,%d\n",
+                         int(tick), actor->type, actor->mode, actor->state, actor->counter, actor->x, actor->z, actor->tx, actor->tz,
                          actor->facing, int(actor->near), actor->stack.size(), Foe::of(world, locNumber).life,
                          int(int16_t(uint16_t(c.x))), int(int16_t(uint16_t(c.z))));
         }
@@ -3017,7 +3032,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             else if (a == "--save-dir") saveDir = value();
             else if (a == "--menu") startMenu = true;
             else if (a == "--bars") barsOption = true;
-            else if (a == "--steady-foes") steadyOption = true;
+            else if (a == "--better-enemies" || a == "--steady-foes") steadyOption = true;
             else if (a == "--no-damage") noDamageOption = true;
             else if (a == "--fade") fadeOption = true;
             else if (a == "--smooth-scaling") scaleOption = 1;
@@ -3550,10 +3565,10 @@ int main(int argc, char** argv) { return dlviewMain(argc, argv, false, false); }
 #include <filesystem>
 // dragonlore: the game itself, as the original starts (the intro, then the main menu).
 //   dragonlore [--archive DRAGON1] [--archive DRAGON2] [--data DIR] [--save-dir DIR]
-//              [--scale N] [--fullscreen] [--bars] [--steady-foes] [--no-damage] [--fade]
+//              [--scale N] [--fullscreen] [--bars] [--better-enemies] [--no-damage] [--fade]
 //              [--smooth-scaling | --sharp-scaling]
-// F1 opens the PORT menu of enhancements (not in the original): life and mana bars, steady
-// characters, no damage, fades between scenes, smooth scaling; the switches above turn them on.
+// F1 opens the PORT menu of enhancements (not in the original): life and mana bars, enemy
+// improvements, no damage, fades between scenes, smooth scaling; the switches above turn them on.
 // --goto LOC[:VIEW]: a new game starting at that location (e.g. PONT, or PONT:5, or 3), with no
 //   intro; save from the game menu and the save works in the original too.
 // With no --archive or --data it looks for DRAGON1 and DRAGON2 next to the program, in the

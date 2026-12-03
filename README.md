@@ -58,8 +58,8 @@ Done:
   characters' sound effects (`SD\*.SND`, cued per animation frame), the zoom when leaving a
   location forward and the jolt when you are hurt.
 - Enhancements in the PORT menu (F1; off by default, not in the original, kept in `DLPORT.CFG`):
-  life and mana bars (`--bars`), steady characters that don't lose their fight to blocked
-  side-steps (`--steady-foes`), no damage (`--no-damage`), fades between scenes (`--fade`) and
+  life and mana bars (`--bars`), enemy improvements, so characters don't go idle or freeze
+  after blocked side-steps (`--better-enemies`), no damage (`--no-damage`), fades between scenes (`--fade`) and
   smooth scaling, plain (`--smooth-scaling`) or sharpened (`--sharp-scaling`).
 - `dragonlore`, the game itself: it starts like the original (intro, main menu) and finds the
   CD archives on its own.

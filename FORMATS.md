@@ -740,12 +740,16 @@ within its reach (type +0xd, 800) of the camera on both axes (`0x1370e`), then t
   pushes itself, then mode 4), fills the stack with {4, 9} pairs. Then a blow no longer saves
   "fighting": after the hurt animation it pops back to idle and never attacks. If you step away,
   it pops onto a stuck entry and stands still until you come back (seen in CAT2 with the
-  skeleton). The port's `--steady-foes` (enhanced, off by default) drops the oldest entry instead,
+  skeleton). The port's enemy improvements (`--better-enemies`, enhanced, off by default) drops the oldest entry instead,
   and makes a step that gets stuck beside you pop back to what it was doing.
   A second trap: a side-step (mode 3) into a blocked cell goes round (push, mode 8), but mode 8
   pops at once while you are near (`0x13ad2`), back to the same blocked step, so the character
-  stands frozen in its walk pose for good (seen in BAR1 with the GRUE). `--steady-foes` gives up
+  stands frozen in its walk pose for good (seen in BAR1 with the GRUE). The enemy improvements give up
   such a step instead, back to the fight.
+- **Changing the character** (opcode 27, `0x153a7`): when the type differs from the loaded one,
+  the new type's `MO\` file and header are loaded (`0x141df`, `0x2030b`) but the character keeps
+  its place and what it is doing. In BAR1 the DIAK (25) becomes the GRUE (11) this way after
+  animation 219.
 - **Before the mode**: at life 0 (and not dying) the stack is emptied, mode 5, state 12
   (`0x13856`). A blow that reached it (`0x1cafa9` = 1, set by a swing that struck, a thrown
   object, or a spell) is handled unless it is busy in mode 5 (other than drawing or putting away
