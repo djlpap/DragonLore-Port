@@ -253,7 +253,14 @@ print the same blow-by-blow report.
   drawn at y 170, x 5 + 38·k (`0x17c05`), from `MN\ARUNE01..03.SPR` (bank k for the k-th rune
   chosen; each bank has 4 runes × 10 frames of a flip, palette 64..94). Clicking a rune costs 5 mana
   (+0x27) and records symbol k + 1; the bar flips (frames 0..9, switching to the next bank at frame
-  5, `0x17ba3`). A click elsewhere (`0x1768d`) looks up the spell (`0x17706`): spell n (TMP.GAM
+  5, `0x17ba3`). The runes chosen so far are drawn top left, at y 5, x 5 + 38·i, each from its own
+  bank at flip frame 0 (`0x17cae`). The bar's phase (`0x1ca690`, table `0x1c4259`): 0 / 2 / 4
+  waiting for the 1st / 2nd / 3rd rune (saving the phase and bank in `0x1ca696` / `0x1ca698`), 1 /
+  3 / 5 flipping; at frame 5 of the third flip it goes to 6: the bar is gone, only the chosen
+  runes are drawn, and runes can't be clicked (`0x1ca447`) until the cast. A rune clicked while
+  the bar flips still costs 5 mana but is not kept: the flip ends at once (phase = saved + 2,
+  bank = saved + 1). Taking up the Spell Book (`0x1809e`, also on loading) starts it afresh.
+  A click elsewhere (`0x1768d`) looks up the spell (`0x17706`): spell n (TMP.GAM
   order) needs bit b of script global 15 and runes r1 r2 r3:
 
   | n | spell | bit | runes |   | n | spell | bit | runes |

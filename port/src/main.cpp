@@ -796,6 +796,7 @@ struct Walk : Mode {
             swing = Swing();
             splash = Splash();
             cast = SpellCast();
+            runeWeapon = -1;   // 0x1809e again for the loaded weapon
             showInventory = searching = playerDead = false;
             locNumber = 0;
             loadLocation(kfg);
@@ -934,6 +935,20 @@ struct Walk : Mode {
     // Magic (combat.h): the rune bar, the runes chosen so far, and a spell on its way.
     std::vector<std::unique_ptr<SpriteBank>> runeBanks;   // MN\\ARUNE01..03.SPR: the runes for symbols 1..3
     int runeSlot = 0, runeFlip = 0;                       // 0x1ca68e, 0x1ca694
+    // 0x1ca690 (table 0x1c4259): 0 / 2 / 4 waiting for the 1st / 2nd / 3rd rune, 1 / 3 / 5 the
+    // bar flipping to the next set, 6 three runes chosen (the bar is gone until the cast).
+    int runePhase = 0;
+    int runeWeapon = -1;   // the weapon class the bar was last set up for
+    int runeSavedPhase = 0, runeSavedSlot = 0;            // 0x1ca696, 0x1ca698
+    void syncRuneWeapon() {   // 0x1809e: taking up the Spell Book starts the bar afresh
+        if (world.weaponClass == runeWeapon) return;
+        runeWeapon = world.weaponClass;
+        if (magic()) resetRunes();
+    }
+    void resetRunes() {                                   // 0x17b26 / 0x1810a
+        runes[0] = runes[1] = runes[2] = 0;
+        runeSlot = runeFlip = runePhase = runeSavedPhase = runeSavedSlot = 0;
+    }
     int runes[3] = {0, 0, 0};                             // 0x1ca684..688
     SpellCast cast;
     std::unique_ptr<Hnm> spellHnm;
@@ -952,6 +967,7 @@ struct Walk : Mode {
     }
     // The 4 runes at y 170, x 5 + 38 k (0x17c05); each bank has 10 flip frames per rune.
     const Sprite* runeSprite(int k) const {
+        if (runePhase >= 6) return nullptr;   // 0x179c9: no bar once three runes are chosen
         if (size_t(runeSlot) >= runeBanks.size() || !runeBanks[size_t(runeSlot)]) return nullptr;
         const SpriteBank& b = *runeBanks[size_t(runeSlot)];
         size_t i = size_t(k * 10 + runeFlip);
@@ -963,21 +979,35 @@ struct Walk : Mode {
                 return k;
         return -1;
     }
+    // The runes chosen so far, top left at y 5, x 5 + 38 i, each from its own set at flip
+    // frame 0; up to the first empty one (0x17cae).
+    const Sprite* chosenRune(int i) const {
+        if (i < 0 || i > 2 || !runes[i] || size_t(i) >= runeBanks.size() || !runeBanks[size_t(i)]) return nullptr;
+        const SpriteBank& b = *runeBanks[size_t(i)];
+        size_t f = size_t((runes[i] - 1) * 10);
+        return f < b.size() ? &b[f] : nullptr;
+    }
     // 0x175fa: a rune costs 5 mana and fills the next symbol; the bar flips to the next set.
+    // Clicked while the bar is flipping, the flip ends at once and the rune is not kept (the
+    // mana is still spent).
     void pickRune(int k) {
-        if (runeFlip) return;
         if (world.mana < 5) { say("not enough mana"); return; }
         world.mana -= 5;
+        if (runeFlip) {
+            runePhase = runeSavedPhase + 2;
+            runeSlot = runeSavedSlot + 1;
+            runeFlip = 0;
+            return;
+        }
         runes[runeSlot] = k + 1;
-        runeFlip = 1;
+        runePhase++;
         say("rune " + std::to_string(k + 1) + " (" + std::to_string(runes[0]) + " " + std::to_string(runes[1]) + " " +
             std::to_string(runes[2]) + ")");
     }
     // 0x1768d: a click away from the runes casts the spell the runes spell out, if known.
     void castSpell() {
         int n = recogniseSpell(world, runes[0], runes[1], runes[2]);
-        runes[0] = runes[1] = runes[2] = 0;
-        runeSlot = runeFlip = 0;
+        resetRunes();
         if (!n) { say("the runes make no spell you know"); return; }
         if (!paySpell(rng, world, n)) { say("not enough mana for " + world.spells[size_t(n - 1)].name.substr(0, 4)); return; }
         spellHnm.reset();
@@ -989,9 +1019,21 @@ struct Walk : Mode {
         say("casting " + world.spells[size_t(n - 1)].name.substr(0, 4));
     }
     void magicTick(bool runeDue) {
-        if (runeFlip && runeDue) {   // 0x17ba3, every 8 ticks
-            if (++runeFlip == 5) runeSlot = std::min(runeSlot + 1, 2);
-            if (runeFlip >= 10) runeFlip = 0;
+        syncRuneWeapon();
+        if (magic() && !world.specialPlace) {   // 0x17951
+            if (runePhase < 6 && runePhase % 2 == 0) {   // 0x17976: waiting for a rune
+                runeSavedPhase = runePhase;
+                runeSavedSlot = runeSlot;
+                runeFlip = 0;
+            } else if (runePhase < 6 && runeDue) {       // 0x17ba3, every 8 ticks: the flip
+                int f = runeFlip + 1;
+                bool done = false;
+                if (f == 5 && ++runeSlot >= 3) { runeSlot = 2; runePhase++; done = true; }   // to 6
+                if (!done) {
+                    if (f >= 10) { f = 0; runePhase++; }
+                    runeFlip = f;
+                }
+            } else if (runePhase == 6) runeSlot = 0;     // 0x179c9
         }
         if (!cast.active()) return;
         int n = cast.spell;
@@ -1548,8 +1590,7 @@ struct Walk : Mode {
         swing = Swing();
         splash = Splash();
         cast = SpellCast();
-        runes[0] = runes[1] = runes[2] = 0;
-        runeSlot = runeFlip = 0;
+        resetRunes();
         loadLocation(file);
         go(0);
         say("new game");
@@ -1982,6 +2023,7 @@ struct Walk : Mode {
         // The left button moves and interacts; the right one fights and casts (rightClick).
         if (magic()) {   // choosing the runes (0x175fa)
             loadRunes();
+            syncRuneWeapon();
             if (int k = runeAt(x, y); k >= 0 && !cast.active()) { pickRune(k); return; }
         }
         // 0x19269 / 0x192df / 0x13754: over a character of a type that talks (table 0x1c4469),
@@ -2102,6 +2144,11 @@ struct Walk : Mode {
             for (int k = 0; k < 4; k++)
                 if (const Sprite* sp = runeSprite(k))
                     s.blit(sp->pixels.data(), 5 + 38 * k, 170, sp->w, sp->h, true);
+            for (int i = 0; i < 3; i++) {   // 0x17cae: the runes chosen, top left
+                const Sprite* sp = chosenRune(i);
+                if (!sp) break;
+                s.blit(sp->pixels.data(), 5 + 38 * i, 5, sp->w, sp->h, true);
+            }
         }
         // Life bars while fighting: yours on the left, the character's on the right.
         if (optBars && !showInventory && actor && (actor->fighting() || actor->state == 12 || hurtFlash > 0 || world.life < world.maxLife)) {
