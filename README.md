@@ -57,7 +57,10 @@ Done:
 - The stats screen (click your head in the satchel with an empty hand), object names on screen,
   characters' sound effects (`SD\*.SND`, cued per animation frame), the zoom when leaving a
   location forward and the jolt when you are hurt.
-- Enhancement (off by default, not in the original): life and mana bars (F2, or `--bars`).
+- Enhancements in the PORT menu (F1; off by default, not in the original, kept in `DLPORT.CFG`):
+  life and mana bars (`--bars`), steady characters that don't lose their fight to blocked
+  side-steps (`--steady-foes`), no damage (`--no-damage`), and Myst-like fades between scenes
+  (`--fade`).
 - `dragonlore`, the game itself: it starts like the original (intro, main menu) and finds the
   CD archives on its own.
 - `dlview`, which plays videos, lets you walk around a location, and browses sprites and sounds.
