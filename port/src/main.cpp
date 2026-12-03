@@ -1224,8 +1224,13 @@ struct Walk : Mode {
                 auto old = am.empty() ? std::nullopt : res.tryLoad(am);
                 if (old && !Hnm4::detect(*old)) {
                     // In the special places the destination is loaded first (0x11cc0: 0x1c70a,
-                    // 0x24a3f), so a Spell Book page turn curls over the new page.
-                    if (special && !arrivedEarly) { arrive(pending.location, pending.view); arrivedEarly = true; }
+                    // 0x24a3f) when its view is not before the one left (0x1ca830, kept by
+                    // opcode 37 at 0x150ca): a Spell Book page turned forward curls away over
+                    // the new page; turned back, the page left stays under the one curling in.
+                    if (special && !arrivedEarly && int(node) + 1 <= pending.view) {
+                        arrive(pending.location, pending.view);
+                        arrivedEarly = true;
+                    }
                     // drawn over the picture on screen: render() keeps it without the cursor
                     { Screen tmp; render(tmp); }
                     anim = std::make_unique<PlayAm>(std::move(*old), Resources::normalize(am), res, optSound ? mixer : nullptr,

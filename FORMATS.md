@@ -441,8 +441,11 @@ per location (124):
   200 / rate ticks (`0x11ddf`). Before each `AM\` frame the clean scene (`0x597f0`) is copied to the work
   screen (`0x497f0`, `0x233fc`) and the frame is drawn over it with colour 0 transparent
   (`0x23c20`), so a frame never shows what the previous one drew. In the special places the destination
-  view is loaded before the animation (`0x11cc0` calls `0x1c70a` and `0x24a3f` first), so the
-  Spell Book's page curls over the new page, whose name shows as the curl passes.
+  view is loaded before the animation (`0x11cc0` calls `0x1c70a` and `0x24a3f` first) when it is not
+  before the view left (`0x1ca830`, which opcode 37 keeps at `0x150ca`): turning a Spell Book page
+  forward, the old page (all `AM\NAME.HNM` holds, e.g. `DISPELL`) curls away over the new one;
+  turning back, `NAMER.HNM` (the same frames reversed) curls the earlier page in over the one left,
+  and the move comes after.
 - **The trial** (opcode 51, `0x14af0`; `COND.POR` 80 when global 29 is 9): the judge (dialogue
   character 8) calls, for each deed bit of global 39 that is clear, a witness: bit 0x10 character
   7, 0x02 17, 0x20 14, 0x01 13, 0x80 23 and 24, 0x40 16, 0x08 2, 0x100 5, 0x04 6, 0x200 4. Each
