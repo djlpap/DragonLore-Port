@@ -454,6 +454,10 @@ u16 n_characters (29), then per character (numbered as the TMP.GAM heads):
   mouth; frame = first + (variant ? count × (variant − 1) : 0) + counter − 1, where the counter
   cycles 0..count−1 and is reset for mouth 2. For `DADY0001.LIP` (45 frames) the largest
   possible frame is exactly 44.
+- Each head frame is a whole head, not a mouth patch: the loop (`0x1269b`) decodes only the
+  current frame into the work screen (`0x16658`), then puts the scene back wherever that frame
+  has a colour below 16 (`0x2343c`). The head moves a little between frames, so drawing the
+  first frame underneath would leave its outline (the ears) around the others.
 - Talking to characters is in the monster click scripts (`CONDCLIC.MON`, same format as the
   other `COND` files): script 1 is the farmer, who says line 1, 2, … depending on global 5.
 - During a conversation the scene stays behind the head in black and white (the head's frames

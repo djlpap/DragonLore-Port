@@ -750,8 +750,23 @@ struct Talk : Mode {
         }
         if (head) {
             s.pal.merge(head->palette());
-            if (base.w) s.blit(base.pixels.data(), base.x, base.y, base.w, base.h, behind);
-            if (mouth.w) s.blit(mouth.pixels.data(), mouth.x, mouth.y, mouth.w, mouth.h, behind || !mouth.fullScreen);
+            // Only the current frame is drawn (0x16658), each one a whole head: drawing the first
+            // frame under it would leave its outline (the ears) around a head that has moved.
+            // The scene then shows through colours 0..15 (0x2343c), not only colour 0.
+            const Image& f = mouth.w ? mouth : base;
+            if (f.w) {
+                if (behind) {
+                    for (int y = 0; y < f.h; y++) {
+                        int sy = f.y + y;
+                        if (sy < 0 || sy >= kH) continue;
+                        for (int x = 0; x < f.w; x++) {
+                            int sx = f.x + x;
+                            uint8_t c = f.pixels[size_t(y) * size_t(f.w) + size_t(x)];
+                            if (sx >= 0 && sx < kW && c >= 0x10) s.px[size_t(sy) * kW + size_t(sx)] = c;
+                        }
+                    }
+                } else s.blit(f.pixels.data(), f.x, f.y, f.w, f.h, !f.fullScreen && &f == &mouth);
+            }
         }
         // The subtitle at the top of the screen, in yellow, as in the game.
         if (subtitles) font.drawAt(s, text, 4, 63, 63, 0);
