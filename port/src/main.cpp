@@ -35,6 +35,7 @@
 //   --fade        (walk, game) cross-fades between scenes
 //   --smooth-scaling (walk, game) the picture enlarged with a bicubic filter
 //   --sharp-scaling  (walk, game) the same, then sharpened
+//   --touch       (walk, game) touch controls (the left button too)
 //     spr NAME      browse a sprite bank (.SPR, or CURSOR.BIN)
 //     sound NAME    play a .VOC / .MUS file or every sound in a .SND bank
 //   --shot FILE.bmp --after N   render N steps without a window, save a screenshot, exit
@@ -42,6 +43,8 @@
 //   --key NAME    (with --shot) press a key first, e.g. Right, PageDown; may be repeated
 //   --wait N      (with --shot) run N steps between the clicks and keys
 //   --rclick X,Y  (with --shot) right-click at X,Y
+//   --tap X,Y / --dtap X,Y / --press X,Y (with --shot, --touch) a tap, double tap, hold
+//   --swipe X,Y,X2,Y2 / --drag X,Y,X2,Y2 (with --shot, --touch) a swipe; a hold, then a drag
 //
 // Keys: Esc quit, Space pause, Left/Right previous/next (frame, node, sprite page),
 //       O toggle overlays (loc), T toggle transparency, A toggle accumulate (old HNM).
@@ -377,6 +380,15 @@ struct Mode {
     virtual void mouseMove(int, int) {}   // screen coordinates, 320x200
     virtual void click(int, int) {}
     virtual void rightClick(int, int) {}
+    // Enhanced touch controls: while gestures() is on, the left button (or a finger) goes to
+    // the pointer calls instead of click(); ms is a clock in milliseconds.
+    virtual bool gestures() const { return false; }
+    virtual void pointerDown(int, int, uint32_t) {}
+    virtual void pointerMove(int, int, uint32_t) {}
+    virtual void pointerUp(int, int, uint32_t) {}
+    virtual void pointerTick(uint32_t) {}
+    virtual void secondFinger() {}
+    virtual void touchInput(bool) {}   // the last input came from a finger (no cursor drawn)
     virtual bool ownsCursor() const { return false; }  // hide the system cursor
     virtual bool handlesEscape() const { return false; }  // Esc goes to the mode instead of quitting
     // Enhanced fades: while fades() is on, a change of sceneKey() cross-fades the screen.
@@ -1404,6 +1416,7 @@ struct Walk : Mode {
     bool optNoDamage = false;  // nothing lowers your life (--no-damage)
     bool optFade = false;      // cross-fades between scenes (--fade)
     int optScaling = 0;        // 0 square pixels, 1 smooth, 2 smooth and sharp (SmoothScaler)
+    bool optTouch = false;     // touch controls: taps, holds, drags and swipes (--touch)
     // An option is on/off (flag) or one of several values (choice, Enter steps through them).
     struct PortOption {
         const char* name;
@@ -1432,6 +1445,11 @@ struct Walk : Mode {
              "Square pixels as the original; smooth (bicubic); or smooth and sharp: then "
              "sharpened where there is contrast, crisper without the blocks.",
              nullptr, &Walk::optScaling, {"square pixels", "smooth", "smooth and sharp"}},
+            {"Touch controls",
+             "Tap: move, take, use; again: into the satchel. Hold and drag: carry an object. "
+             "Swipe: strike (or cast). Hold: right button. Top corners: satchel, menu (hold: "
+             "this one).",
+             &Walk::optTouch, nullptr, {}},
         };
         return o;
     }
@@ -1466,7 +1484,7 @@ struct Walk : Mode {
     int portRowAt(int x, int y) const {
         (void)x;
         int r = (y - kPortTop + 2) / kPortRow;
-        return y >= kPortTop - 2 && r >= 0 && r < int(portOptions().size()) ? r : -1;
+        return y >= kPortTop - 2 && y < kH - 22 && r >= 0 && r < int(portOptions().size()) ? r : -1;
     }
     void portToggle(int i) {
         if (i < 0 || i >= int(portOptions().size())) return;
@@ -1502,7 +1520,8 @@ struct Walk : Mode {
             font.drawLeft(s, row, (kW - font.widthOf(row)) / 2, y, 50, 50, 54, 250);
             y += 12;
         }
-        std::string foot = "Up/Down, Enter or click: switch. F1 or Esc: back.";
+        std::string foot = optTouch ? "Tap an option: switch it. Tap here: back."
+                                    : "Up/Down, Enter or click: switch. F1 or Esc: back.";
         font.drawLeft(s, foot, (kW - font.widthOf(foot)) / 2, kH - 16, 32, 32, 36, 249);
     }
     bool fades() const override { return optFade; }
@@ -2474,7 +2493,11 @@ struct Walk : Mode {
     bool handlesEscape() const override { return true; }
     void click(int x, int y) override {
         mx = x; my = y;
-        if (portMenu) { if (int r = portRowAt(x, y); r >= 0) { portSel = r; portToggle(r); } return; }
+        if (portMenu) {
+            if (y >= kH - 22) portMenu = false;   // the footer: back
+            else if (int r = portRowAt(x, y); r >= 0) { portSel = r; portToggle(r); }
+            return;
+        }
         world.noDamage = optNoDamage;
         if (talk) { talk->click(x, y); if (talk->done) { talk.reset(); nextAnimation(); } return; }
         if (anim) { finishAnimation(true); return; }  // click skips
@@ -2679,6 +2702,7 @@ struct Walk : Mode {
     }
     // The animated cursor sprite (colours 1..15) at the mouse.
     void drawCursor(Screen& s, int c) const {
+        if (optTouch && fingerInput) return;   // touch: no pointer to show (a carried object still is)
         if (c < 0 || c >= kCursorCount || !cursors[size_t(c)]) c = kDefault;
         if (!cursors[size_t(c)] || cursors[size_t(c)]->size() == 0) return;
         const SpriteBank& bank = *cursors[size_t(c)];
@@ -2939,6 +2963,128 @@ struct Walk : Mode {
         if (armed() && !swing.active() && Swing::start(world, x, y, swing)) message.clear();
     }
 
+    // ---- Touch controls (enhanced, the PORT menu). One finger, or the left button:
+    //   tap: a click. Tapping again at once where an object was just taken puts it in the
+    //   satchel. Top-left corner: the satchel (closes it too); top-right: the game menu.
+    //   hold on an object, then drag: carry it, and let go where it goes (a click there).
+    //   hold elsewhere: the right button (drops, leaves a map, closes the satchel);
+    //   on the top-right corner: the PORT menu.
+    //   swipe: a blow toward that side (a right-click in the weapon's zone there,
+    //   0x18385), or with the Spell Book the runes chosen are cast.
+    //   two fingers: the right button.
+    struct Pointer {
+        bool down = false, moved = false, holding = false, dragging = false, took = false, multi = false;
+        int x0 = 0, y0 = 0, x = 0, y = 0;
+        uint32_t t0 = 0;
+    } ptr;
+    uint32_t lastTapMs = 0;
+    int lastTapX = -100, lastTapY = -100;
+    bool lastTapTook = false, fingerInput = false;
+    static constexpr int kTapSlop = 8, kSwipeMin = 24;
+    static constexpr uint32_t kHoldMs = 400, kDoubleTapMs = 400, kSwipeMs = 700;
+    bool gestures() const override { return optTouch; }
+    void touchInput(bool f) override { fingerInput = f; }
+    bool inScene() const { return !portMenu && !menuPage && !talk && !anim && !playerDead && !zooming(); }
+    static bool topLeft(int x, int y) { return x < 0x30 && y < 0x20; }
+    static bool topRight(int x, int y) { return x >= kW - 0x30 && y < 0x20; }
+    // What a hold may start carrying: an object lying here, or anything in the satchel.
+    bool carriable(int x, int y) const {
+        if (!inScene() || world.held) return false;
+        if (showInventory) return !statsScreen && satchelText < 0;
+        if (droppedUnder(x, y) >= 0) return true;
+        const Hotspot* h = hotspotAt(x, y);
+        return h && h->kind() == Hotspot::kObject && h->cursor == kTake && world.objectState(h->entry()) == 3;
+    }
+    void pointerDown(int x, int y, uint32_t ms) override {
+        ptr = Pointer();
+        ptr.down = true;
+        ptr.x0 = ptr.x = x; ptr.y0 = ptr.y = y;
+        ptr.t0 = ms;
+        mouseMove(x, y);
+    }
+    void pointerMove(int x, int y, uint32_t ms) override {
+        mouseMove(x, y);
+        if (!ptr.down) return;
+        ptr.x = x; ptr.y = y;
+        if (std::abs(x - ptr.x0) > kTapSlop || std::abs(y - ptr.y0) > kTapSlop) ptr.moved = true;
+        pointerTick(ms);
+    }
+    void pointerTick(uint32_t ms) override {
+        if (!ptr.down || ptr.moved || ptr.holding || ptr.multi || ms - ptr.t0 < kHoldMs) return;
+        ptr.holding = true;
+        if (inScene() && world.held) ptr.dragging = true;   // carry what is in hand already
+        else if (carriable(ptr.x0, ptr.y0)) {
+            click(ptr.x0, ptr.y0);
+            ptr.dragging = ptr.took = world.held != 0;
+        }
+    }
+    void secondFinger() override { if (ptr.down) ptr.multi = true; }
+    void pointerUp(int x, int y, uint32_t ms) override {
+        if (!ptr.down) return;
+        pointerMove(x, y, ms);
+        Pointer p = ptr;
+        ptr = Pointer();
+        if (p.multi) { rightClick(p.x0, p.y0); return; }
+        if (p.dragging && (p.moved || p.took)) {   // let go: a click where it was carried to,
+            if (!p.moved) return;                  // into the satchel on its corner, or down
+            if (inScene() && !showInventory && !world.specialPlace && world.held) {   // on bare ground
+                if (topLeft(x, y)) { stashHeld(); return; }
+                placeActor();
+                if (!hotspotAt(x, y) && droppedUnder(x, y) < 0 && !actorDraw.hit(x, y)) { rightClick(x, y); return; }
+            }
+            click(x, y);
+            return;
+        }
+        if (p.holding) {
+            if (p.moved) return;
+            if (topRight(p.x0, p.y0) && !portMenu) { portMenu = true; return; }
+            rightClick(p.x0, p.y0);
+            return;
+        }
+        if (p.moved) {
+            int dx = x - p.x0, dy = y - p.y0;
+            if (ms - p.t0 <= kSwipeMs && std::max(std::abs(dx), std::abs(dy)) >= kSwipeMin) swipe(dx, dy);
+            return;
+        }
+        tap(p.x0, p.y0, ms);
+    }
+    void stashHeld() {   // the first free slot (as a click on it, 0x1a194); never the fire
+        if (world.held == kFire) { message = "the fire can't go in the satchel"; return; }
+        message = world.stow();
+    }
+    void tap(int x, int y, uint32_t ms) {
+        bool again = ms - lastTapMs <= kDoubleTapMs && std::abs(x - lastTapX) <= 16 && std::abs(y - lastTapY) <= 16;
+        bool took = lastTapTook;
+        lastTapMs = ms; lastTapX = x; lastTapY = y; lastTapTook = false;
+        if (again && !took && (anim || talk)) return;   // the second tap of a double tap never skips a scene
+        if (inScene()) {
+            if (again && took && world.held && !showInventory) {   // double tap: into the satchel
+                stashHeld();
+                lastTapMs = 0;
+                return;
+            }
+            if (showInventory && topLeft(x, y) && slotAt(x, y) < 0 && !statsScreen && satchelText < 0) {
+                showInventory = searching = false;
+                return;
+            }
+            if (!showInventory && !world.specialPlace && topRight(x, y)) { openMenu(4); return; }
+        }
+        int before = world.held;
+        click(x, y);
+        lastTapTook = !before && world.held && inScene();
+    }
+    void swipe(int dx, int dy) {
+        if (!inScene() || showInventory || world.specialPlace || world.held) return;
+        if (magic()) { rightClick(kW / 2, kH / 2); return; }
+        if (!armed()) return;
+        // The weapons' zones (0xd in their records) are a left and a right side and a middle,
+        // most split in an upper and a lower half: a point well inside the one on that side.
+        int tx = kW / 2, ty = kH / 2;
+        if (std::abs(dx) >= std::abs(dy)) tx = dx > 0 ? 270 : 50;
+        else ty = dy < 0 ? 40 : 160;
+        rightClick(tx, ty);
+    }
+
     std::string title() const override {
         if (talk) return talk->title();
         if (anim) return anim->title() + "  (click or Space skips)";
@@ -3097,13 +3243,13 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     std::string saveTo, saveDir;
     bool startMenu = false;
     bool barsOption = false;
-    bool steadyOption = false, noDamageOption = false, fadeOption = false;
+    bool steadyOption = false, noDamageOption = false, fadeOption = false, touchOption = false;
     int scaleOption = 0;
     bool smoothOption = true;
     std::string gotoOption;   // --goto LOCATION[:VIEW]
     std::vector<int> giveOptions;   // --give OBJECT (with --goto)
     std::vector<std::pair<int, int>> globalOptions;   // --global N=V (test: a script variable, 1-based)
-    struct Input { bool isKey; int x, y; std::string key; int wait = -1; };   // wait >= 0: run steps
+    struct Input { bool isKey; int x, y; std::string key; int wait = -1; char gesture = 0; int x2 = 0, y2 = 0; };   // wait >= 0: run steps
     std::vector<Input> inputs;  // --click / --key / --wait, applied in order (headless)
     try {
         for (int i = 1; i < argc; i++) {
@@ -3128,6 +3274,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             else if (a == "--better-enemies" || a == "--steady-foes") steadyOption = true;
             else if (a == "--no-damage") noDamageOption = true;
             else if (a == "--fade") fadeOption = true;
+            else if (a == "--touch") touchOption = true;
             else if (a == "--smooth-scaling") scaleOption = 1;
             else if (a == "--sharp-scaling") scaleOption = 2;
             else if (a == "--no-smooth") smoothOption = false;
@@ -3147,6 +3294,18 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
                 int x = 0, y = 0;
                 if (std::sscanf(value().c_str(), "%d,%d", &x, &y) != 2) throw std::runtime_error("--rclick wants X,Y");
                 inputs.push_back({true, x, y, "\x01right"});
+            } else if (a == "--tap" || a == "--dtap" || a == "--press") {
+                int x = 0, y = 0;
+                if (std::sscanf(value().c_str(), "%d,%d", &x, &y) != 2) throw std::runtime_error(a + " wants X,Y");
+                Input in{false, x, y, {}};
+                in.gesture = a == "--tap" ? 't' : a == "--dtap" ? 'd' : 'p';
+                inputs.push_back(in);
+            } else if (a == "--swipe" || a == "--drag") {
+                Input in{false, 0, 0, {}};
+                if (std::sscanf(value().c_str(), "%d,%d,%d,%d", &in.x, &in.y, &in.x2, &in.y2) != 4)
+                    throw std::runtime_error(a + " wants X,Y,X2,Y2");
+                in.gesture = a == "--swipe" ? 's' : 'g';
+                inputs.push_back(in);
             } else if (a == "--key") {
                 inputs.push_back({true, 0, 0, value()});
             } else if (a == "--wait") {
@@ -3456,6 +3615,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             if (steadyOption) w->optSteady = true;
             if (noDamageOption) w->optNoDamage = true;
             if (fadeOption) w->optFade = true;
+            if (touchOption) w->optTouch = true;
             if (scaleOption) w->optScaling = scaleOption;
             if (!gotoOption.empty()) {   // --goto: a new game there, no intro or menu
                 int l = 0, v = 0;
@@ -3495,6 +3655,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             if (steadyOption) w->optSteady = true;
             if (noDamageOption) w->optNoDamage = true;
             if (fadeOption) w->optFade = true;
+            if (touchOption) w->optTouch = true;
             if (scaleOption) w->optScaling = scaleOption;
             w->optSmooth = smoothOption;
             if (holdObject) w->world.hold(holdObject);   // test: an object on the cursor
@@ -3537,6 +3698,28 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
         try {
             for (auto& in : inputs) {
                 if (in.wait >= 0) { for (int i = 0; i < in.wait; i++) stepShown(); continue; }
+                if (in.gesture) {   // touch gestures, on a pretend clock in milliseconds
+                    static uint32_t ms = 10000;
+                    ms += 1000;
+                    int x = in.x, y = in.y;
+                    switch (in.gesture) {
+                    case 'd': mode->pointerDown(x, y, ms); mode->pointerUp(x, y, ms + 60); ms += 150; [[fallthrough]];
+                    case 't': mode->pointerDown(x, y, ms); mode->pointerUp(x, y, ms + 60); break;
+                    case 'p': mode->pointerDown(x, y, ms); mode->pointerTick(ms + 500); mode->pointerUp(x, y, ms + 550); break;
+                    case 's':
+                        mode->pointerDown(x, y, ms);
+                        mode->pointerMove((x + in.x2) / 2, (y + in.y2) / 2, ms + 60);
+                        mode->pointerUp(in.x2, in.y2, ms + 120);
+                        break;
+                    case 'g':
+                        mode->pointerDown(x, y, ms);
+                        mode->pointerTick(ms + 500);
+                        mode->pointerMove((x + in.x2) / 2, (y + in.y2) / 2, ms + 600);
+                        mode->pointerUp(in.x2, in.y2, ms + 700);
+                        break;
+                    }
+                    continue;
+                }
                 if (!in.isKey) { mode->click(in.x, in.y); continue; }
                 if (in.key == "\x01right") { mode->rightClick(in.x, in.y); continue; }
                 SDL_Keycode k = SDL_GetKeyFromName(in.key.c_str());
@@ -3593,12 +3776,25 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
                 try { mode->key(e.key.keysym.sym); }
                 catch (std::exception& ex) { std::fprintf(stderr, "%s\n", ex.what()); }
             }
-            if (e.type == SDL_MOUSEMOTION || (e.type == SDL_MOUSEBUTTONDOWN && (e.button.button == SDL_BUTTON_LEFT || e.button.button == SDL_BUTTON_RIGHT))) {
+            if (e.type == SDL_FINGERDOWN && SDL_GetNumTouchFingers(e.tfinger.touchId) >= 2) mode->secondFinger();
+            bool press = e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP;
+            if (e.type == SDL_MOUSEMOTION || (press && (e.button.button == SDL_BUTTON_LEFT || e.button.button == SDL_BUTTON_RIGHT))) {
                 int lx = e.type == SDL_MOUSEMOTION ? e.motion.x : e.button.x;
                 int ly = e.type == SDL_MOUSEMOTION ? e.motion.y : e.button.y;
                 int sx = std::clamp(lx, 0, kW - 1), sy = std::clamp(ly * 5 / 6, 0, kH - 1);  // undo 4:3 stretch
+                // Fingers come as the left button (SDL's touch mouse); with touch controls on,
+                // the left button goes through the gestures (a mouse can try them too).
+                mode->touchInput((e.type == SDL_MOUSEMOTION ? e.motion.which : e.button.which) == SDL_TOUCH_MOUSEID);
+                Uint32 ms = SDL_GetTicks();
+                bool left = press && e.button.button == SDL_BUTTON_LEFT;
                 try {
-                    if (e.type == SDL_MOUSEMOTION) mode->mouseMove(sx, sy);
+                    if (mode->gestures() && e.type == SDL_MOUSEMOTION) mode->pointerMove(sx, sy, ms);
+                    else if (mode->gestures() && left) {
+                        if (e.type == SDL_MOUSEBUTTONDOWN) mode->pointerDown(sx, sy, ms);
+                        else mode->pointerUp(sx, sy, ms);
+                    }
+                    else if (e.type == SDL_MOUSEBUTTONUP) {}
+                    else if (e.type == SDL_MOUSEMOTION) mode->mouseMove(sx, sy);
                     else if (e.button.button == SDL_BUTTON_RIGHT) mode->rightClick(sx, sy);
                     else mode->click(sx, sy);
                 } catch (std::exception& ex) { std::fprintf(stderr, "%s\n", ex.what()); }
@@ -3611,6 +3807,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
         if (acc > 0.25) acc = 0.25;   // after a stall (loading), don't race to catch up
         double sps = mode->stepsPerSecond();
         try {
+            mode->pointerTick(SDL_GetTicks());   // touch: a hold
             if (sps > 0)
                 while (acc >= 1.0 / sps) { mode->step(); acc -= 1.0 / sps; }
             else acc = 0;

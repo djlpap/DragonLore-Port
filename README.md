@@ -60,7 +60,8 @@ Done:
 - Enhancements in the PORT menu (F1; off by default, not in the original, kept in `DLPORT.CFG`):
   life and mana bars (`--bars`), enemy improvements, so characters don't go idle or freeze
   after blocked side-steps (`--better-enemies`), no damage (`--no-damage`), fades between scenes (`--fade`) and
-  smooth scaling, plain (`--smooth-scaling`) or sharpened (`--sharp-scaling`).
+  smooth scaling, plain (`--smooth-scaling`) or sharpened (`--sharp-scaling`), and touch
+  controls (`--touch`): taps, hold-and-drag for objects, swipes to strike.
 - `dragonlore`, the game itself: it starts like the original (intro, main menu) and finds the
   CD archives on its own.
 - `dlview`, which plays videos, lets you walk around a location, and browses sprites and sounds.
