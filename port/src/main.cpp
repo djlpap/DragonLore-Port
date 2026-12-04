@@ -1551,21 +1551,41 @@ struct Walk : Mode {
     }
     // Objects and obstacles drawn over the view, as the engine does (0x1b5dc, 0x1b643).
     void drawPlaced(Bytes& scr) const {
-        auto nn = navNode();
-        if (!nn) return;
-        for (auto& h : nn->hotspots) {
+        if (auto nn = navNode()) drawPlaced(scr, *nn, objectSprites, obstacleSprites);
+    }
+    // Those of any view (the wide view's side pictures draw their own as the game would).
+    void drawPlaced(Bytes& scr, const NavNode& nn, const std::map<int, PlacedSprite>& objects,
+                    const std::map<int, std::vector<PlacedSprite>>& obstacles) const {
+        for (auto& h : nn.hotspots) {
             if (h.kind() == Hotspot::kObject && world.objectState(h.entry()) == 3) {
-                auto it = objectSprites.find(h.entry());
-                if (it != objectSprites.end()) View::draw(scr, it->second);
+                auto it = objects.find(h.entry());
+                if (it != objects.end()) View::draw(scr, it->second);
             } else if (h.kind() == Hotspot::kBlock && active(h)) {
-                auto it = obstacleSprites.find(h.entry());
-                const Bytes* r = world.record(world.blocks, locNumber, h.entry());
-                if (it == obstacleSprites.end() || it->second.empty() || !r) continue;
-                size_t f = (*r)[4];  // 0x1ba34: 1-based; 0 or out of range = frame 1
-                if (f == 0 || f > it->second.size()) f = 1;
-                if (it->second[f - 1].w) View::draw(scr, it->second[f - 1]);
+                auto it = obstacles.find(h.entry());
+                if (it == obstacles.end() || it->second.empty()) continue;
+                if (const PlacedSprite* sp = obstacleFrame(h, it->second)) View::draw(scr, *sp);
             }
         }
+    }
+    const PlacedSprite* obstacleFrame(const Hotspot& h, const std::vector<PlacedSprite>& frames) const {
+        const Bytes* r = world.record(world.blocks, locNumber, h.entry());
+        if (!r || frames.empty()) return nullptr;
+        size_t f = (*r)[4];  // 0x1ba34: 1-based; 0 or out of range = frame 1
+        if (f == 0 || f > frames.size()) f = 1;
+        return frames[f - 1].w ? &frames[f - 1] : nullptr;
+    }
+    // What view n shows over its picture just now, so a side picture is redrawn when it changes.
+    std::string placedKey(size_t n) const {
+        std::string k;
+        if (!loc || n >= loc->navigation().size()) return k;
+        for (auto& h : loc->navigation()[n].hotspots) {
+            if (h.kind() == Hotspot::kObject) k += world.objectState(h.entry()) == 3 ? 'o' : '-';
+            else if (h.kind() == Hotspot::kBlock) {
+                const Bytes* r = world.record(world.blocks, locNumber, h.entry());
+                k += active(h) && r ? char('A' + ((*r)[4] & 31)) : '-';
+            }
+        }
+        return k;
     }
     // Moves to `view` (1-based) in `location` (0 = here), after `animations`.
     void travel(int location, int view, std::vector<int> animations) {
@@ -2074,6 +2094,7 @@ struct Walk : Mode {
     // Wide view: the pictures of the views a turn left or right leads to from node n (same
     // place, no animation), as smooth turning would show them.
     std::map<size_t, std::vector<uint32_t>> widePics;
+    std::map<size_t, std::string> widePicKeys;   // placedKey() each was drawn with
     int locGen = 0, wideGen = -1;   // which location the wide view's pictures are from
     size_t turnFrom = 0;   // the node a smooth turn started from
     int turnNeighbour(size_t n, int dir) const {
@@ -2087,15 +2108,21 @@ struct Walk : Mode {
     }
     const uint32_t* widePic(int n) {
         if (n < 0 || !loc || size_t(n) >= loc->nodeCount()) return nullptr;
-        if (wideGen != locGen) { widePics.clear(); wideFits.clear(); wideGen = locGen; }
+        if (wideGen != locGen) { widePics.clear(); widePicKeys.clear(); wideFits.clear(); wideGen = locGen; }
+        std::string key = placedKey(size_t(n));
         auto it = widePics.find(size_t(n));
-        if (it != widePics.end()) return it->second.data();
+        if (it != widePics.end() && widePicKeys[size_t(n)] == key) return it->second.data();
         Screen v;
         View view = loc->view(size_t(n));
         v.pal = Palette();
         v.pal.merge(view.palette);
         v.px = view.composite();
         if (v.px.size() != size_t(kW * kH)) return nullptr;
+        // its objects and obstacles too: carried on past the edge, the current view's would
+        // otherwise stop there (the game draws them over the view, 0x1b5dc)
+        if (!key.empty() && key.find_first_not_of('-') != std::string::npos)
+            drawPlaced(v.px, loc->navigation()[size_t(n)], loc->objectSprites(size_t(n)), loc->obstacleSprites(size_t(n)));
+        widePicKeys[size_t(n)] = key;
         auto& out = widePics[size_t(n)];
         out.resize(size_t(kW * kH));
         v.toArgb(out.data());
