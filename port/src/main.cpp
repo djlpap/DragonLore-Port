@@ -64,6 +64,7 @@
 #include "sound.h"
 #include "sprite.h"
 #include "world.h"
+#include "widesides.h"
 #include "save.h"
 #include <fstream>
 #include <iterator>
@@ -158,6 +159,7 @@ struct Turner {
     int dir = 0;        // +1: to is the next facing (to the right), -1: the previous one
     double step = 45;   // degrees between the two pictures
     double yawDeg = 0;  // how far the frame last drawn had turned
+    double F = 222;     // the location's focal length (widescreen::estimateFocal)
     double t = -1;      // seconds into the turn; < 0: none
     bool active() const { return t >= 0; }
     void start(std::vector<uint32_t> f, int d, double deg = 45) { from = std::move(f); to.clear(); dir = d; step = deg; t = 0; }
@@ -169,7 +171,7 @@ struct Turner {
         if (to.empty()) to.assign(scene, scene + kW * kH);   // the first frame drawn after the turn
         double a = std::min(1.0, t / kSeconds);
         a = a * a * (3 - 2 * a);
-        const double F = 222, D = std::acos(-1.0) / 180, half = std::atan(160 / F), feather = 10 * D;
+        const double D = std::acos(-1.0) / 180, half = std::atan(160 / F), feather = std::min(10 * D, 0.2 * half);
         double yaw = a * step * D * dir;
         yawDeg = a * step * dir;
         // The mix runs over the middle half of the turn, so the two pictures overlap only briefly
@@ -212,182 +214,6 @@ struct Turner {
         if (t >= kSeconds) t = -1;
     }
 };
-
-// Enhanced, not in the original: the sides of a wide screen. The picture is 4:3; on a wider
-// screen the room left and right of it (e columns of game pixels each side) is black in the
-// original's way, or filled here. The wide buffer is (kW + 2e) x kH; its middle kW columns are
-// the picture's place and aren't touched.
-namespace WideSides {
-inline uint32_t rgb(int r, int g, int b) {
-    return 0xFF000000u | uint32_t(std::clamp(r, 0, 255)) << 16 | uint32_t(std::clamp(g, 0, 255)) << 8 | uint32_t(std::clamp(b, 0, 255));
-}
-// The picture itself, much enlarged, blurred and darkened: its colours carry on past its edges.
-// `hide` (x, y, radius; radius 0: none) is the pointer, left out so it isn't smeared across.
-inline void blurred(const uint32_t* pic, uint32_t* wide, int e, int hx = 0, int hy = 0, int hr = 0) {
-    constexpr int gw = 64, gh = 40, cell = kW / gw;   // 5x5 blocks
-    static float g[3][gh][gw], t[3][gh][gw], wt[gh][gw], wt2[gh][gw];
-    for (int gy = 0; gy < gh; gy++)
-        for (int gx = 0; gx < gw; gx++) {
-            int sr = 0, sg = 0, sb = 0, n = 0;
-            for (int y = gy * cell; y < gy * cell + cell; y++)
-                for (int x = gx * cell; x < gx * cell + cell; x++) {
-                    if (hr && std::abs(x - hx) <= hr && std::abs(y - hy) <= hr) continue;
-                    uint32_t p = pic[size_t(y * kW + x)];
-                    sr += (p >> 16) & 255; sg += (p >> 8) & 255; sb += p & 255; n++;
-                }
-            if (n) { g[0][gy][gx] = float(sr) / n; g[1][gy][gx] = float(sg) / n; g[2][gy][gx] = float(sb) / n; }
-            wt[gy][gx] = n ? 1.f : 0.f;
-        }
-    // Blocks under the pointer take the colours around them, filled in from the edge inwards.
-    for (bool holes = true; holes;) {
-        holes = false;
-        std::memcpy(wt2, wt, sizeof wt);
-        for (int y = 0; y < gh; y++)
-            for (int x = 0; x < gw; x++) {
-                if (wt[y][x] > 0) continue;
-                float sum[3] = {0, 0, 0};
-                int n = 0;
-                for (int dy = -1; dy <= 1; dy++)
-                    for (int dx = -1; dx <= 1; dx++) {
-                        int yy = y + dy, xx = x + dx;
-                        if (yy < 0 || yy >= gh || xx < 0 || xx >= gw || wt[yy][xx] <= 0) continue;
-                        for (int c = 0; c < 3; c++) sum[c] += g[c][yy][xx];
-                        n++;
-                    }
-                if (!n) { holes = true; continue; }
-                for (int c = 0; c < 3; c++) g[c][y][x] = sum[c] / n;
-                wt2[y][x] = 1;
-            }
-        bool any = false;
-        for (int y = 0; y < gh && !any; y++)
-            for (int x = 0; x < gw; x++) if (wt2[y][x] > wt[y][x]) { any = true; break; }
-        std::memcpy(wt, wt2, sizeof wt);
-        if (!any) break;   // nothing left to fill from (the whole picture hidden)
-    }
-    for (int pass = 0; pass < 3; pass++) {   // 3x3 box blurs
-        for (int c = 0; c < 3; c++) {
-            float (*a)[gw] = g[c];
-            float (*o)[gw] = t[c];
-            for (int y = 0; y < gh; y++)
-                for (int x = 0; x < gw; x++) {
-                    float sum = 0; int n = 0;
-                    for (int dy = -1; dy <= 1; dy++)
-                        for (int dx = -1; dx <= 1; dx++) {
-                            int yy = y + dy, xx = x + dx;
-                            if (yy < 0 || yy >= gh || xx < 0 || xx >= gw) continue;
-                            sum += a[yy][xx]; n++;
-                        }
-                    o[y][x] = sum / float(n);
-                }
-            std::memcpy(a, o, sizeof(float) * gh * gw);
-        }
-    }
-    int W = kW + 2 * e;
-    double sc = 2.0;   // enlarged twice over, as a video's sides often are
-    for (int y = 0; y < kH; y++)
-        for (int x = 0; x < W; x++) {
-            if (x >= e && x < e + kW) continue;
-            double u = ((x + 0.5 - W / 2.0) / sc + kW / 2.0) / cell - 0.5, v = ((y + 0.5 - kH / 2.0) / sc + kH / 2.0) / cell - 0.5;
-            u = std::clamp(u, 0.0, gw - 1.001); v = std::clamp(v, 0.0, gh - 1.001);
-            int u0 = int(u), v0 = int(v);
-            double fu = u - u0, fv = v - v0;
-            int out[3];
-            for (int c = 0; c < 3; c++) {
-                double a = g[c][v0][u0] * (1 - fu) + g[c][v0][u0 + 1] * fu, b = g[c][v0 + 1][u0] * (1 - fu) + g[c][v0 + 1][u0 + 1] * fu;
-                out[c] = int((a * (1 - fv) + b * fv) * 0.7);
-            }
-            wide[size_t(y * W + x)] = rgb(out[0], out[1], out[2]);
-        }
-}
-// A stone border: dressed blocks, darker away from the picture, with a gilt edge beside it.
-// Dressed stone blocks drawn here, darker away from the picture, with a gilt edge beside it.
-// Their colours are the game's stone: the average of `wall` (a kW x kH picture: ENTR's first
-// view, its left side a stone wall the full height of the picture) if given, else its brown.
-inline void decorative(uint32_t* wide, int e, const uint32_t* wall = nullptr) {
-    static std::vector<uint32_t> cache;
-    static int cachedE = -1;
-    static const uint32_t* cachedWall = nullptr;
-    int W = kW + 2 * e;
-    if (cachedE != e || cachedWall != wall) {
-        cachedE = e;
-        cachedWall = wall;
-        cache.assign(size_t(W * kH), 0xFF000000u);
-        double br = 66, bg = 52, bb = 38;   // the game's warm stone, when ENTR isn't there
-        if (wall) {
-            double sr = 0, sg = 0, sb = 0;
-            int n = 0;
-            for (int y = 0; y < kH; y++)
-                for (int x = 4; x < 136; x++) {
-                    uint32_t p = wall[size_t(y * kW + x)];
-                    sr += (p >> 16) & 255; sg += (p >> 8) & 255; sb += p & 255; n++;
-                }
-            // brought to a comfortable brightness, keeping its hue
-            double lum = (sr + sg + sb) / (3.0 * n), k = lum > 1 ? 52.0 / lum : 1;
-            br = sr / n * k; bg = sg / n * k; bb = sb / n * k;
-        }
-        auto hash = [](int a, int b) {
-            uint32_t h = uint32_t(a) * 374761393u + uint32_t(b) * 668265263u;
-            h = (h ^ (h >> 13)) * 1274126177u;
-            return int((h ^ (h >> 16)) & 255);
-        };
-        const int bw = 32, bh = 18;
-        for (int y = 0; y < kH; y++)
-            for (int d = 0; d < e; d++) {   // d: distance out from the picture's edge
-                int x = d - 3;              // the blocks start past the gilt edge
-                uint32_t c;
-                if (d < 1) c = rgb(16, 11, 6);
-                else if (d < 3) c = d == 1 ? rgb(150, 116, 56) : rgb(90, 66, 30);
-                else {
-                    int row = y / bh, off = (row & 1) * (bw / 2);
-                    int bx = (x + off) / bw, lx = (x + off) % bw, ly = y % bh;
-                    bool mortar = lx == 0 || ly == 0;
-                    int hb = hash(bx, row);
-                    double v = mortar ? 0.35 : 0.88 + (hb % 25) / 100.0 + (hash(x * 7 + y, y * 13 + x) % 17 - 8) / 100.0 +
-                                              (lx == 1 || ly == 1 ? 0.12 : 0) - (lx == bw - 1 || ly == bh - 1 ? 0.12 : 0);
-                    double tint = (hash(row, bx) % 17 - 8) / 100.0;   // some blocks warmer, some greyer
-                    double fade = 1.0 - 0.55 * std::min(1.0, double(d) / std::max(e, 1));
-                    c = rgb(int(br * v * (1 + tint) * fade), int(bg * v * fade), int(bb * v * (1 - tint) * fade));
-                }
-                cache[size_t(y * W + e - 1 - d)] = c;        // left side, out from the picture
-                cache[size_t(y * W + e + kW + d)] = c;       // right side
-            }
-    }
-    for (int y = 0; y < kH; y++) {
-        std::memcpy(wide + size_t(y * W), cache.data() + size_t(y * W), size_t(e) * 4);
-        std::memcpy(wide + size_t(y * W + e + kW), cache.data() + size_t(y * W + e + kW), size_t(e) * 4);
-    }
-}
-// Columns of the sides as rays (game pixels, focal 222 as smooth turning): ray angle of side
-// column x of a picture seen at yaw 0.
-inline double rayOff(int x) { return std::atan((x - 159.5) / 222.0); }
-// Fills the sides from pictures (argb, kW x kH) seen at the given angles (degrees, + right),
-// the view turned `yaw` degrees: each column from the picture facing its ray most nearly.
-inline bool fromPictures(uint32_t* wide, int e, double yaw, const std::vector<std::pair<const uint32_t*, double>>& pics) {
-    const double F = 222, D = std::acos(-1.0) / 180;
-    int W = kW + 2 * e;
-    for (int x = 0; x < W; x++) {
-        if (x >= e && x < e + kW) continue;
-        double off = rayOff(x - e), ray = yaw * D + off;
-        const uint32_t* best = nullptr;
-        double bestD = 1e9, bestDa = 0;
-        int bestC = 0;
-        for (auto& [pic, ang] : pics) {
-            double da = ray - ang * D;
-            if (std::abs(da) >= 80 * D || std::abs(da) >= bestD) continue;
-            int c = int(std::floor(159.5 + F * std::tan(da) + 0.5));
-            if (c < 0 || c >= kW) continue;
-            best = pic; bestD = std::abs(da); bestDa = da; bestC = c;
-        }
-        if (!best) return false;
-        double k = std::cos(off) / std::cos(bestDa);
-        for (int y = 0; y < kH; y++) {
-            int r = std::clamp(int(std::floor(99.5 + (y - 99.5) * k + 0.5)), 0, kH - 1);
-            wide[size_t(y * W + x)] = best[size_t(r * kW + bestC)];
-        }
-    }
-    return true;
-}
-}  // namespace WideSides
 
 // Enhanced, not in the original: smooth scaling. The 320x200 picture is enlarged on the CPU to
 // 960x720 (x3, with the 4:3 stretch built in) with a Catmull-Rom bicubic filter, separable in
@@ -726,14 +552,15 @@ struct Mode {
 };
 
 namespace WideSides {
+using namespace widescreen;
 // The sides for the mode's choice; wide view falls back to blurred where it can't be made.
 inline void fill(Mode& m, const uint32_t* pic, uint32_t* wide, int e) {
     int c = m.sides();
-    if (c == 3 && m.wideSides(wide, e)) return;
     int px = 0, py = 0;
     bool ptr = m.pointerShown(px, py);
     if (c == 2) decorative(wide, e, m.sideWall());
     else if (c) blurred(pic, wide, e, px, py, ptr ? 18 : 0);
+    if (c == 3) m.wideSides(wide, e);   // over the blur, where the neighbouring views reach
 }
 // The sides filled, the picture put in the middle, and the whole faded together.
 inline void present(Mode& m, Fader& f, uint32_t* argb, std::vector<uint32_t>& wide, int e, bool on, double dt) {
@@ -1486,6 +1313,7 @@ struct Walk : Mode {
                     std::vector<uint32_t> f(size_t(kW * kH));
                     was.toArgb(f.data());
                     turner.start(std::move(f), dir, deg);
+                    turner.F = locationFocal().F;
                     turnFrom = node;
                 }
             }
@@ -1985,10 +1813,9 @@ struct Walk : Mode {
     }
     const uint32_t* widePic(int n) {
         if (n < 0) return nullptr;
-        if (wideLoc != loc.get()) { widePics.clear(); wideLoc = loc.get(); }
+        if (wideLoc != loc.get()) { widePics.clear(); wideFits.clear(); wideLoc = loc.get(); focalLoc = nullptr; }
         auto it = widePics.find(size_t(n));
         if (it != widePics.end()) return it->second.data();
-        if (widePics.size() > 24) widePics.clear();
         Screen v;
         View view = loc->view(size_t(n));
         v.pal = Palette();
@@ -2000,27 +1827,89 @@ struct Walk : Mode {
         v.toArgb(out.data());
         return out.data();
     }
+    // The location's focal length, worked out from its views the first time it's needed.
+    const Location* focalLoc = nullptr;
+    widescreen::Focal focal;
+    const widescreen::Focal& locationFocal() {
+        if (!loc) return focal;
+        if (wideLoc != loc.get()) { widePics.clear(); wideFits.clear(); wideLoc = loc.get(); focalLoc = nullptr; }
+        if (focalLoc == loc.get()) return focal;
+        focalLoc = loc.get();
+        const auto& nav = loc->navigation();
+        std::vector<std::pair<size_t, size_t>> ids;
+        size_t stepN = std::max<size_t>(1, nav.size() / 8);
+        for (size_t n = 0; n < nav.size() && ids.size() < 8; n += stepN) {
+            int t = turnNeighbour(n, 1);
+            if (t >= 0) ids.push_back({n, size_t(t)});
+        }
+        for (auto& [a, b] : ids) { widePic(int(a)); widePic(int(b)); }   // decoded before pointers are taken
+        std::vector<std::pair<const uint32_t*, const uint32_t*>> pairs;
+        for (auto& [a, b] : ids) {
+            const uint32_t *pa = widePic(int(a)), *pb = widePic(int(b));
+            if (pa && pb) pairs.push_back({pa, pb});
+        }
+        focal = widescreen::estimateFocal(pairs);
+        return focal;
+    }
+    // How view b, a turn `dir` from view a, lines up with it (cached); err 255 if it can't be told.
+    std::map<std::pair<int, int>, widescreen::Fit> wideFits;
+    widescreen::Fit wideFit(int a, int b, int dir) {
+        auto key = std::make_pair(a, b);
+        auto it = wideFits.find(key);
+        if (it != wideFits.end()) return it->second;
+        widescreen::Fit f;
+        f.err = 255;
+        const uint32_t *pa = widePic(a), *pb = widePic(b);
+        if (pa && pb) {
+            const auto& fo = locationFocal();
+            if (fo.edgeToEdge) {
+                f = dir > 0 ? widescreen::edgeFit(pa, pb) : widescreen::edgeFit(pb, pa);
+                if (dir < 0) f.dy = -f.dy;
+            } else f = widescreen::align(pa, pb, 45.0 * dir, fo.F);
+        }
+        return wideFits[key] = f;
+    }
     bool wideSides(uint32_t* wide, int e) override {
         if (optSides != 3 || !loc || anim || talk || menuPage || portMenu || showInventory || zooming() ||
             world.specialPlace || playerDead)
             return false;
-        std::vector<std::pair<const uint32_t*, double>> pics;
-        auto add = [&](int n, double ang) { if (const uint32_t* p = widePic(n)) pics.push_back({p, ang}); };
+        if (widePics.size() > 32) { widePics.clear(); wideFits.clear(); }   // only between frames
+        const auto& fo = locationFocal();
+        // A picture that matches worse than this is left out (its side stays blurred): the turn
+        // leads somewhere the view doesn't carry on.
+        const double kMaxErr = fo.edgeToEdge ? 16 : 22;
+        std::vector<widescreen::Pic> pics;
+        // n, seen from base (at angle ang0, shift dy0) by a turn dir
+        auto add = [&](int base, int n, int dir, double ang0, double dy0) -> bool {
+            if (n < 0) return false;
+            widescreen::Fit f = wideFit(base, n, dir);
+            if (f.err > kMaxErr) return false;
+            if (const uint32_t* p = widePic(n)) { pics.push_back({p, ang0 + 45.0 * dir + f.yaw, dy0 + f.dy}); return true; }
+            return false;
+        };
+        for (int n : {int(node), turnNeighbour(node, -1), turnNeighbour(node, 1), int(turnFrom),
+                      turnNeighbour(turnFrom, -1), turnNeighbour(turnFrom, 1)})
+            widePic(n);   // decoded before pointers are taken
         double yaw = 0;
         if (turner.active() && turner.from.size() == size_t(kW * kH)) {
             yaw = turner.yawDeg;
-            double to = turner.step * turner.dir;
-            pics.push_back({turner.from.data(), 0});
-            add(turnNeighbour(turnFrom, -1), -45);
-            add(turnNeighbour(turnFrom, 1), 45);
-            add(int(node), to);
-            add(turnNeighbour(node, -1), to - 45);
-            add(turnNeighbour(node, 1), to + 45);
+            int dir = turner.dir;
+            pics.push_back({turner.from.data(), 0, 0});
+            add(int(turnFrom), turnNeighbour(turnFrom, -1), -1, 0, 0);
+            add(int(turnFrom), turnNeighbour(turnFrom, 1), 1, 0, 0);
+            widescreen::Fit tf = wideFit(int(turnFrom), int(node), dir);
+            double toAng = turner.step * dir + (tf.err <= kMaxErr && turner.step == 45 ? tf.yaw : 0);
+            double toDy = tf.err <= kMaxErr ? tf.dy : 0;
+            if (const uint32_t* p = widePic(int(node))) pics.push_back({p, toAng, toDy});
+            add(int(node), turnNeighbour(node, -1), -1, toAng, toDy);
+            add(int(node), turnNeighbour(node, 1), 1, toAng, toDy);
         } else {
-            add(turnNeighbour(node, -1), -45);
-            add(turnNeighbour(node, 1), 45);
+            add(int(node), turnNeighbour(node, -1), -1, 0, 0);
+            add(int(node), turnNeighbour(node, 1), 1, 0, 0);
         }
-        return !pics.empty() && WideSides::fromPictures(wide, e, yaw, pics);
+        if (pics.empty()) return false;
+        widescreen::fromPictures(wide, e, yaw, pics, fo.F);
+        return true;
     }
     std::string sceneKey() const override {
         // Menus, the satchel and the port menu are not scenes: no fade into or out of them.

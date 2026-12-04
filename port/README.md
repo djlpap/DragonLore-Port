@@ -136,7 +136,14 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   from the views a turn left and right would show, projected as smooth turning does (each view
   sees about 72 degrees, 45 apart, so they cover the sides of a 16:9 screen and more). Wide view
   shows the views as they were drawn: characters and objects lying about appear only in the
-  middle picture, the joins don't always line up exactly, and clicks only work in the middle.
+  middle picture, and clicks only work in the middle. The views weren't all rendered alike:
+  most locations see 72 degrees across (focal length 220), some more or less (FEG1 about 190,
+  ENTR and TUNE about 265), and some only meet edge to edge, 45 degrees across (BAR1). The port
+  works out each location's focal length from its views the first time it's needed (smooth
+  turning uses it too), and lines each side picture up with the middle one where they see the
+  same things, turning it up to 5 degrees and shifting it up to 14 rows. A side picture that
+  still doesn't match (the turn leads somewhere the view doesn't carry on) is left out, and
+  that side stays blurred.
   Where there are no views either side (animations, conversations, the satchel, menus, the
   Spell Book) it is blurred instead. During a
   smooth turn the sides turn with the picture, and with fades on they fade with it.
