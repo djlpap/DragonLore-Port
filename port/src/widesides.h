@@ -169,6 +169,7 @@ inline double sideRay(int x, double F, double& rowK) {
 struct Pic {
     const uint32_t* px;
     double ang, dy;
+    int id = -1;   // which view it is (for the caller)
 };
 // Fills the sides from pictures (argb, kW x kH), the view turned `yaw` degrees: each column
 // from the picture facing its ray most nearly; columns no picture sees are left as they are.

@@ -136,9 +136,11 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   from the views a turn left and right would show, projected as smooth turning does (each view
   sees about 72 degrees, 45 apart, so they cover the sides of a 16:9 screen and more). Wide view
   shows the views as they were drawn: objects lying about appear only in the middle picture.
-  The location's character does carry on into the sides (standing still), as far as they
+  The location's character does carry on into the sides (while turning too), as far as they
   reach, in their projection, its outline smoothed: also when the game itself has it just off
-  the picture. Nothing in the side pictures passes in front of it (their depths aren't known).
+  the picture. In the sides the side views' own overlays that stand nearer than it (seen from
+  those views) hide it, as the game's do in the picture; the rest of a side picture has no
+  depth, so where a view drew something as background, the character passes in front of it.
   Pointing at its part in a side acts on its part in the picture in that row (to talk or
   fight); one wholly out in the sides is out of the game's view and can't be reached. Weapon
   swings stay in the picture: the game's swing frames stop at the screen's edge. With any of

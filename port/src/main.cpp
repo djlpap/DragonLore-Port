@@ -1126,32 +1126,77 @@ struct Walk : Mode {
     std::vector<uint8_t> sideActorMask;   // wide view: where the sides show the character (W x kH)
     int sideActorE = 0;
     // Wide view: the character's part past the picture's edges, drawn into the sides with their
-    // projection (as if the picture carried on), standing still only. Nothing in the side
-    // pictures passes in front of it: their depths aren't known.
+    // projection (as if the picture carried on), also while turning. The side pictures' own
+    // overlays that stand nearer than it (in their views) hide it, as the game's do in the
+    // picture; the rest of what they show has no depth, and doesn't.
+    double actorAng = 0, actorDy = 0;   // the view the character is drawn in, as wideSides() placed it
+    std::map<size_t, std::vector<Overlay>> wideOverlays;
+    int overlaysGen = -1;
+    // The pixels of view n's overlays nearer than the character, seen from view n.
+    std::vector<uint8_t> frontMask(int n) {
+        std::vector<uint8_t> m;
+        const auto& nav = loc->navigation();
+        if (n < 0 || size_t(n) >= nav.size()) return m;
+        if (overlaysGen != locGen || wideOverlays.size() > 32) { wideOverlays.clear(); overlaysGen = locGen; }
+        auto it = wideOverlays.find(size_t(n));
+        if (it == wideOverlays.end()) it = wideOverlays.emplace(size_t(n), loc->view(size_t(n)).overlays).first;
+        int depth = dl::drawActor(*actor, Image(), *trig, cameraFor(nav[size_t(n)], paths)).depth;
+        m.assign(size_t(kW * kH), 0);
+        for (auto& o : it->second) {
+            if (!overlayInFront(o, paths, depth)) continue;
+            for (int j = 0; j < o.h; j++)
+                for (int i = 0; i < o.w; i++) {
+                    int x = o.x + i, y = o.y + j;
+                    if (x >= 0 && x < kW && y >= 0 && y < kH && o.pixels[size_t(j * o.w + i)]) m[size_t(y * kW + x)] = 1;
+                }
+        }
+        return m;
+    }
     void wideActors(uint32_t* wide, int e) override {
         sideActorMask.clear();
-        if (optSides != 3 || !actorWide.visible || !loc || turner.active() || anim || talk || menuPage || portMenu ||
-            showInventory || zooming() || world.specialPlace)
+        if (optSides != 3 || !actorWide.visible || !actor || !trig || !loc || anim || talk || menuPage || portMenu ||
+            showInventory || zooming() || world.specialPlace || seamPics.empty())
             return;
+        const double D = std::acos(-1.0) / 180;
         const ScreenBox& b = actorWide.box;
-        if (b.x >= 0 && b.x + b.w <= kW) return;   // all of it in the picture
         double F = locationFocal().F;
+        std::map<int, std::vector<uint8_t>> front;
+        for (auto& p : seamPics)
+            if (!front.count(p.id)) front[p.id] = frontMask(p.id);
         int W = kW + 2 * e;
         sideActorMask.assign(size_t(W * kH), 0);
         sideActorE = e;
         for (int x = 0; x < W; x++) {
             if (x >= e && x < e + kW) continue;
-            double rowK = 1, off = widescreen::sideRay(x - e, F, rowK);
-            if (std::abs(off) > 1.3) continue;
-            int ax = int(std::floor(159.5 + F * std::tan(off) + 0.5)) - b.x;
+            double rowK = 1, ray = seamYaw * D + widescreen::sideRay(x - e, F, rowK);
+            double da = ray - actorAng * D;
+            if (std::abs(da) > 1.3) continue;
+            int ax = int(std::floor(159.5 + F * std::tan(da) + 0.5)) - b.x;
             if (ax < 0 || ax >= b.w) continue;
-            double k = rowK / std::cos(off);
+            // the side picture this column shows (as widescreen::fromPictures picks it)
+            const widescreen::Pic* best = nullptr;
+            double bestD = 1e9, bestDa = 0;
+            int bestC = 0;
+            for (auto& p : seamPics) {
+                double pa = ray - p.ang * D;
+                if (std::abs(pa) >= 80 * D || std::abs(pa) >= bestD) continue;
+                int c = int(std::floor(159.5 + F * std::tan(pa) + 0.5));
+                if (c < 0 || c >= kW) continue;
+                best = &p; bestD = std::abs(pa); bestDa = pa; bestC = c;
+            }
+            const std::vector<uint8_t>* fm = best ? &front[best->id] : nullptr;
+            if (fm && fm->size() != size_t(kW * kH)) fm = nullptr;
+            double k = rowK / std::cos(da), kb = best ? rowK / std::cos(bestDa) : 1;
             for (int y = 0; y < kH; y++) {
-                int ay = int(std::floor(99.5 + (y - 99.5) * k + 0.5)) - b.y;
+                int ay = int(std::floor(99.5 + (y - 99.5) * k + actorDy + 0.5)) - b.y;
                 if (ay < 0 || ay >= b.h) continue;
                 const uint8_t* row = &actorWide.pixels[size_t(ay * b.w)];
                 uint8_t c = row[ax];
                 if (!c) continue;
+                if (fm) {   // behind something standing in front of it there
+                    int r = int(std::floor(99.5 + (y - 99.5) * kb + best->dy + 0.5));
+                    if (r >= 0 && r < kH && (*fm)[size_t(r * kW + bestC)]) continue;
+                }
                 // the outline blended with what's behind, as the game smooths it (half at the
                 // edge, a quarter one further in)
                 auto clear = [&](int i) { return i < 0 || i >= b.w || !row[i]; };
@@ -1982,7 +2027,7 @@ struct Walk : Mode {
             if (n < 0) return false;
             widescreen::Fit f = wideFit(base, n, dir);
             if (f.err > kMaxErr) return false;
-            if (const uint32_t* p = widePic(n)) { pics.push_back({p, ang0 + 45.0 * dir + f.yaw, dy0 + f.dy}); return true; }
+            if (const uint32_t* p = widePic(n)) { pics.push_back({p, ang0 + 45.0 * dir + f.yaw, dy0 + f.dy, n}); return true; }
             return false;
         };
         bool turning = turner.active() && turner.from.size() == size_t(kW * kH) && turnFrom < loc->nodeCount();
@@ -1990,16 +2035,19 @@ struct Walk : Mode {
         if (turning)
             for (int n : {int(turnFrom), turnNeighbour(turnFrom, -1), turnNeighbour(turnFrom, 1)}) widePic(n);
         double yaw = 0;
+        actorAng = actorDy = 0;
         if (turning) {
             yaw = turner.yawDeg;
             int dir = turner.dir;
-            pics.push_back({turner.from.data(), 0, 0});
+            pics.push_back({turner.from.data(), 0, 0, int(turnFrom)});
             add(int(turnFrom), turnNeighbour(turnFrom, -1), -1, 0, 0);
             add(int(turnFrom), turnNeighbour(turnFrom, 1), 1, 0, 0);
             widescreen::Fit tf = wideFit(int(turnFrom), int(node), dir);
             double toAng = turner.step * dir + (tf.err <= kMaxErr && turner.step == 45 ? tf.yaw : 0);
             double toDy = tf.err <= kMaxErr ? tf.dy : 0;
-            if (const uint32_t* p = widePic(int(node))) pics.push_back({p, toAng, toDy});
+            if (const uint32_t* p = widePic(int(node))) pics.push_back({p, toAng, toDy, int(node)});
+            actorAng = toAng;
+            actorDy = toDy;
             add(int(node), turnNeighbour(node, -1), -1, toAng, toDy);
             add(int(node), turnNeighbour(node, 1), 1, toAng, toDy);
         } else {
