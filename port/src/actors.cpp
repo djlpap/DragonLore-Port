@@ -649,13 +649,33 @@ void blitActor(Bytes& screen, const ActorDraw& d) {
     }
 }
 
-void blitActorSmooth(Bytes& screen, const ActorDraw& d, const Bytes& table) {
+void blitActorSmooth(Bytes& screen, const ActorDraw& d, const Bytes& table, bool unclipped) {
     if (!d.visible) return;
     if (table.size() < 256 * 48) { blitActor(screen, d); return; }
     int x0 = std::max(d.box.x, 0), x1 = std::min(d.box.x + d.box.w, 320);
     int y0 = std::max(d.box.y, 0), y1 = std::min(d.box.y + d.box.h, 200);
     int w = x1 - x0;
     if (w <= 0 || y1 <= y0) return;
+    if (unclipped) {
+        auto at = [&](int x, int y) -> uint8_t {
+            int i = x - d.box.x;
+            return i >= 0 && i < d.box.w ? d.pixels[size_t((y - d.box.y) * d.box.w + i)] : 0;
+        };
+        auto blend = [&](uint8_t under, uint8_t px) -> uint8_t {
+            size_t i = size_t(under) * 48 + size_t(px) - 16;
+            return px >= 16 && i < table.size() ? table[i] : px;
+        };
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++) {
+                uint8_t cur = at(x, y);
+                if (!cur) continue;
+                uint8_t& dst = screen[size_t(y * 320 + x)];
+                if (!at(x - 1, y) || !at(x + 1, y)) dst = blend(dst, cur);
+                else if (!at(x + 2, y) || !at(x - 2, y)) dst = blend(blend(dst, cur), cur);
+                else dst = at(x + 1, y);
+            }
+        return;
+    }
     // The rows one after another, as in the game's buffer at 0x1597f0 (a zero either side).
     std::vector<uint8_t> b(size_t(w) * size_t(y1 - y0) + 4, 0);
     for (int y = y0; y < y1; y++)

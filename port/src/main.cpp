@@ -1310,7 +1310,7 @@ struct Walk : Mode {
     void drawActor(Bytes& scr) {
         placeActor();
         if (!actorDraw.visible) return;
-        blitActorSmooth(scr, actorDrawn, smoothing());
+        blitActorSmooth(scr, actorDrawn, smoothing(), optSides == 3);   // wide view: no outline at the screen's edge
         for (auto& o : cur.overlays)
             if (overlayInFront(o, paths, actorDraw.depth)) View::drawOverlay(scr, o);
     }

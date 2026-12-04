@@ -204,7 +204,11 @@ void blitActor(Bytes& screen, const ActorDraw& d);
 // for the character): each row goes through a buffer; a pixel next to a transparent one on its
 // row is blended once with what is under it (table[under * 48 + pixel - 16]), one further in
 // twice; the others are copied from the next position in the buffer, as the game does.
-void blitActorSmooth(Bytes& screen, const ActorDraw& d, const Bytes& table);
+// unclipped (the port's wide view, where the character carries on past the screen's edges):
+// the outline is where the character ends, not where the screen does, and each row stays
+// on its own (the game's buffer runs the rows together, so at a clipped edge a pixel takes the
+// colour from the start of the next row).
+void blitActorSmooth(Bytes& screen, const ActorDraw& d, const Bytes& table, bool unclipped = false);
 // 0x1861b: overlays nearer than the character are drawn again over it.
 bool overlayInFront(const Overlay& o, const LocationPaths& p, int actorDepth);
 // Clears the character's pixels that overlay o covers, so clicks there don't reach it.

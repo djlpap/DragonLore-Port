@@ -142,7 +142,9 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   shows the views as they were drawn: objects lying about appear only in the middle picture.
   The location's character does carry on into the sides (while turning too), as far as they
   reach, in their projection, its outline smoothed: also when the game itself has it just off
-  the picture. In the sides the side views' own overlays that stand nearer than it (seen from
+  the picture; in the picture its outline is smoothed only where it ends (the game also smooths
+  it along the screen's edge, a stripe once the sides carry it on). In the sides the side
+  views' own overlays that stand nearer than it (seen from
   those views) hide it, as the game's do in the picture; the rest of a side picture has no
   depth, so where a view drew something as background, the character passes in front of it.
   Pointing at its part in a side acts on its part in the picture in that row (to talk or
