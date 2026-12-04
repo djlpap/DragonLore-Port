@@ -119,8 +119,8 @@ struct Fader {
     std::vector<uint32_t> from, shown;
     std::string key;
     double t = -1;   // seconds into the fade; < 0: none
-    void frame(uint32_t* px, const std::string& k, bool on, double dt) {
-        size_t n = size_t(kW * kH);
+    // px holds n pixels: the picture, or on a wide screen the picture with its sides.
+    void frame(uint32_t* px, const std::string& k, bool on, double dt, size_t n = size_t(kW * kH)) {
         if (!on) t = -1;
         else if (!key.empty() && !k.empty() && k != key && shown.size() == n) { from = shown; t = 0; }
         if (!k.empty()) key = k;
@@ -222,21 +222,27 @@ inline uint32_t rgb(int r, int g, int b) {
     return 0xFF000000u | uint32_t(std::clamp(r, 0, 255)) << 16 | uint32_t(std::clamp(g, 0, 255)) << 8 | uint32_t(std::clamp(b, 0, 255));
 }
 // The picture itself, much enlarged, blurred and darkened: its colours carry on past its edges.
-inline void blurred(const uint32_t* pic, uint32_t* wide, int e) {
+// `hide` (x, y, radius; radius 0: none) is the pointer, left out so it isn't smeared across.
+inline void blurred(const uint32_t* pic, uint32_t* wide, int e, int hx = 0, int hy = 0, int hr = 0) {
     constexpr int gw = 64, gh = 40, cell = kW / gw;   // 5x5 blocks
-    static float g[3][gh][gw], t[3][gh][gw];
+    static float g[3][gh][gw], t[3][gh][gw], wt[gh][gw], wt2[gh][gw];
     for (int gy = 0; gy < gh; gy++)
         for (int gx = 0; gx < gw; gx++) {
-            int sr = 0, sg = 0, sb = 0;
+            int sr = 0, sg = 0, sb = 0, n = 0;
             for (int y = gy * cell; y < gy * cell + cell; y++)
                 for (int x = gx * cell; x < gx * cell + cell; x++) {
+                    if (hr && std::abs(x - hx) <= hr && std::abs(y - hy) <= hr) continue;
                     uint32_t p = pic[size_t(y * kW + x)];
-                    sr += (p >> 16) & 255; sg += (p >> 8) & 255; sb += p & 255;
+                    sr += (p >> 16) & 255; sg += (p >> 8) & 255; sb += p & 255; n++;
                 }
+            // colour sums weighted by how much of the block counts
             g[0][gy][gx] = sr / 25.f; g[1][gy][gx] = sg / 25.f; g[2][gy][gx] = sb / 25.f;
+            wt[gy][gx] = n / 25.f;
         }
-    for (int pass = 0; pass < 2; pass++)   // two 3x3 box blurs
-        for (int c = 0; c < 3; c++) {
+    for (int pass = 0; pass < 3; pass++) {   // 3x3 box blurs, of the sums and of the weights
+        for (int c = 0; c < 4; c++) {
+            float (*a)[gw] = c < 3 ? g[c] : wt;
+            float (*o)[gw] = c < 3 ? t[c] : wt2;
             for (int y = 0; y < gh; y++)
                 for (int x = 0; x < gw; x++) {
                     float sum = 0; int n = 0;
@@ -244,12 +250,17 @@ inline void blurred(const uint32_t* pic, uint32_t* wide, int e) {
                         for (int dx = -1; dx <= 1; dx++) {
                             int yy = y + dy, xx = x + dx;
                             if (yy < 0 || yy >= gh || xx < 0 || xx >= gw) continue;
-                            sum += g[c][yy][xx]; n++;
+                            sum += a[yy][xx]; n++;
                         }
-                    t[c][y][x] = sum / float(n);
+                    o[y][x] = sum / float(n);
                 }
-            std::memcpy(g[c], t[c], sizeof g[c]);
+            std::memcpy(a, o, sizeof(float) * gh * gw);
         }
+        if (pass == 2)
+            for (int y = 0; y < gh; y++)
+                for (int x = 0; x < gw; x++)
+                    for (int c = 0; c < 3; c++) g[c][y][x] = wt[y][x] > 0.001f ? g[c][y][x] / wt[y][x] : 0;
+    }
     int W = kW + 2 * e;
     double sc = 2.0;   // enlarged twice over, as a video's sides often are
     for (int y = 0; y < kH; y++)
@@ -268,13 +279,34 @@ inline void blurred(const uint32_t* pic, uint32_t* wide, int e) {
         }
 }
 // A stone border: dressed blocks, darker away from the picture, with a gilt edge beside it.
-inline void decorative(uint32_t* wide, int e) {
+// With `wall` (a kW x kH picture: ENTR's first view, its left side a stone wall the full
+// height of the picture), that wall, mirrored back and forth as far as the sides reach and
+// darker away from the picture; without it, blocks drawn here.
+inline void decorative(uint32_t* wide, int e, const uint32_t* wall = nullptr) {
     static std::vector<uint32_t> cache;
     static int cachedE = -1;
+    static const uint32_t* cachedWall = nullptr;
     int W = kW + 2 * e;
-    if (cachedE != e) {
+    if (cachedE != e || cachedWall != wall) {
         cachedE = e;
+        cachedWall = wall;
         cache.assign(size_t(W * kH), 0xFF000000u);
+        if (wall) {
+            const int x0 = 4, span = 132;   // the wall's columns 4..135
+            for (int y = 0; y < kH; y++)
+                for (int d = 0; d < e; d++) {
+                    uint32_t c;
+                    if (d < 1) c = 0xFF000000u;
+                    else {
+                        int m = (d - 1) % (2 * span), sx = x0 + (m < span ? m : 2 * span - 1 - m);
+                        uint32_t p = wall[size_t(y * kW + sx)];
+                        double f = 1.15 - 0.45 * std::min(1.0, double(d) / std::max(e, 1));
+                        c = rgb(int(((p >> 16) & 255) * f), int(((p >> 8) & 255) * f), int((p & 255) * f));
+                    }
+                    cache[size_t(y * W + e - 1 - d)] = c;
+                    cache[size_t(y * W + e + kW + d)] = c;
+                }
+        } else {
         auto hash = [](int a, int b) {
             uint32_t h = uint32_t(a) * 374761393u + uint32_t(b) * 668265263u;
             h = (h ^ (h >> 13)) * 1274126177u;
@@ -299,6 +331,7 @@ inline void decorative(uint32_t* wide, int e) {
                 cache[size_t(y * W + e - 1 - d)] = c;        // left side, out from the picture
                 cache[size_t(y * W + e + kW + d)] = c;       // right side
             }
+        }
     }
     for (int y = 0; y < kH; y++) {
         std::memcpy(wide + size_t(y * W), cache.data() + size_t(y * W), size_t(e) * 4);
@@ -328,9 +361,11 @@ inline bool fromPictures(uint32_t* wide, int e, double yaw, const std::vector<st
         }
         if (!best) return false;
         double k = std::cos(off) / std::cos(bestDa);
+        bool edge = x == e - 1 || x == e + kW;   // a thin dark line where the picture ends
         for (int y = 0; y < kH; y++) {
             int r = std::clamp(int(std::floor(99.5 + (y - 99.5) * k + 0.5)), 0, kH - 1);
-            wide[size_t(y * W + x)] = best[size_t(r * kW + bestC)];
+            uint32_t p = best[size_t(r * kW + bestC)];
+            wide[size_t(y * W + x)] = edge ? 0xFF000000u | ((p >> 2) & 0x3F3F3F) : p;
         }
     }
     return true;
@@ -665,6 +700,8 @@ struct Mode {
     // 2 decorative, 3 wide view (wideSides() fills them from the neighbouring views, if it can).
     virtual int sides() const { return 0; }
     virtual bool wideSides(uint32_t*, int) { return false; }
+    virtual const uint32_t* sideWall() { return nullptr; }            // decorative: the stone wall
+    virtual bool pointerShown(int&, int&) const { return false; }   // where the pointer is drawn
     virtual std::string sceneKey() const { return ""; }
     bool quitRequested = false;
     virtual void render(Screen& s) = 0;
@@ -676,8 +713,20 @@ namespace WideSides {
 inline void fill(Mode& m, const uint32_t* pic, uint32_t* wide, int e) {
     int c = m.sides();
     if (c == 3 && m.wideSides(wide, e)) return;
-    if (c == 2) decorative(wide, e);
-    else if (c) blurred(pic, wide, e);
+    int px = 0, py = 0;
+    bool ptr = m.pointerShown(px, py);
+    if (c == 2) decorative(wide, e, m.sideWall());
+    else if (c) blurred(pic, wide, e, px, py, ptr ? 22 : 0);
+}
+// The sides filled, the picture put in the middle, and the whole faded together.
+inline void present(Mode& m, Fader& f, uint32_t* argb, std::vector<uint32_t>& wide, int e, bool on, double dt) {
+    if (e <= 0) { f.frame(argb, m.sceneKey(), on, dt); return; }
+    int W = kW + 2 * e;
+    wide.assign(size_t(W * kH), 0xFF000000u);
+    fill(m, argb, wide.data(), e);
+    for (int y = 0; y < kH; y++) std::memcpy(&wide[size_t(y * W + e)], &argb[size_t(y * kW)], kW * 4);
+    f.frame(wide.data(), m.sceneKey(), on, dt, wide.size());
+    for (int y = 0; y < kH; y++) std::memcpy(&argb[size_t(y * kW)], &wide[size_t(y * W + e)], kW * 4);
 }
 }  // namespace WideSides
 
@@ -1879,6 +1928,30 @@ struct Walk : Mode {
     }
     int scaling() const override { return optScaling; }
     int sides() const override { return optSides; }
+    std::vector<uint32_t> wallPic;
+    bool wallTried = false;
+    const uint32_t* sideWall() override {
+        if (!wallTried) {
+            wallTried = true;
+            try {
+                if (auto d = res.tryLoad("ENTR.KFG")) {
+                    Location l(std::move(*d));
+                    View v = l.view(0);
+                    Screen sc;
+                    sc.pal = Palette();
+                    sc.pal.merge(v.palette);
+                    sc.px = v.composite();
+                    if (sc.px.size() == size_t(kW * kH)) { wallPic.resize(size_t(kW * kH)); sc.toArgb(wallPic.data()); }
+                }
+            } catch (std::exception&) { wallPic.clear(); }
+        }
+        return wallPic.empty() ? nullptr : wallPic.data();
+    }
+    bool pointerShown(int& x, int& y) const override {
+        if (optTouch && fingerInput && !(handShown() && !portMenu)) return false;
+        x = mx; y = my;
+        return true;
+    }
     // Wide view: the pictures of the views a turn left or right leads to from node n (same
     // place, no animation), as smooth turning would show them.
     std::map<size_t, std::vector<uint32_t>> widePics;
@@ -2975,7 +3048,7 @@ struct Walk : Mode {
         if (k == SDLK_PAGEUP) go((node + loc->nodeCount() - 1) % loc->nodeCount());
     }
     void render(Screen& s) override {
-        if (portMenu) { drawPortMenu(s); drawCursor(s, kDefault); return; }
+        if (portMenu) { drawPortMenu(s); drawArrow(s); return; }
         if (talk) { talk->render(s); return; }
         if (anim) { anim->render(s); return; }
         if (menuPage) { drawMenu(s); drawCursor(s, kDefault); return; }
@@ -3116,6 +3189,24 @@ struct Walk : Mode {
         if (!showInventory && droppedUnder(mx, my) >= 0) c = kTake;   // 0x193a1: a resting dropped object
         if (!showInventory && mx < 0x30 && my < 0x20 && !world.specialPlace) c = kSatchel;   // 0x18b3c: the menu corner
         drawCursor(s, c);
+    }
+    // The Enhancement Options menu: a plain arrow pointer, its tip at the mouse (the game's own
+    // cursor there is a small dragon, hard to aim with).
+    void drawArrow(Screen& s) const {
+        if (optTouch && fingerInput) return;
+        static const char* kArrow[] = {
+            "X", "XX", "X.X", "X..X", "X...X", "X....X", "X.....X", "X......X", "X.......X",
+            "X........X", "X.....XXXX", "X..X..X", "X.X X..X", "XX  X..X", "X    X..X", "     X..X", "      XX",
+        };
+        s.pal.put(1, 0, 0, 0);
+        s.pal.put(2, 63, 63, 63);
+        for (int y = 0; y < int(sizeof kArrow / sizeof *kArrow); y++)
+            for (int x = 0; kArrow[y][x]; x++) {
+                char c = kArrow[y][x];
+                int px = mx + x, py = my + y;
+                if (c == ' ' || px < 0 || px >= kW || py < 0 || py >= kH) continue;
+                s.px[size_t(py * kW + px)] = c == 'X' ? 1 : 2;
+            }
     }
     // The animated cursor sprite (colours 1..15) at the mouse.
     void drawCursor(Screen& s, int c) const {
@@ -4182,6 +4273,13 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     Fader fader;
 
     if (headless) {
+        int shotE = 0;   // test: DLVIEW_ASPECT=16:9 shoots as wide as that screen would show
+        std::vector<uint32_t> shotWide;
+        if (const char* asp = std::getenv("DLVIEW_ASPECT"); asp && mode->sides()) {
+            int aw = 16, ah = 9;
+            std::sscanf(asp, "%d:%d", &aw, &ah);
+            shotE = std::max(0, (int(std::lround(double(kH * 6 / 5) * aw / ah)) - kW) / 2);
+        }
         // With fades on, every step is rendered so the fade runs as it would in the window.
         auto stepShown = [&]() {
             mode->step();
@@ -4189,7 +4287,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             mode->render(screen);
             screen.toArgb(argb.data());
             double sps = mode->stepsPerSecond();
-            fader.frame(argb.data(), mode->sceneKey(), true, sps > 0 ? 1.0 / sps : 0.0);
+            WideSides::present(*mode, fader, argb.data(), shotWide, shotE, true, sps > 0 ? 1.0 / sps : 0.0);
         };
         try {
             for (auto& in : inputs) {
@@ -4235,21 +4333,21 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             screen.toArgb(argb.data());
             mode->postProcess(argb.data(), 0);
         }
-        if (fader.t >= 0) fader.frame(argb.data(), mode->sceneKey(), mode->fades(), 0);
-        if (const char* asp = std::getenv("DLVIEW_ASPECT"); asp && mode->sides()) {   // test: a wide screen, e.g. 16:9
-            int aw = 16, ah = 9;
-            std::sscanf(asp, "%d:%d", &aw, &ah);
-            int e = std::max(0, (int(std::lround(double(kH * 6 / 5) * aw / ah)) - kW) / 2), W = kW + 2 * e;
-            std::vector<uint32_t> w(size_t(W * kH), 0xFF000000u);
-            WideSides::fill(*mode, argb.data(), w.data(), e);
-            for (int y = 0; y < kH; y++) std::memcpy(&w[size_t(y * W + e)], &argb[size_t(y * kW)], kW * 4);
-            SDL_Surface* ws = SDL_CreateRGBSurfaceWithFormatFrom(w.data(), W, kH, 32, W * 4, SDL_PIXELFORMAT_ARGB8888);
+        if (shotE > 0) {
+            if (fader.t >= 0) WideSides::present(*mode, fader, argb.data(), shotWide, shotE, mode->fades(), 0);
+            else {
+                Fader none;
+                WideSides::present(*mode, none, argb.data(), shotWide, shotE, false, 0);
+            }
+            int W = kW + 2 * shotE;
+            SDL_Surface* ws = SDL_CreateRGBSurfaceWithFormatFrom(shotWide.data(), W, kH, 32, W * 4, SDL_PIXELFORMAT_ARGB8888);
             int rc = SDL_SaveBMP(ws, shot.c_str());
             SDL_FreeSurface(ws);
             std::printf("%s\n", mode->title().c_str());
             SDL_Quit();
             return rc == 0 ? 0 : 1;
         }
+        if (fader.t >= 0) fader.frame(argb.data(), mode->sceneKey(), mode->fades(), 0);
         std::unique_ptr<SmoothScaler> big;
         if (mode->scaling()) big = std::make_unique<SmoothScaler>();   // the shot as the window shows it
         SDL_Surface* surf = big ? SDL_CreateRGBSurfaceWithFormatFrom(const_cast<uint32_t*>(big->scale(argb.data(), mode->scaling() == 2)),
@@ -4344,7 +4442,6 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
         if (t != lastTitle) { SDL_SetWindowTitle(win, t.c_str()); lastTitle = t; }
         screen.toArgb(argb.data());
         mode->postProcess(argb.data(), frameDt);
-        fader.frame(argb.data(), mode->sceneKey(), mode->fades(), frameDt);
         {   // a wide screen: the logical width follows the window's shape, the picture centred
             int ow = 0, oh = 0, e = 0;
             SDL_GetRendererOutputSize(ren, &ow, &oh);
@@ -4358,11 +4455,10 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
                 if (sideTex) { SDL_DestroyTexture(sideTex); sideTex = nullptr; }
             }
         }
+        WideSides::present(*mode, fader, argb.data(), wide, sideE, mode->fades(), frameDt);
         SDL_RenderClear(ren);
         if (sideE > 0) {
             int W = kW + 2 * sideE;
-            wide.assign(size_t(W * kH), 0xFF000000u);
-            WideSides::fill(*mode, argb.data(), wide.data(), sideE);
             if (!sideTex) {
                 sideTex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, kH);
                 if (sideTex) SDL_SetTextureScaleMode(sideTex, SDL_ScaleModeLinear);

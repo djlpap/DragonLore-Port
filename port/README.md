@@ -64,7 +64,7 @@ Saves are `DRAGON.S1`..`DRAGON.S4` in the current folder (or `--save-dir`), in t
 format, so they work with the original too. Esc opens the game menu, F11 or Alt+Enter switches
 fullscreen.
 
-F1 opens the Enhancement Options menu: changes that are not in the original, all off by default, each
+F1 opens the Enhancement Options menu (with a plain arrow pointer): changes that are not in the original, all off by default, each
 with a line saying what it does (the picture options, fades, smooth turning and scaling,
 come last; the menu's title carries the credit, "Port by Djlpap 2016"). Up/Down and Enter, or the mouse, switch them; F1 or Esc goes
 back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` next to the saves
@@ -129,14 +129,16 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
 - **Wide screen** (`--wide-screen black|blurred|decorative|wide`): the picture is 4:3; on a wider
   window or screen the room either side of it can be **black** (as the original), **blurred**
   (the picture itself enlarged twice, blurred and darkened, so its colours carry on past its
-  edges, as phone videos are shown on a TV), **decorative** (a border of dressed stone blocks
-  with a gilt edge beside the picture, drawn by the port), or **wide view**: the scene carried on
+  edges, as phone videos are shown on a TV; the pointer is left out of it), **decorative** (the
+  stone wall of ENTR's first view, mirrored out to the edges and darker away from the picture;
+  blocks drawn by the port if ENTR.KFG isn't there), or **wide view**: the scene carried on
   from the views a turn left and right would show, projected as smooth turning does (each view
   sees about 72 degrees, 45 apart, so they cover the sides of a 16:9 screen and more). Wide view
   shows the views as they were drawn: characters and objects lying about appear only in the
   middle picture, the joins don't always line up exactly, and clicks only work in the middle.
   Where there are no views either side (animations, conversations, the satchel, menus, the
-  Spell Book) it is blurred instead. During a smooth turn the sides turn with the picture.
+  Spell Book) it is blurred instead. A thin dark line marks where the picture ends. During a
+  smooth turn the sides turn with the picture, and with fades on they fade with it.
 
 The switches turn an option on at the start, whatever the file says. Everything below about `walk` applies to the game.
 
