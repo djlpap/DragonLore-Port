@@ -12,7 +12,7 @@
   A name missing from the archive falls back to a loose file on disk, which is why
   the installed SD\\ folder overrides the CD.
 
-usage: archive.py DRAGON1 [list | extract OUTDIR [PATTERN]]"""
+usage: archive.py DRAGON1 [list | extract OUTDIR [PATTERN]]   (PATTERN: * and ?, / or \\ for folders)"""
 import fnmatch, os, struct, sys
 
 class Archive:
@@ -44,7 +44,7 @@ if __name__ == '__main__':
             print(f'{off:10d} {size:10d}  {name}')
         print(len(a.all), 'files,', len(a.entries), 'unique names')
     elif cmd == 'extract':
-        out = sys.argv[3]; pat = sys.argv[4].upper() if len(sys.argv) > 4 else '*'
+        out = sys.argv[3]; pat = sys.argv[4].upper().replace('/', '\\') if len(sys.argv) > 4 else '*'
         for name in a.entries:
             if fnmatch.fnmatch(name, pat):
                 p = os.path.join(out, *name.split('\\'))

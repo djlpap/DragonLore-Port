@@ -87,8 +87,70 @@ that the emulator setup doesn't reproduce.
 
 ## Python tools
 
-Need Python 3 with Pillow; the emulator check also needs `unicorn`.
+They need Python 3 with Pillow (`pip install pillow`); the emulator check also needs `unicorn`.
+How to run each tool is also written at the top of its file.
+
+### Getting files out of the CD archives
+
+The game keeps almost everything in two big archives on the CD, `DRAGON1` and `DRAGON2`.
+`archive.py` lists and extracts them; files keep their folders (`A4\`, `MO\`, `SD\`, ...).
+List everything in an archive (offset, size, name):
 ```bash
-python3 tools/archive.py DRAGON1 list
-python3 tools/extract.py GAME_DIR OUT_DIR
+python3 tools/archive.py D:/DRAGON1 list
 ```
+Extract both CDs into one folder (the tools below expect a file's companions next to it, so one
+folder is simplest):
+```bash
+python3 tools/archive.py D:/DRAGON1 extract game
+```
+```bash
+python3 tools/archive.py E:/DRAGON2 extract game
+```
+Or only the files matching a pattern (`*` and `?` wildcards, `/` between folder and name; quote it
+so the shell leaves it alone):
+```bash
+python3 tools/archive.py D:/DRAGON1 extract out "*.KFG"
+```
+```bash
+python3 tools/archive.py D:/DRAGON1 extract out "A4/VACHE*"
+```
+The port and `dlview` can read the extracted folders in place of the archives:
+`--data game`.
+
+### Turning pictures and videos into image files
+
+`extract.py` goes through a folder of extracted files (and its subfolders) and writes PNGs, keeping
+the folder layout:
+- each video (`.HNM`, `.LIP`): every frame as `NAME_000.png`, `NAME_001.png`, ..., and for the
+  cutscene format (`A4\`) also an animated `NAME_anim.gif`;
+- each location (`.KFG`): every view, with its furniture drawn in, as `NAME_node01.png`, ...;
+- each sprite bank (`.SPR`): every sprite as `NAME_000.png`, ... (transparent background).
+```bash
+python3 tools/extract.py game images
+```
+It can take a long time over a whole archive, so to get one video or location, put just that file in
+a folder of its own first:
+```bash
+python3 tools/archive.py D:/DRAGON1 extract one "A4/VACHE02.HNM"
+```
+```bash
+python3 tools/extract.py one images
+```
+
+### Reports on the game's data
+
+These print what is in a file; most take the extracted files as arguments.
+
+| Tool | What it shows | Example |
+|---|---|---|
+| `world.py` | The world table: locations, animations, characters | `python3 tools/world.py game/TMP.GAM` |
+| `save.py` | A save game: location, view, satchel, objects | `python3 tools/save.py DRAGON.S1 game/TMP.GAM game/SMALLENG.BIN` |
+| `cond.py` | A script file, decoded rule by rule (or one script) | `python3 tools/cond.py game/COND.POR 12` |
+| `dialogue.py` | Every character's lines with their voice files | `python3 tools/dialogue.py game/DRAGENG.BIN game/TMP.GAM` |
+| `actors.py` | Where a location's character stands in each view | `python3 tools/actors.py game/CAB1.KFG game/VARIABLE.MON game/TMP.GAM` |
+| `ambience.py` | A location's music and background sounds | `python3 tools/ambience.py game/AMBI.BIN game/TMP.GAM game/SD CAB1` |
+| `combat.py` | A fight with a location's character (by number, see `dlview locations`), blow by blow | `python3 tools/combat.py game 54 --weapon 2` |
+
+The decoders themselves are in
+`cryo.py` (HNM, KFG, sprites, the HSQ codec) and `hnm4.py` (the cutscene video format), for use
+from your own scripts.

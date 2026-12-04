@@ -259,12 +259,104 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
 Names are case-insensitive and can use `\` or `/`, e.g. `A4/VACHE01.HNM`.
 As in the game, archives are searched first, then loose-file folders.
 
-Examples:
+### Examples
+
+Every command needs to find the game's files: give the CD archives with `--archive` (as many
+as you have) and/or folders of loose files with `--data`. On Windows use `dlview.exe` and paths
+such as `D:/DRAGON1`; the examples below use `build/dlview` and a game installed in `~/dragon`.
+If you extracted the archives to a folder with the Python tools (see the
+[main README](../README.md#python-tools)), `--data game` does instead of the two `--archive`s.
+
+**Find things.** What is there, and what the locations and objects are called:
 ```bash
-build/dlview --archive D:/DRAGON1 play A4/INTRO.HNM
-build/dlview --archive D:/DRAGON1 walk OBRG.KFG
+build/dlview --archive D:/DRAGON1 --archive E:/DRAGON2 list
+```
+```bash
 build/dlview --archive D:/DRAGON1 --archive E:/DRAGON2 list KFG
 ```
+```bash
+build/dlview --archive D:/DRAGON1 --archive E:/DRAGON2 locations
+```
+```bash
+build/dlview --archive D:/DRAGON1 --archive E:/DRAGON2 objects
+```
+`list TEXT` shows only names containing TEXT (`list A4` lists the videos, `list KFG` the
+locations). `locations` gives each location's number, its four-letter name (the `.KFG` file), its
+character and how many views it has.
+
+**Play the game.** As the original starts, with the intro and main menu:
+```bash
+build/dlview --archive D:/DRAGON1 --archive E:/DRAGON2 game
+```
+Or jump straight into a new game at a location, optionally at one of its views (the number shown
+in the window title as `view N/M`):
+```bash
+build/dlview --archive D:/DRAGON1 --archive E:/DRAGON2 game --goto CAB1:5
+```
+Add objects to the satchel, a weapon in hand, or script variables to try a later part of the game:
+```bash
+build/dlview --archive D:/DRAGON1 --archive E:/DRAGON2 game --goto NICH --give 12 --weapon 255
+```
+Enhancements can be switched on from the command line too (or with F1 once running):
+```bash
+build/dlview --archive D:/DRAGON1 --archive E:/DRAGON2 game --smooth-turning --fade --wide-screen wide
+```
+
+**Walk around one location.** Starts at its first view, with the location's character:
+```bash
+build/dlview --archive D:/DRAGON1 --archive E:/DRAGON2 walk OBRG.KFG
+```
+or from where a save game was (yours or the original game's `DRAGON.S1`..`S4`):
+```bash
+build/dlview --archive D:/DRAGON1 --archive E:/DRAGON2 walk --save ~/dragon/DRAGON.S1
+```
+PgUp/PgDn step through the views in file order, H outlines the hotspots.
+
+**Look at a location's pictures.** Every view in file order, without the game around it (Left/Right
+step through, O toggles the furniture overlays):
+```bash
+build/dlview --archive D:/DRAGON1 --archive E:/DRAGON2 loc FEG1.KFG
+```
+
+**Watch a video.** Cutscenes and location animations are in `A4\`, spell effects in `MN\`,
+weapon swings in `AR\`, characters in `MO\`; the menus, satchel and others are at the top level:
+```bash
+build/dlview --archive D:/DRAGON1 --archive E:/DRAGON2 play A4/VACHE02.HNM
+```
+Space pauses, Left/Right step a frame. `talk` plays a character's lines with its talking head and
+voice, `sound` a sound file, `spr` a sprite bank:
+```bash
+build/dlview --archive D:/DRAGON1 --archive E:/DRAGON2 talk 3
+```
+```bash
+build/dlview --archive D:/DRAGON1 --archive E:/DRAGON2 sound LE/VOXAF01.VOC
+```
+```bash
+build/dlview --archive D:/DRAGON1 --archive E:/DRAGON2 spr CURSOR.BIN
+```
+
+**Take a screenshot without a window.** `--shot` runs the command for `--after N` steps, saves a
+320x200 BMP and quits; `--key` and `--click` act first:
+```bash
+build/dlview --archive D:/DRAGON1 --archive E:/DRAGON2 --shot farm.bmp --after 30 play A4/VACHE02.HNM
+```
+```bash
+build/dlview --archive D:/DRAGON1 --archive E:/DRAGON2 --shot view.bmp game --goto FAA2:113 --key Right
+```
+
+**Look inside the game's data.** Reports that print to the console:
+```bash
+build/dlview --archive D:/DRAGON1 --archive E:/DRAGON2 save ~/dragon/DRAGON.S1
+```
+```bash
+build/dlview --archive D:/DRAGON1 --archive E:/DRAGON2 actors CAB1.KFG
+```
+```bash
+build/dlview --archive D:/DRAGON1 --archive E:/DRAGON2 fight CAB1.KFG --weapon 2
+```
+
+To save frames of a video or a location's views as image files, extract them with the Python
+tools: see "Python tools" in the [main README](../README.md#python-tools).
 
 Keys: Esc quits (in `walk` it opens the game menu; Quit Game leaves), Space pauses (or replays a sound), Left/Right step through frames,
 views, sprite pages or sound clips. In `loc`, O toggles the furniture overlays. In
