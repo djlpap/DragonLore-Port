@@ -300,9 +300,9 @@ inline void blurred(const uint32_t* pic, uint32_t* wide, int e, int hx = 0, int 
         }
 }
 // A stone border: dressed blocks, darker away from the picture, with a gilt edge beside it.
-// With `wall` (a kW x kH picture: ENTR's first view, its left side a stone wall the full
-// height of the picture), that wall, mirrored back and forth as far as the sides reach and
-// darker away from the picture; without it, blocks drawn here.
+// Dressed stone blocks drawn here, darker away from the picture, with a gilt edge beside it.
+// Their colours are the game's stone: the average of `wall` (a kW x kH picture: ENTR's first
+// view, its left side a stone wall the full height of the picture) if given, else its brown.
 inline void decorative(uint32_t* wide, int e, const uint32_t* wall = nullptr) {
     static std::vector<uint32_t> cache;
     static int cachedE = -1;
@@ -312,47 +312,45 @@ inline void decorative(uint32_t* wide, int e, const uint32_t* wall = nullptr) {
         cachedE = e;
         cachedWall = wall;
         cache.assign(size_t(W * kH), 0xFF000000u);
+        double br = 66, bg = 52, bb = 38;   // the game's warm stone, when ENTR isn't there
         if (wall) {
-            const int x0 = 4, span = 132;   // the wall's columns 4..135
+            double sr = 0, sg = 0, sb = 0;
+            int n = 0;
             for (int y = 0; y < kH; y++)
-                for (int d = 0; d < e; d++) {
-                    uint32_t c;
-                    if (d < 1) c = 0xFF000000u;
-                    else {
-                        int m = (d - 1) % (2 * span), sx = x0 + (m < span ? m : 2 * span - 1 - m);
-                        uint32_t p = wall[size_t(y * kW + sx)];
-                        double f = 1.15 - 0.45 * std::min(1.0, double(d) / std::max(e, 1));
-                        c = rgb(int(((p >> 16) & 255) * f), int(((p >> 8) & 255) * f), int((p & 255) * f));
-                    }
-                    cache[size_t(y * W + e - 1 - d)] = c;
-                    cache[size_t(y * W + e + kW + d)] = c;
+                for (int x = 4; x < 136; x++) {
+                    uint32_t p = wall[size_t(y * kW + x)];
+                    sr += (p >> 16) & 255; sg += (p >> 8) & 255; sb += p & 255; n++;
                 }
-        } else {
+            // brought to a comfortable brightness, keeping its hue
+            double lum = (sr + sg + sb) / (3.0 * n), k = lum > 1 ? 52.0 / lum : 1;
+            br = sr / n * k; bg = sg / n * k; bb = sb / n * k;
+        }
         auto hash = [](int a, int b) {
             uint32_t h = uint32_t(a) * 374761393u + uint32_t(b) * 668265263u;
             h = (h ^ (h >> 13)) * 1274126177u;
             return int((h ^ (h >> 16)) & 255);
         };
-        const int bw = 26, bh = 15;
+        const int bw = 32, bh = 18;
         for (int y = 0; y < kH; y++)
             for (int d = 0; d < e; d++) {   // d: distance out from the picture's edge
                 int x = d - 3;              // the blocks start past the gilt edge
                 uint32_t c;
-                if (d < 1) c = rgb(20, 14, 8);
-                else if (d < 3) c = d == 1 ? rgb(196, 160, 84) : rgb(128, 96, 44);
+                if (d < 1) c = rgb(16, 11, 6);
+                else if (d < 3) c = d == 1 ? rgb(150, 116, 56) : rgb(90, 66, 30);
                 else {
                     int row = y / bh, off = (row & 1) * (bw / 2);
                     int bx = (x + off) / bw, lx = (x + off) % bw, ly = y % bh;
                     bool mortar = lx == 0 || ly == 0;
-                    int base = 54 + (hash(bx, row) % 21) - 10, n = hash(x * 7 + y, y * 13 + x) % 11 - 5;
-                    int v = mortar ? 22 : base + n + (lx == 1 || ly == 1 ? 14 : 0) - (lx == bw - 1 || ly == bh - 1 ? 10 : 0);
+                    int hb = hash(bx, row);
+                    double v = mortar ? 0.35 : 0.88 + (hb % 25) / 100.0 + (hash(x * 7 + y, y * 13 + x) % 17 - 8) / 100.0 +
+                                              (lx == 1 || ly == 1 ? 0.12 : 0) - (lx == bw - 1 || ly == bh - 1 ? 0.12 : 0);
+                    double tint = (hash(row, bx) % 17 - 8) / 100.0;   // some blocks warmer, some greyer
                     double fade = 1.0 - 0.55 * std::min(1.0, double(d) / std::max(e, 1));
-                    c = rgb(int(v * fade), int(v * 0.9 * fade), int(v * 0.78 * fade));
+                    c = rgb(int(br * v * (1 + tint) * fade), int(bg * v * fade), int(bb * v * (1 - tint) * fade));
                 }
                 cache[size_t(y * W + e - 1 - d)] = c;        // left side, out from the picture
                 cache[size_t(y * W + e + kW + d)] = c;       // right side
             }
-        }
     }
     for (int y = 0; y < kH; y++) {
         std::memcpy(wide + size_t(y * W), cache.data() + size_t(y * W), size_t(e) * 4);

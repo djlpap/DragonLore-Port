@@ -130,9 +130,9 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   window or screen the room either side of it can be **black** (as the original), **blurred**
   (the picture itself enlarged twice, blurred and darkened, so its colours carry on past its
   edges, as phone videos are shown on a TV; the pointer is left out of it, its place filled
-  from the colours around), **decorative** (the
-  stone wall of ENTR's first view, mirrored out to the edges and darker away from the picture;
-  blocks drawn by the port if ENTR.KFG isn't there), or **wide view**: the scene carried on
+  from the colours around), **decorative** (dressed
+  stone blocks drawn by the port, in the colour of the game's own stone, taken from the wall in
+  ENTR's first view when it's there, darker away from the picture, with a gilt edge beside it), or **wide view**: the scene carried on
   from the views a turn left and right would show, projected as smooth turning does (each view
   sees about 72 degrees, 45 apart, so they cover the sides of a 16:9 screen and more). Wide view
   shows the views as they were drawn: characters and objects lying about appear only in the
