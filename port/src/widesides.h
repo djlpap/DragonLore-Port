@@ -203,18 +203,19 @@ inline bool fromPictures(uint32_t* wide, int e, double yaw, const std::vector<Pi
 // faded in towards the edge (smoothly, all of it at the edge itself) over the picture's own
 // scenery, so the change from one to the other is a blend, not a cut. `keep` marks the
 // picture's pixels to leave alone (characters, the weapon, the interface).
-inline void blendSeams(uint32_t* pic, const std::vector<Pic>& pics, double F, int band, const uint8_t* keep) {
+inline void blendSeams(uint32_t* pic, const std::vector<Pic>& pics, double F, int band, const uint8_t* keep, double yaw = 0) {
     const double D = std::acos(-1.0) / 180;
     for (int side = 0; side < 2; side++)
         for (int i = 0; i < band; i++) {
             int x = side ? kW - band + i : band - 1 - i;   // i: 0 inside .. band-1 at the edge
-            double off = rayOff(x, F);
+            double off = rayOff(x, F), ray = off + yaw * D;
             const Pic* best = nullptr;
             double bestD = 1e9, bestDa = 0;
             int bestC = 0;
             for (auto& p : pics) {
-                if ((p.ang > 0) != (side == 1) || p.ang == 0) continue;   // this side's picture
-                double da = off - p.ang * D;
+                double rel = p.ang - yaw;   // this side's pictures (not the middle one, or the two turned between)
+                if (side ? rel < 20 : rel > -20) continue;
+                double da = ray - p.ang * D;
                 if (std::abs(da) >= 80 * D || std::abs(da) >= bestD) continue;
                 int c = int(std::floor(159.5 + F * std::tan(da) + 0.5));
                 if (c < 0 || c >= kW) continue;

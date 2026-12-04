@@ -548,8 +548,9 @@ struct Mode {
     virtual const uint32_t* sideWall() { return nullptr; }            // decorative: the stone wall
     virtual bool pointerShown(int&, int&) const { return false; }   // where the pointer is drawn
     // Wide screen: the pointer's x as far as the sides reach (-e .. kW+e-1); mouseMove() and
-    // the clicks still get it held to the picture. A pointer out in the sides is drawn there:
-    // sidePointer() gives its pixels (argb, 0 transparent, kW x kH) and their shift in x.
+    // the clicks still get it held to the picture. With sides, the pointer is drawn on its own
+    // over the picture and the sides (so it isn't cut off at the picture's edge): sidePointer()
+    // gives its pixels (argb, 0 transparent, kW x kH) and their shift in x.
     virtual void pointerReach(int) {}
     virtual const std::vector<uint32_t>* sidePointer(int&) const { return nullptr; }
     virtual std::string sceneKey() const { return ""; }
@@ -569,23 +570,27 @@ inline void fill(Mode& m, const uint32_t* pic, uint32_t* wide, int e) {
     else if (c) blurred(pic, wide, e, px, py, ptr ? 18 : 0);
     if (c == 3) m.wideSides(wide, e);   // over the blur, where the neighbouring views reach
 }
+// The pointer drawn on its own (Mode::sidePointer), over a frame W wide with the picture at e.
+inline void pointer(const Mode& m, uint32_t* buf, int W, int e) {
+    int dx = 0;
+    if (auto* sp = m.sidePointer(dx))
+        for (int y = 0; y < kH; y++)
+            for (int x = 0; x < kW; x++) {
+                uint32_t v = (*sp)[size_t(y * kW + x)];
+                int X = x + dx + e;
+                if (v && X >= 0 && X < W) buf[size_t(y * W + X)] = v;
+            }
+}
 // The sides filled, the picture put in the middle, and the whole faded together.
 inline void present(Mode& m, Fader& f, uint32_t* argb, std::vector<uint32_t>& wide, int e, bool on, double dt) {
-    if (e <= 0) { f.frame(argb, m.sceneKey(), on, dt); return; }
+    if (e <= 0) { f.frame(argb, m.sceneKey(), on, dt); pointer(m, argb, kW, 0); return; }
     int W = kW + 2 * e;
     wide.assign(size_t(W * kH), 0xFF000000u);
     fill(m, argb, wide.data(), e);
     if (m.sides() == 3) m.wideSeams(argb);
     for (int y = 0; y < kH; y++) std::memcpy(&wide[size_t(y * W + e)], &argb[size_t(y * kW)], kW * 4);
     f.frame(wide.data(), m.sceneKey(), on, dt, wide.size());
-    int dx = 0;
-    if (auto* sp = m.sidePointer(dx))   // a pointer out in the sides, over both
-        for (int y = 0; y < kH; y++)
-            for (int x = 0; x < kW; x++) {
-                uint32_t v = (*sp)[size_t(y * kW + x)];
-                int X = x + dx + e;
-                if (v && X >= 0 && X < W) wide[size_t(y * W + X)] = v;
-            }
+    pointer(m, wide.data(), W, e);   // over the picture and the sides, not cut at the edge
     for (int y = 0; y < kH; y++) std::memcpy(&argb[size_t(y * kW)], &wide[size_t(y * W + e)], kW * 4);
 }
 }  // namespace WideSides
@@ -1799,25 +1804,14 @@ struct Walk : Mode {
         }
         if (turning) turner.frame(px, scene.data(), dt);
     }
-    // Wide view: the picture's edges blended into the side pictures (only standing still: during
-    // a turn the picture is already a mix of two).
+    // Wide view: the picture's edges blended into the pictures the sides were made from (also
+    // while turning, at the turn's angle).
+    std::vector<widescreen::Pic> seamPics;   // as wideSides() last used them, this frame
+    double seamYaw = 0;
     void wideSeams(uint32_t* px) override {
-        if (optSides != 3 || !loc || turner.active() || anim || talk || menuPage || portMenu || showInventory ||
-            zooming() || world.specialPlace || playerDead || overlayMask.size() != size_t(kW * kH))
-            return;
-        std::vector<widescreen::Pic> pics;
-        const auto& fo = locationFocal();
-        const double kMaxErr = fo.edgeToEdge ? 16 : 22;
-        for (int dir : {-1, 1}) {
-            int n = turnNeighbour(node, dir);
-            if (n < 0) continue;
-            widePic(n);
-            widescreen::Fit f = wideFit(int(node), n, dir);
-            if (f.err > kMaxErr) continue;
-            if (const uint32_t* p = widePic(n)) pics.push_back({p, 45.0 * dir + f.yaw, f.dy});
-        }
-        if (pics.empty() || fo.edgeToEdge) return;   // pictures that only meet have nothing to blend
-        widescreen::blendSeams(px, pics, fo.F, 16, overlayMask.data());
+        if (optSides != 3 || seamPics.empty() || overlayMask.size() != size_t(kW * kH) || locationFocal().edgeToEdge)
+            return;   // pictures that only meet edge to edge have nothing to blend
+        widescreen::blendSeams(px, seamPics, locationFocal().F, 16, overlayMask.data(), seamYaw);
     }
     int scaling() const override { return optScaling; }
     int sides() const override { return optSides; }
@@ -1842,7 +1836,7 @@ struct Walk : Mode {
     }
     bool pointerShown(int& x, int& y) const override {
         if (optTouch && fingerInput && !(handShown() && !portMenu)) return false;
-        if (sidePtrOn) return false;   // out in the sides, drawn there
+        if (sidePtrOn) return false;   // drawn on its own, over the sides
         x = mx; y = my;
         return true;
     }
@@ -1919,6 +1913,7 @@ struct Walk : Mode {
         return wideFits[key] = f;
     }
     bool wideSides(uint32_t* wide, int e) override {
+        seamPics.clear();
         if (optSides != 3 || !loc || anim || talk || menuPage || portMenu || showInventory || zooming() ||
             world.specialPlace || playerDead)
             return false;
@@ -1959,6 +1954,8 @@ struct Walk : Mode {
         }
         if (pics.empty()) return false;
         widescreen::fromPictures(wide, e, yaw, pics, fo.F);
+        seamPics = pics;
+        seamYaw = yaw;
         return true;
     }
     std::string sceneKey() const override {
@@ -3003,20 +3000,20 @@ struct Walk : Mode {
         if (k == SDLK_PAGEDOWN) go((node + 1) % loc->nodeCount());
         if (k == SDLK_PAGEUP) go((node + loc->nodeCount() - 1) % loc->nodeCount());
     }
-    // Wide screen: the pointer out in the sides (mxReach outside the picture; mx is held at its
-    // edge, so it acts as there: on a turn, the turn), drawn there instead of in the picture.
+    // Wide screen: the pointer may go out into the sides (mxReach outside the picture; mx is held
+    // at its edge, so it acts as there: on a turn, the turn). With sides it is drawn on its own,
+    // put over the picture and the sides by WideSides::present.
     int mxReach = 160;
     std::vector<uint32_t> sidePtr;
     bool sidePtrOn = false;
     int sidePtrDx = 0;
     void pointerReach(int x) override { mxReach = x; }
-    bool pointerOut() const { return optSides && (mxReach < 0 || mxReach >= kW); }
+    bool pointerOut() const { return optSides != 0; }
     const std::vector<uint32_t>* sidePointer(int& dx) const override {
         dx = sidePtrDx;
         return sidePtrOn ? &sidePtr : nullptr;
     }
-    // Draws the pointer with draw(s): in the picture, or (out in the sides) on its own, to be
-    // put over the sides by WideSides::present.
+    // Draws the pointer with draw(s): in the picture, or (with sides) on its own.
     template <class F> void drawPointer(Screen& s, F draw) {
         if (!pointerOut()) { draw(s); return; }
         Screen t;
@@ -4337,6 +4334,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             return rc == 0 ? 0 : 1;
         }
         if (fader.t >= 0) fader.frame(argb.data(), mode->sceneKey(), mode->fades(), 0);
+        WideSides::pointer(*mode, argb.data(), kW, 0);
         std::unique_ptr<SmoothScaler> big;
         if (mode->scaling()) big = std::make_unique<SmoothScaler>();   // the shot as the window shows it
         SDL_Surface* surf = big ? SDL_CreateRGBSurfaceWithFormatFrom(const_cast<uint32_t*>(big->scale(argb.data(), mode->scaling() == 2)),
@@ -4367,6 +4365,9 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     std::unique_ptr<SmoothScaler> scaler;
     int sideE = 0;                   // wide screen: game pixels beside the picture on each side
     SDL_Texture* sideTex = nullptr;  // and what fills them
+    int sideTexW = 0;
+    SDL_ScaleMode sideTexMode = SDL_ScaleModeNearest;
+    std::vector<uint32_t> sideBig;   // smooth scaling: the sides scaled
     std::vector<uint32_t> wide;
 
     Uint64 freq = SDL_GetPerformanceFrequency(), last = SDL_GetPerformanceCounter();
@@ -4454,12 +4455,35 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
         WideSides::present(*mode, fader, argb.data(), wide, sideE, mode->fades(), frameDt);
         SDL_RenderClear(ren);
         if (sideE > 0) {
+            // The sides scaled up as the picture is (so they're as sharp): square pixels, or with
+            // smooth scaling the same scaler, run over the 320 columns at each end. Blurred:
+            // filtered, it's a blur anyway.
             int W = kW + 2 * sideE;
+            bool big = mode->scaling() && mode->sides() != 1 && sideE <= kW;
+            int tw = big ? W * 3 : W, th = big ? SmoothScaler::kOutH : kH;
+            SDL_ScaleMode sm = mode->sides() == 1 || big ? SDL_ScaleModeLinear : SDL_ScaleModeNearest;
+            if (sideTex && (sideTexW != tw || sideTexMode != sm)) { SDL_DestroyTexture(sideTex); sideTex = nullptr; }
             if (!sideTex) {
-                sideTex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, kH);
-                if (sideTex) SDL_SetTextureScaleMode(sideTex, SDL_ScaleModeLinear);
+                sideTex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, tw, th);
+                if (sideTex) SDL_SetTextureScaleMode(sideTex, sm);
+                sideTexW = tw;
+                sideTexMode = sm;
             }
-            if (sideTex) {
+            if (sideTex && big) {
+                if (!scaler) scaler = std::make_unique<SmoothScaler>();
+                sideBig.resize(size_t(tw) * th);
+                std::vector<uint32_t> win(size_t(kW * kH));
+                for (int end = 0; end < 2; end++) {
+                    int from = end ? W - kW : 0;   // the window's first column in wide
+                    for (int y = 0; y < kH; y++) std::memcpy(&win[size_t(y * kW)], &wide[size_t(y * W + from)], kW * 4);
+                    const uint32_t* o = scaler->scale(win.data(), mode->scaling() == 2);
+                    int c0 = end ? 3 * (kW - sideE) : 0, n = 3 * sideE;   // the side's columns in it
+                    for (int y = 0; y < th; y++)
+                        std::memcpy(&sideBig[size_t(y) * tw + size_t(3 * from + c0)], o + size_t(y) * SmoothScaler::kOutW + c0, size_t(n) * 4);
+                }
+                SDL_UpdateTexture(sideTex, nullptr, sideBig.data(), tw * 4);
+                SDL_RenderCopy(ren, sideTex, nullptr, nullptr);
+            } else if (sideTex) {
                 SDL_UpdateTexture(sideTex, nullptr, wide.data(), W * 4);
                 SDL_RenderCopy(ren, sideTex, nullptr, nullptr);
             }

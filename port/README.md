@@ -137,7 +137,9 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   sees about 72 degrees, 45 apart, so they cover the sides of a 16:9 screen and more). Wide view
   shows the views as they were drawn: characters and objects lying about appear only in the
   middle picture. With any of the four, the pointer can move out into the sides, where it
-  acts as at the picture's nearest edge (usually a turn). The views weren't all rendered alike:
+  acts as at the picture's nearest edge (usually a turn), and it is drawn whole across the
+  picture's edge. The sides are scaled up as the picture is (square pixels, or with smooth
+  scaling through the same scaler), so they are as sharp; blurred sides are filtered. The views weren't all rendered alike:
   most locations see 72 degrees across (focal length 220), some more or less (FEG1 about 190,
   ENTR and TUNE about 265), and some only meet edge to edge, 45 degrees across (BAR1). The port
   works out each location's focal length from its views the first time it's needed (smooth
@@ -145,7 +147,7 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   same things, turning it up to 5 degrees and shifting it up to 14 rows. A side picture that
   still doesn't match (the turn leads somewhere the view doesn't carry on) is left out, and
   that side stays blurred, as do the rows a side picture doesn't reach (past its top or
-  bottom). Standing still, the last 16 columns either side of the picture fade into the side
+  bottom). The last 16 columns either side of the picture (while turning too) fade into the side
   pictures' view of them, so the change is a blend rather than a cut (the scenery only:
   characters, the weapon, the bars and the pointer are left alone). Past the picture's edges the
   sides are projected more gently than a flat view would carry on: the angle grows steadily
