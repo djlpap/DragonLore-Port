@@ -1171,7 +1171,9 @@ struct Walk : Mode {
     }
     // Where the character is on screen in the current view (actorDraw).
     void placeActor() {
-        actorDraw = ActorDraw();
+        // All of them, so a location without a character (or a frame that won't load) leaves
+        // nothing of the last one behind: a turn would carry actorWide on, in the wrong colours.
+        actorDraw = actorDrawn = actorWide = ActorDraw();
         auto nn = navNode();
         if (!actor || !actorHnm || !nn || !trig) return;
         int f = actor->frame(actorType(), nn->facing & 7);
