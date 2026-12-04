@@ -65,7 +65,8 @@ format, so they work with the original too. Esc opens the game menu, F11 or Alt+
 fullscreen.
 
 F1 opens the PORT menu: enhancements that are not in the original, all off by default, each
-with a line saying what it does. Up/Down and Enter, or the mouse, switch them; F1 or Esc goes
+with a line saying what it does (the picture options, fades, smooth turning and scaling,
+come last; the menu's title carries the credit, "Port by Djlpap 2016"). Up/Down and Enter, or the mouse, switch them; F1 or Esc goes
 back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` next to the saves
 (the saves themselves stay the game's own format):
 - **Life and mana bars** (`--bars`): your life (and mana with the Spell Book) and the life of the

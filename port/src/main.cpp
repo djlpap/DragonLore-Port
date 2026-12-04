@@ -1608,26 +1608,26 @@ struct Walk : Mode {
             {"No damage",
              "Nothing lowers your life: blows, traps and deadly scripts leave it as it is. For "
              "playing through without dying.", &Walk::optNoDamage, nullptr, {}},
-            {"Fade between scenes",
-             "Moving to another view, an animation or a conversation cross-fades the picture "
-             "instead of cutting.", &Walk::optFade, nullptr, {}},
-            {"Scaling",
-             "Square pixels as the original; smooth (bicubic); or smooth and sharp: then "
-             "sharpened where there is contrast, crisper without the blocks.",
-             nullptr, &Walk::optScaling, {"square pixels", "smooth", "smooth and sharp"}},
             {"Touch controls",
              "Tap: move, take, use; again: into the satchel. Hold and drag: carry an object. "
              "Swipe: strike (or cast). Hold: right button. Top corners: satchel, menu (hold: "
              "this one).",
              &Walk::optTouch, nullptr, {}},
-            {"Smooth turning",
-             "Turning left or right rotates the view instead of cutting. The two pictures don't "
-             "always line up exactly, so a few spots may look off during the turn.",
-             &Walk::optTurn, nullptr, {}},
             {"Clean body outlines",
              "Searching a body, its picture loses the blue fringe some have along their edges "
              "(drawn against blue in the original), keeping blue that belongs to them.",
              &Walk::optOutlines, nullptr, {}},
+            {"Fade between scenes",
+             "Moving to another view, an animation or a conversation cross-fades the picture "
+             "instead of cutting.", &Walk::optFade, nullptr, {}},
+            {"Smooth turning",
+             "Turning left or right rotates the view instead of cutting. The two pictures don't "
+             "always line up exactly, so a few spots may look off during the turn.",
+             &Walk::optTurn, nullptr, {}},
+            {"Scaling",
+             "Square pixels as the original; smooth (bicubic); or smooth and sharp: then "
+             "sharpened where there is contrast, crisper without the blocks.",
+             nullptr, &Walk::optScaling, {"square pixels", "smooth", "smooth and sharp"}},
         };
         return o;
     }
@@ -1667,7 +1667,7 @@ struct Walk : Mode {
         for (const auto& o : portOptions())
             if (o.flag != &Walk::optTouch || touchChosen) out << portKeyName(o) << ' ' << portValue(o) << '\n';
     }
-    static constexpr int kPortTop = 28, kPortRow = 12;
+    static constexpr int kPortTop = 32, kPortRow = 12;
     int portRowAt(int x, int y) const {
         (void)x;
         int r = (y - kPortTop + 2) / kPortRow;
@@ -1693,7 +1693,9 @@ struct Walk : Mode {
         s.pal.put(0, 0, 0, 0);
         s.pal.put(253, 4, 5, 9);
         std::fill(s.px.begin(), s.px.end(), uint8_t(253));
-        font.drawLeft(s, "PORT OPTIONS", (kW - font.widthOf("PORT OPTIONS")) / 2, 10, 63, 52, 20, 252);
+        font.drawLeft(s, "PORT OPTIONS", (kW - font.widthOf("PORT OPTIONS")) / 2, 4, 63, 52, 20, 252);
+        const std::string credit = "Port by Djlpap 2016";
+        font.drawLeft(s, credit, (kW - font.widthOf(credit)) / 2, 15, 36, 36, 40, 248);
         const auto& o = portOptions();
         for (size_t i = 0; i < o.size(); i++) {
             bool sel = int(i) == portSel;
@@ -1703,7 +1705,7 @@ struct Walk : Mode {
             else font.drawLeft(s, line, 30, kPortTop + kPortRow * int(i), 40, 40, 44, 251);
             if (sel) font.drawLeft(s, ">", 18, kPortTop + kPortRow * int(i), 63, 52, 20, 252);
         }
-        int y = kPortTop + kPortRow * int(o.size()) + 6;
+        int y = kPortTop + kPortRow * int(o.size()) + 4;
         for (const auto& row : font.wrap(o[size_t(portSel)].text)) {
             font.drawLeft(s, row, (kW - font.widthOf(row)) / 2, y, 50, 50, 54, 250);
             y += 12;
