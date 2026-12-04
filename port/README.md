@@ -136,7 +136,8 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   from the views a turn left and right would show, projected as smooth turning does (each view
   sees about 72 degrees, 45 apart, so they cover the sides of a 16:9 screen and more). Wide view
   shows the views as they were drawn: characters and objects lying about appear only in the
-  middle picture, and clicks only work in the middle. The views weren't all rendered alike:
+  middle picture. With any of the four, the pointer can move out into the sides, where it
+  acts as at the picture's nearest edge (usually a turn). The views weren't all rendered alike:
   most locations see 72 degrees across (focal length 220), some more or less (FEG1 about 190,
   ENTR and TUNE about 265), and some only meet edge to edge, 45 degrees across (BAR1). The port
   works out each location's focal length from its views the first time it's needed (smooth
@@ -146,8 +147,9 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   that side stays blurred, as do the rows a side picture doesn't reach (past its top or
   bottom). Standing still, the last 16 columns either side of the picture fade into the side
   pictures' view of them, so the change is a blend rather than a cut (the scenery only:
-  characters, the weapon, the bars and the pointer are left alone). A faint line, one screen
-  pixel wide, marks where the picture ends.
+  characters, the weapon, the bars and the pointer are left alone). Past the picture's edges the
+  sides are projected more gently than a flat view would carry on: the angle grows steadily
+  across them, as it does at the edge, so turning doesn't sweep the far sides by ever faster.
   Where there are no views either side (animations, conversations, the satchel, menus, the
   Spell Book) it is blurred instead. During a
   smooth turn the sides turn with the picture, and with fades on they fade with it.

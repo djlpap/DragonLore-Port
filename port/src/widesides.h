@@ -155,6 +155,16 @@ inline void decorative(uint32_t* wide, int e, const uint32_t* wall = nullptr) {
 // Columns of the sides as rays (game pixels, focal 222 as smooth turning): ray angle of side
 // column x of a picture seen at yaw 0.
 inline double rayOff(int x, double F = 222) { return std::atan((x - 159.5) / F); }
+// The sides, gentler: past the picture's edge the rays don't keep spreading out as a flat view's
+// do (which sweeps the far sides past ever faster while turning); they go on as at the edge, a
+// steady step per column, and the rows keep the edge's height. Joins the picture smoothly.
+// x is in picture columns (< 0 left of it, >= kW right); `rowK` gets the edge's cos.
+inline double sideRay(int x, double F, double& rowK) {
+    double u = x - 159.5, ue = u < 0 ? -160.0 : 160.0;
+    double offE = std::atan(ue / F);
+    rowK = std::cos(offE);
+    return offE + (u - ue) * F / (F * F + ue * ue);
+}
 // A picture for the sides: seen `ang` degrees right of the view, shifted down `dy` rows.
 struct Pic {
     const uint32_t* px;
@@ -169,7 +179,7 @@ inline bool fromPictures(uint32_t* wide, int e, double yaw, const std::vector<Pi
     bool all = true;
     for (int x = 0; x < W; x++) {
         if (x >= e && x < e + kW) continue;
-        double off = rayOff(x - e, F), ray = yaw * D + off;
+        double rowK = 1, off = sideRay(x - e, F, rowK), ray = yaw * D + off;
         const Pic* best = nullptr;
         double bestD = 1e9, bestDa = 0;
         int bestC = 0;
@@ -181,7 +191,7 @@ inline bool fromPictures(uint32_t* wide, int e, double yaw, const std::vector<Pi
             best = &p; bestD = std::abs(da); bestDa = da; bestC = c;
         }
         if (!best) { all = false; continue; }
-        double k = std::cos(off) / std::cos(bestDa);
+        double k = rowK / std::cos(bestDa);
         for (int y = 0; y < kH; y++) {   // rows past the picture's top or bottom stay as they were
             int r = int(std::floor(99.5 + (y - 99.5) * k + best->dy + 0.5));
             if (r >= 0 && r < kH) wide[size_t(y * W + x)] = best->px[size_t(r * kW + bestC)];

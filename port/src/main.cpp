@@ -39,7 +39,8 @@
 //   --clean-outlines (walk, game) bodies in the satchel without their blue fringe
 //   --smooth-turning (walk, game) turning on the spot rotates the view
 //   --wide-screen black|blurred|decorative|wide (walk, game) beside the picture on a wide screen
-//                 (test: DLVIEW_ASPECT=16:9 makes --shot as wide as that screen)
+//                 (test: DLVIEW_ASPECT=16:9 makes --shot as wide as that screen; DLVIEW_REACH=X puts
+//                 the pointer at X, out in the sides when below 0 or past 319)
 //     spr NAME      browse a sprite bank (.SPR, or CURSOR.BIN)
 //     sound NAME    play a .VOC / .MUS file or every sound in a .SND bank
 //   --shot FILE.bmp --after N   render N steps without a window, save a screenshot, exit
@@ -546,6 +547,11 @@ struct Mode {
     virtual void wideSeams(uint32_t*) {}                            // wide view: blend the picture's edges
     virtual const uint32_t* sideWall() { return nullptr; }            // decorative: the stone wall
     virtual bool pointerShown(int&, int&) const { return false; }   // where the pointer is drawn
+    // Wide screen: the pointer's x as far as the sides reach (-e .. kW+e-1); mouseMove() and
+    // the clicks still get it held to the picture. A pointer out in the sides is drawn there:
+    // sidePointer() gives its pixels (argb, 0 transparent, kW x kH) and their shift in x.
+    virtual void pointerReach(int) {}
+    virtual const std::vector<uint32_t>* sidePointer(int&) const { return nullptr; }
     virtual std::string sceneKey() const { return ""; }
     bool quitRequested = false;
     virtual void render(Screen& s) = 0;
@@ -572,6 +578,14 @@ inline void present(Mode& m, Fader& f, uint32_t* argb, std::vector<uint32_t>& wi
     if (m.sides() == 3) m.wideSeams(argb);
     for (int y = 0; y < kH; y++) std::memcpy(&wide[size_t(y * W + e)], &argb[size_t(y * kW)], kW * 4);
     f.frame(wide.data(), m.sceneKey(), on, dt, wide.size());
+    int dx = 0;
+    if (auto* sp = m.sidePointer(dx))   // a pointer out in the sides, over both
+        for (int y = 0; y < kH; y++)
+            for (int x = 0; x < kW; x++) {
+                uint32_t v = (*sp)[size_t(y * kW + x)];
+                int X = x + dx + e;
+                if (v && X >= 0 && X < W) wide[size_t(y * W + X)] = v;
+            }
     for (int y = 0; y < kH; y++) std::memcpy(&argb[size_t(y * kW)], &wide[size_t(y * W + e)], kW * 4);
 }
 }  // namespace WideSides
@@ -1828,6 +1842,7 @@ struct Walk : Mode {
     }
     bool pointerShown(int& x, int& y) const override {
         if (optTouch && fingerInput && !(handShown() && !portMenu)) return false;
+        if (sidePtrOn) return false;   // out in the sides, drawn there
         x = mx; y = my;
         return true;
     }
@@ -2988,7 +3003,37 @@ struct Walk : Mode {
         if (k == SDLK_PAGEDOWN) go((node + 1) % loc->nodeCount());
         if (k == SDLK_PAGEUP) go((node + loc->nodeCount() - 1) % loc->nodeCount());
     }
+    // Wide screen: the pointer out in the sides (mxReach outside the picture; mx is held at its
+    // edge, so it acts as there: on a turn, the turn), drawn there instead of in the picture.
+    int mxReach = 160;
+    std::vector<uint32_t> sidePtr;
+    bool sidePtrOn = false;
+    int sidePtrDx = 0;
+    void pointerReach(int x) override { mxReach = x; }
+    bool pointerOut() const { return optSides && (mxReach < 0 || mxReach >= kW); }
+    const std::vector<uint32_t>* sidePointer(int& dx) const override {
+        dx = sidePtrDx;
+        return sidePtrOn ? &sidePtr : nullptr;
+    }
+    // Draws the pointer with draw(s): in the picture, or (out in the sides) on its own, to be
+    // put over the sides by WideSides::present.
+    template <class F> void drawPointer(Screen& s, F draw) {
+        if (!pointerOut()) { draw(s); return; }
+        Screen t;
+        t.pal = s.pal;
+        int keep = mx;
+        mx = kW / 2;
+        draw(t);
+        mx = keep;
+        sidePtr.assign(size_t(kW * kH), 0);
+        t.toArgb(sidePtr.data());
+        for (size_t i = 0; i < sidePtr.size(); i++)
+            if (!t.px[i]) sidePtr[i] = 0;
+        sidePtrDx = mxReach - kW / 2;
+        sidePtrOn = true;
+    }
     void render(Screen& s) override {
+        sidePtrOn = false;
         if (portMenu) { drawPortMenu(s); drawArrow(s); return; }
         if (talk) { talk->render(s); return; }
         if (anim) { anim->render(s); return; }
@@ -3115,7 +3160,7 @@ struct Walk : Mode {
                 }
             Bytes px(sp.pixels.size());
             for (size_t p = 0; p < px.size(); p++) px[p] = sp.pixels[p] ? uint8_t(sp.pixels[p] & 15) : 0;
-            s.blit(px.data(), mx - sp.w / 2, my - sp.h / 2, sp.w, sp.h, true);
+            drawPointer(s, [&](Screen& t) { t.blit(px.data(), mx - sp.w / 2, my - sp.h / 2, sp.w, sp.h, true); });
             return;
         }
         const Hotspot* h = showInventory ? nullptr : hotspotAt(mx, my);
@@ -3129,7 +3174,7 @@ struct Walk : Mode {
         }
         if (!showInventory && droppedUnder(mx, my) >= 0) c = kTake;   // 0x193a1: a resting dropped object
         if (!showInventory && mx < 0x30 && my < 0x20 && !world.specialPlace) c = kSatchel;   // 0x18b3c: the menu corner
-        drawCursor(s, c);
+        drawPointer(s, [&](Screen& t) { drawCursor(t, c); });
     }
     // The Enhancement Options menu: a plain arrow pointer, its tip at the mouse (the game's own
     // cursor there is a small dragon, hard to aim with).
@@ -4262,6 +4307,8 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
                 mode->key(k);
             }
             for (int i = 0; i < after; i++) stepShown();
+            if (const char* r = std::getenv("DLVIEW_REACH"); r && shotE > 0)   // test: the pointer this far out
+                mode->pointerReach(std::clamp(std::atoi(r), -shotE, kW + shotE - 1));
             mode->render(screen);
         } catch (std::exception& e) {
             std::fprintf(stderr, "%s\n", e.what());
@@ -4350,6 +4397,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
                 int lx = e.type == SDL_MOUSEMOTION ? e.motion.x : e.button.x;
                 int ly = e.type == SDL_MOUSEMOTION ? e.motion.y : e.button.y;
                 int sx = std::clamp(lx - sideE, 0, kW - 1), sy = std::clamp(ly * 5 / 6, 0, kH - 1);  // undo 4:3 stretch
+                mode->pointerReach(std::clamp(lx - sideE, -sideE, kW + sideE - 1));
                 // Fingers come as the left button (SDL's touch mouse); with touch controls on,
                 // the left button goes through the gestures (a mouse can try them too).
                 mode->touchInput((e.type == SDL_MOUSEMOTION ? e.motion.which : e.button.which) == SDL_TOUCH_MOUSEID);
@@ -4431,24 +4479,6 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
         } else {
             SDL_UpdateTexture(tex, nullptr, argb.data(), kW * 4);
             SDL_RenderCopy(ren, tex, nullptr, &pictureAt);
-        }
-        if (sideE > 0 && mode->sides() == 3) {
-            // Wide view: a thin dark line, one screen pixel, where the picture ends.
-            int ow = 0, oh = 0, W = kW + 2 * sideE, H = kH * 6 / 5;
-            SDL_GetRendererOutputSize(ren, &ow, &oh);
-            double sc = std::min(double(ow) / W, double(oh) / H);
-            double x0 = (ow - W * sc) / 2, y0 = (oh - H * sc) / 2;
-            SDL_RenderSetLogicalSize(ren, 0, 0);
-            SDL_RenderSetViewport(ren, nullptr);
-            SDL_RenderSetScale(ren, 1, 1);
-            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
-            SDL_SetRenderDrawColor(ren, 0, 0, 0, 110);
-            int top = int(std::lround(y0)), bottom = int(std::lround(y0 + H * sc)) - 1;
-            for (int xe : {int(std::lround(x0 + sideE * sc)) - 1, int(std::lround(x0 + (sideE + kW) * sc))})
-                SDL_RenderDrawLine(ren, xe, top, xe, bottom);
-            SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
-            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
-            SDL_RenderSetLogicalSize(ren, W, H);
         }
         if (windowShot && ++framesShown == 60) {
             int ow = 0, oh = 0;
