@@ -111,7 +111,11 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   rotates the view for 0.35 s instead of cutting. Each spot has views facing 8 ways, 45 degrees
   apart, and each sees 72 degrees across (focal length 220 on a 320-pixel picture), so two
   neighbours overlap; the angles between are made from the two pictures, each column cast as a
-  ray into whichever picture sees it nearer its middle. Only the pictures as they were drawn
+  ray into both. The pictures were rendered separately and never match exactly, so rather than
+  switching from one to the other (a seam that sweeps across), they are mixed in the middle of
+  the turn, each fading out near its own edges, and past one picture's top or bottom the other
+  gives the pixel. Near things stand a little apart in the two, so they can show twice for a
+  moment mid-turn. Only the pictures as they were drawn
   turn: a character or moving scenery is carried along with its picture and may look off until
   the turn ends, which lands exactly on the original view. Turns that play an animation, and
   steps forward or back, are as before. With fades on, a turn doesn't also fade.

@@ -141,10 +141,13 @@ struct Fader {
 };
 
 // Enhanced, experimental, not in the original: smooth turning. The views of a spot face 8 ways,
-// 45 degrees apart, each seeing 2 * atan(160 / 220) = 72 degrees across (focal length 220,
-// kFocal), so two neighbours overlap. A turn shows the angles between them, each column cast
-// as a ray and taken from whichever of the two pictures sees it nearer its middle (the row
-// scaled by the ratio of the two cosines; rows past a picture's top or bottom repeat its edge).
+// 45 degrees apart, each seeing about 2 * atan(160 / 222) = 71 degrees across (222 fits the
+// neighbours' overlaps best; the game draws characters at 220, kFocal), so two neighbours
+// overlap. A turn shows the angles between, each column cast as a ray into both pictures (the
+// row scaled by the ratio of the two cosines; rows past a picture's top or bottom repeat its
+// edge). The two were rendered separately and never match exactly, so where both see the ray
+// they are mixed in the middle of the turn (the old picture alone before, the new one after),
+// and each fades out over its last 10 degrees: no seam sweeps across the screen.
 struct Turner {
     static constexpr double kSeconds = 0.35;
     std::vector<uint32_t> from, to;
@@ -158,19 +161,41 @@ struct Turner {
         if (to.empty()) to.assign(px, px + kW * kH);   // the first frame drawn after the turn
         double a = std::min(1.0, t / kSeconds);
         a = a * a * (3 - 2 * a);
-        const double F = 220, D = std::acos(-1.0) / 180, half = std::atan(160 / F);
+        const double F = 222, D = std::acos(-1.0) / 180, half = std::atan(160 / F), feather = 10 * D;
         double yaw = a * 45 * D * dir;
+        // The mix runs over the middle half of the turn, so the two pictures overlap only briefly
+        // (near things stand a little apart in them).
+        double m = std::clamp((a - 0.25) / 0.5, 0.0, 1.0);
+        m = m * m * (3 - 2 * m);
         for (int x = 0; x < kW; x++) {
             double off = std::atan((x - 159.5) / F), ray = yaw + off;
-            double dFrom = ray, dTo = ray - 45 * D * dir;
-            bool useTo = std::abs(dTo) < std::abs(dFrom) ? std::abs(dTo) <= half : std::abs(dFrom) > half;
-            double da = useTo ? dTo : dFrom;
-            const std::vector<uint32_t>& src = useTo ? to : from;
-            int xs = std::clamp(int(std::floor(159.5 + F * std::tan(da) + 0.5)), 0, kW - 1);
-            double k = std::cos(off) / std::cos(da);
+            double dF = ray, dT = ray - 45 * D * dir;
+            double eF = std::clamp((half - std::abs(dF)) / feather, 0.0, 1.0);
+            double eT = std::clamp((half - std::abs(dT)) / feather, 0.0, 1.0);
+            double wF = (1 - m) * eF, wT = m * eT;
+            int w = wF + wT > 0 ? int(256 * wT / (wF + wT)) : (eT > eF ? 256 : 0);   // share of the new picture
+            auto col = [&](double da, double& k, bool& in) {
+                k = std::cos(off) / std::cos(da);
+                int c = int(std::floor(159.5 + F * std::tan(da) + 0.5));
+                in = c >= 0 && c < kW;
+                return std::clamp(c, 0, kW - 1);
+            };
+            double kF, kT;
+            bool inF, inT;
+            int xF = col(dF, kF, inF), xT = col(dT, kT, inT);
             for (int y = 0; y < kH; y++) {
-                int ys = std::clamp(int(std::floor(99.5 + (y - 99.5) * k + 0.5)), 0, kH - 1);
-                px[size_t(y * kW + x)] = src[size_t(ys * kW + xs)];
+                int rF = int(std::floor(99.5 + (y - 99.5) * kF + 0.5)), rT = int(std::floor(99.5 + (y - 99.5) * kT + 0.5));
+                bool hasF = inF && rF >= 0 && rF < kH, hasT = inT && rT >= 0 && rT < kH;
+                uint32_t p = from[size_t(std::clamp(rF, 0, kH - 1) * kW + xF)], q = to[size_t(std::clamp(rT, 0, kH - 1) * kW + xT)];
+                // Past one picture's top or bottom the other gives the pixel, if it has it.
+                int ww = hasF == hasT ? w : hasT ? 256 : 0;
+                if (ww <= 0) { px[size_t(y * kW + x)] = p; continue; }
+                if (ww >= 256) { px[size_t(y * kW + x)] = q; continue; }
+                int v = 256 - ww;
+                uint32_t r = (((q >> 16) & 255) * ww + ((p >> 16) & 255) * v) >> 8;
+                uint32_t g = (((q >> 8) & 255) * ww + ((p >> 8) & 255) * v) >> 8;
+                uint32_t b = ((q & 255) * ww + (p & 255) * v) >> 8;
+                px[size_t(y * kW + x)] = 0xFF000000u | r << 16 | g << 8 | b;
             }
         }
         t += dt;
