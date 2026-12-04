@@ -192,10 +192,12 @@ struct ActorDraw {
                pixels[size_t((py - box.y) * box.w + (px - box.x))] != 0;
     }
 };
-ActorDraw drawActor(const Actor& a, const Image& frame, const Trig& t, const Camera& cam);
+// reach: kept even this many columns past the screen's edges (the port's wide view; the game
+// itself drops a frame entirely off screen).
+ActorDraw drawActor(const Actor& a, const Image& frame, const Trig& t, const Camera& cam, int reach = 0);
 // Any frame drawn at world point (x, z), `height` above the floor, its depth increased by
 // depthBias (spells, 0x16c42).
-ActorDraw drawAt(int x, int z, int height, int depthBias, const Image& frame, const Trig& t, const Camera& cam);
+ActorDraw drawAt(int x, int z, int height, int depthBias, const Image& frame, const Trig& t, const Camera& cam, int reach = 0);
 // Puts the frame on a 320x200 screen.
 void blitActor(Bytes& screen, const ActorDraw& d);
 // The same with the game's edge smoothing (0x1f1cd / 0x1f372, when the view has a colour table

@@ -135,10 +135,16 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   ENTR's first view when it's there, darker away from the picture, with a gilt edge beside it), or **wide view**: the scene carried on
   from the views a turn left and right would show, projected as smooth turning does (each view
   sees about 72 degrees, 45 apart, so they cover the sides of a 16:9 screen and more). Wide view
-  shows the views as they were drawn: characters and objects lying about appear only in the
-  middle picture. With any of the four, the pointer can move out into the sides, where it
-  acts as at the picture's nearest edge (on the nearest hotspot within 32 columns of it,
-  usually a turn), and it is drawn whole across the
+  shows the views as they were drawn: objects lying about appear only in the middle picture.
+  The location's character does carry on into the sides (standing still), as far as they
+  reach, in their projection, its outline smoothed: also when the game itself has it just off
+  the picture. Nothing in the side pictures passes in front of it (their depths aren't known).
+  Pointing at its part in a side acts on its part in the picture in that row (to talk or
+  fight); one wholly out in the sides is out of the game's view and can't be reached. Weapon
+  swings stay in the picture: the game's swing frames stop at the screen's edge. With any of
+  the four, the pointer can move out into the sides, where it acts as at the picture's nearest
+  edge (on the nearest hotspot within 32 columns of it, usually a turn), and it is drawn whole
+  across the
   picture's edge. The sides are scaled up as the picture is (square pixels, or with smooth
   scaling through the same scaler), so they are as sharp; blurred sides are filtered. The views weren't all rendered alike:
   most locations see 72 degrees across (focal length 220), some more or less (FEG1 about 190,

@@ -612,18 +612,18 @@ int Actor::frame(const Bytes& rec, int cameraFacing) const {
     return frameNumber(rec, animationForState(state), (facing - cameraFacing) & 7, counter);
 }
 
-ActorDraw drawActor(const Actor& a, const Image& f, const Trig& t, const Camera& cam) {
-    return drawAt(a.x, a.z, a.height, 0, f, t, cam);
+ActorDraw drawActor(const Actor& a, const Image& f, const Trig& t, const Camera& cam, int reach) {
+    return drawAt(a.x, a.z, a.height, 0, f, t, cam, reach);
 }
 
-ActorDraw drawAt(int x, int z, int height, int depthBias, const Image& f, const Trig& t, const Camera& cam) {
+ActorDraw drawAt(int x, int z, int height, int depthBias, const Image& f, const Trig& t, const Camera& cam, int reach) {
     ActorDraw d;
     int lateral = 0;
     toCamera(t, cam, x, z, lateral, d.depth);
     d.depth += depthBias;
     if (d.depth <= kNear || d.depth > kFar || f.w == 0 || f.h == 0) return d;
     ScreenBox b = project(lateral, d.depth, height, cam.height, f.x, f.y, f.w, f.h);
-    if (b.w <= 0 || b.h <= 0 || b.x >= 320 || b.y >= 200 || b.x + b.w <= 0 || b.y + b.h <= 0) return d;
+    if (b.w <= 0 || b.h <= 0 || b.x >= 320 + reach || b.y >= 200 || b.x + b.w <= -reach || b.y + b.h <= 0) return d;
     std::vector<int> cols = scaleColumns(d.depth, b.w, f.w), rows = scaleRows(d.depth, b.h, f.h);
     b.w = int(cols.size());
     b.h = int(rows.size());

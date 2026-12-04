@@ -545,6 +545,7 @@ struct Mode {
     virtual int sides() const { return 0; }
     virtual bool wideSides(uint32_t*, int) { return false; }
     virtual void wideSeams(uint32_t*) {}                            // wide view: blend the picture's edges
+    virtual void wideActors(uint32_t*, int) {}                       // wide view: characters past the edge
     virtual const uint32_t* sideWall() { return nullptr; }            // decorative: the stone wall
     virtual bool pointerShown(int&, int&) const { return false; }   // where the pointer is drawn
     // Wide screen: the pointer's x as far as the sides reach (-e .. kW+e-1); mouseMove() and
@@ -568,7 +569,7 @@ inline void fill(Mode& m, const uint32_t* pic, uint32_t* wide, int e) {
     bool ptr = m.pointerShown(px, py);
     if (c == 2) decorative(wide, e, m.sideWall());
     else if (c) blurred(pic, wide, e, px, py, ptr ? 18 : 0);
-    if (c == 3) m.wideSides(wide, e);   // over the blur, where the neighbouring views reach
+    if (c == 3) { m.wideSides(wide, e); m.wideActors(wide, e); }   // over the blur, where the views reach
 }
 // The pointer drawn on its own (Mode::sidePointer), over a frame W wide with the picture at e.
 inline void pointer(const Mode& m, uint32_t* buf, int W, int e) {
@@ -1114,10 +1115,55 @@ struct Walk : Mode {
         try { img = actorHnm->frame(size_t(f - 1)); } catch (std::exception&) { return; }
         actorDraw = dl::drawActor(*actor, img, *trig, cameraFor(*nn, paths));
         actorDrawn = actorDraw;   // as drawn (the overlays in front are drawn over it after)
+        // Wide view: the character as far as the sides reach (only drawn there, wideActors();
+        // the game's own actorDraw, for clicks and fights, stays as the game has it).
+        actorWide = optSides == 3 ? dl::drawActor(*actor, img, *trig, cameraFor(*nn, paths), kW) : ActorDraw();
         for (auto& o : cur.overlays)
             if (overlayInFront(o, paths, actorDraw.depth)) occlude(actorDraw, o);
     }
-    ActorDraw actorDrawn;
+    ActorDraw actorDrawn, actorWide;
+    Palette actorPal;                   // the screen's colours as the character was drawn
+    std::vector<uint8_t> sideActorMask;   // wide view: where the sides show the character (W x kH)
+    int sideActorE = 0;
+    // Wide view: the character's part past the picture's edges, drawn into the sides with their
+    // projection (as if the picture carried on), standing still only. Nothing in the side
+    // pictures passes in front of it: their depths aren't known.
+    void wideActors(uint32_t* wide, int e) override {
+        sideActorMask.clear();
+        if (optSides != 3 || !actorWide.visible || !loc || turner.active() || anim || talk || menuPage || portMenu ||
+            showInventory || zooming() || world.specialPlace)
+            return;
+        const ScreenBox& b = actorWide.box;
+        if (b.x >= 0 && b.x + b.w <= kW) return;   // all of it in the picture
+        double F = locationFocal().F;
+        int W = kW + 2 * e;
+        sideActorMask.assign(size_t(W * kH), 0);
+        sideActorE = e;
+        for (int x = 0; x < W; x++) {
+            if (x >= e && x < e + kW) continue;
+            double rowK = 1, off = widescreen::sideRay(x - e, F, rowK);
+            if (std::abs(off) > 1.3) continue;
+            int ax = int(std::floor(159.5 + F * std::tan(off) + 0.5)) - b.x;
+            if (ax < 0 || ax >= b.w) continue;
+            double k = rowK / std::cos(off);
+            for (int y = 0; y < kH; y++) {
+                int ay = int(std::floor(99.5 + (y - 99.5) * k + 0.5)) - b.y;
+                if (ay < 0 || ay >= b.h) continue;
+                const uint8_t* row = &actorWide.pixels[size_t(ay * b.w)];
+                uint8_t c = row[ax];
+                if (!c) continue;
+                // the outline blended with what's behind, as the game smooths it (half at the
+                // edge, a quarter one further in)
+                auto clear = [&](int i) { return i < 0 || i >= b.w || !row[i]; };
+                int mix = clear(ax - 1) || clear(ax + 1) ? 128 : clear(ax - 2) || clear(ax + 2) ? 192 : 256;
+                const uint8_t* rgb = &actorPal.rgb[size_t(c) * 3];
+                uint32_t& out = wide[size_t(y * W + x)];
+                auto ch = [&](int sh, uint8_t v) { return uint32_t((v * mix + int((out >> sh) & 255) * (256 - mix)) >> 8) << sh; };
+                out = 0xFF000000u | ch(16, rgb[0]) | ch(8, rgb[1]) | ch(0, rgb[2]);
+                sideActorMask[size_t(y * W + x)] = 1;
+            }
+        }
+    }
     // The view's colour table for smoothing the character's edges (0x1c80b), per view.
     Bytes smoothTable;
     size_t smoothNode = size_t(-1);
@@ -1693,8 +1739,9 @@ struct Walk : Mode {
              "sharpened where there is contrast, crisper without the blocks.",
              nullptr, &Walk::optScaling, {"square pixels", "smooth", "smooth and sharp"}},
             {"Wide screen",
-             "Beside the 4:3 picture on a wide screen: black (original), the picture blurred, a "
-             "stone border, or wide view: the scene carried on from the views either side.",
+             "Fills the empty sides of a wide screen. Black: as the original. Blurred: the "
+             "picture, softly blurred. Decorative: a stone border. Wide view: the scene carried "
+             "on from the views either side.",
              nullptr, &Walk::optSides, {"black", "blurred", "decorative", "wide view"}},
         };
         return o;
@@ -2928,6 +2975,13 @@ struct Walk : Mode {
     int reachX(int x, int y) const {
         bool left = mxReach < 0, right = mxReach >= kW;
         if (!(left || right) || portMenu || menuPage || talk || anim || showInventory) return x;
+        // on the character drawn out there: on its part in the picture, if it has one in this row
+        int W = kW + 2 * sideActorE, X = mxReach + sideActorE;
+        if (sideActorMask.size() == size_t(W * kH) && X >= 0 && X < W && y >= 0 && y < kH && sideActorMask[size_t(y * W + X)])
+            for (int d = 0; d < kW; d++) {
+                int xx = left ? d : kW - 1 - d;
+                if (actorDraw.hit(xx, y)) return xx;
+            }
         for (int d = 0; d < 32; d++) {
             int xx = left ? d : kW - 1 - d;
             if (hotspotAt(xx, y)) return xx;
@@ -3064,6 +3118,7 @@ struct Walk : Mode {
         placeActor();
         drawDropped(s, true);
         drawActor(s.px);
+        actorPal = s.pal;
         drawDropped(s, false);
         if (!showInventory) { plainShot = s.px; plainPal = s.pal; }
         loadWeapon();
