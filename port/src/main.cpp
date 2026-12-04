@@ -2923,7 +2923,19 @@ struct Walk : Mode {
     double stepsPerSecond() const override { return anim ? anim->stepsPerSecond() : 200.0; }
     double talkAcc = 0;
     bool ownsCursor() const override { return true; }
+    // Out in the sides the pointer acts as at the picture's edge, on the nearest hotspot within
+    // 32 columns of it (a turn's hotspot doesn't always reach the very edge).
+    int reachX(int x, int y) const {
+        bool left = mxReach < 0, right = mxReach >= kW;
+        if (!(left || right) || portMenu || menuPage || talk || anim || showInventory) return x;
+        for (int d = 0; d < 32; d++) {
+            int xx = left ? d : kW - 1 - d;
+            if (hotspotAt(xx, y)) return xx;
+        }
+        return x;
+    }
     void mouseMove(int x, int y) override {
+        x = reachX(x, y);
         mx = x; my = y;
         if (portMenu) { if (int r = portRowAt(x, y); r >= 0) portSel = r; return; }
         if (menuPage) {
@@ -2933,6 +2945,7 @@ struct Walk : Mode {
     }
     bool handlesEscape() const override { return true; }
     void click(int x, int y) override {
+        x = reachX(x, y);
         mx = x; my = y;
         if (portMenu) {
             if (y >= kH - 22) portMenu = false;   // the footer: back
@@ -3485,6 +3498,7 @@ struct Walk : Mode {
     // the scene (0x168ce); on a dead character it searches the body; with the Spell Book it
     // casts the runes chosen; with a weapon it swings it (0x18385), where the click was.
     void rightClick(int x, int y) override {
+        x = reachX(x, y);
         mx = x; my = y;
         if (portMenu || talk || anim || playerDead || menuPage) return;
         if (statsScreen || satchelText >= 0) { statsScreen = false; satchelText = -1; return; }   // any button
@@ -4477,9 +4491,10 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
                     int from = end ? W - kW : 0;   // the window's first column in wide
                     for (int y = 0; y < kH; y++) std::memcpy(&win[size_t(y * kW)], &wide[size_t(y * W + from)], kW * 4);
                     const uint32_t* o = scaler->scale(win.data(), mode->scaling() == 2);
-                    int c0 = end ? 3 * (kW - sideE) : 0, n = 3 * sideE;   // the side's columns in it
+                    // all of it, the picture's columns too: filtering at the side's edge then
+                    // blends with the picture, not with nothing (a dark line)
                     for (int y = 0; y < th; y++)
-                        std::memcpy(&sideBig[size_t(y) * tw + size_t(3 * from + c0)], o + size_t(y) * SmoothScaler::kOutW + c0, size_t(n) * 4);
+                        std::memcpy(&sideBig[size_t(y) * tw + size_t(3 * from)], o + size_t(y) * SmoothScaler::kOutW, size_t(SmoothScaler::kOutW) * 4);
                 }
                 SDL_UpdateTexture(sideTex, nullptr, sideBig.data(), tw * 4);
                 SDL_RenderCopy(ren, sideTex, nullptr, nullptr);
