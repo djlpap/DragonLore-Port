@@ -156,7 +156,7 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   that side stays blurred, as do the rows a side picture doesn't reach (past its top or
   bottom). The last 16 columns either side of the picture (while turning too) fade into the side
   pictures' view of them, so the change is a blend rather than a cut (the scenery only:
-  characters, the weapon, the bars and the pointer are left alone). Past the picture's edges the
+  characters, bodies, objects, the weapon, the bars and the pointer are left alone). Past the picture's edges the
   sides are projected more gently than a flat view would carry on: the angle grows steadily
   across them, as it does at the edge, so turning doesn't sweep the far sides by ever faster.
   Where there are no views either side (animations, conversations, the satchel, menus, the

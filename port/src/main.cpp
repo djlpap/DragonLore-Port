@@ -1830,7 +1830,8 @@ struct Walk : Mode {
         font.drawLeft(s, foot, (kW - font.widthOf(foot)) / 2, kH - 16, 32, 32, 36, 249);
     }
     bool fades() const override { return optFade; }
-    std::vector<uint8_t> overlayMask;   // wide view: the frame's pixels that aren't scenery
+    std::vector<uint8_t> overlayMask;   // wide view: the frame's pixels that aren't the view itself
+    Bytes bareShot;                     // the view itself, as last drawn
     void postProcess(uint32_t* px, double dt) override {
         overlayMask.clear();
         bool turning = turner.active();
@@ -1845,9 +1846,15 @@ struct Walk : Mode {
         plain.pal = plainPal;
         std::vector<uint32_t> scene(size_t(kW * kH));
         plain.toArgb(scene.data());
-        if (optSides == 3) {
+        if (optSides == 3 && bareShot.size() == size_t(kW * kH)) {
+            // all that isn't the view itself: characters, bodies, objects, weapon, interface
+            Screen bare;
+            bare.px = bareShot;
+            bare.pal = plainPal;
+            std::vector<uint32_t> view(size_t(kW * kH));
+            bare.toArgb(view.data());
             overlayMask.resize(size_t(kW * kH));
-            for (size_t i = 0; i < overlayMask.size(); i++) overlayMask[i] = px[i] != scene[i];
+            for (size_t i = 0; i < overlayMask.size(); i++) overlayMask[i] = px[i] != view[i];
         }
         if (turning) turner.frame(px, scene.data(), dt);
     }
@@ -3111,6 +3118,7 @@ struct Walk : Mode {
         s.pal = Palette();
         s.pal.merge(cur.palette);
         s.px = cur.composite();
+        bareShot = s.px;   // the view alone: what the edge blend may change
         if (actorHnm) s.pal.merge(actorHnm->palette());   // colours 16..63
         // Objects lying in the view are part of the scenery (0x1b5dc): the character
         // walks in front of them. Dropped objects are drawn by depth around the character.
