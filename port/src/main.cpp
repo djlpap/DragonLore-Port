@@ -27,7 +27,7 @@
 //   --give N      (game, with --goto) put object N in the satchel; may be repeated
 //     locations     list every location (number, name, character, views if its KFG is here)
 //     objects       list every object's number and name
-//   F1 in the game opens the PORT menu of enhancements (not in the original, kept in
+//   F1 in the game opens the Enhancement Options menu (not in the original, kept in
 //   DLPORT.CFG next to the saves); these switch them on from the command line:
 //   --bars        (walk, game) life and mana bars
 //   --better-enemies (walk, game) enemy improvements: no idle or frozen characters (old name --steady-foes)
@@ -149,7 +149,7 @@ struct Fader {
 // they are mixed in the middle of the turn (the old picture alone before, the new one after),
 // and each fades out over its last 10 degrees: no seam sweeps across the screen.
 // A turn is a move to the next facing on the same spot, or any move by a turn hotspot within
-// the location (the stair towers' views aren't stored on exactly the same spot).
+// the location (the stair towers' views carry no position or facing: ESC1's are all 0).
 struct Turner {
     static constexpr double kSeconds = 0.35;
     std::vector<uint32_t> from, to;
@@ -1572,7 +1572,7 @@ struct Walk : Mode {
     std::unique_ptr<Hnm> menuHnm;
     int menuPage = 0, menuPrev = 0, menuHover = -1, menuGlow = 0;
     bool optSound = true, optMusic = true, optSpeech = true, optSubtitles = true;
-    // ---- The PORT menu (F1): enhancements, none in the original, all off by default. They
+    // ---- The Enhancement Options menu (F1): enhancements, none in the original, all off by default. They
     // are kept in DLPORT.CFG next to the saves (not in the saves, which stay the game's own).
     bool optBars = false;      // life and mana bars (--bars)
     bool optSteady = false;    // characters keep fighting (--steady-foes; see actors.h)
@@ -1580,7 +1580,7 @@ struct Walk : Mode {
     bool optFade = false;      // cross-fades between scenes (--fade)
     int optScaling = 0;        // 0 square pixels, 1 smooth, 2 smooth and sharp (SmoothScaler)
     bool optTouch = false;     // touch controls: taps, holds, drags and swipes (--touch)
-    // Until switched in the PORT menu (then kept in DLPORT.CFG), touch controls follow the
+    // Until switched in the Enhancement Options menu (then kept in DLPORT.CFG), touch controls follow the
     // computer: on with a touch screen (hasTouchScreen, or the first touch), else off.
     bool touchChosen = false;
     bool optOutlines = false;  // bodies in the satchel without their blue fringe (--clean-outlines)
@@ -1693,7 +1693,7 @@ struct Walk : Mode {
         s.pal.put(0, 0, 0, 0);
         s.pal.put(253, 4, 5, 9);
         std::fill(s.px.begin(), s.px.end(), uint8_t(253));
-        font.drawLeft(s, "PORT OPTIONS", (kW - font.widthOf("PORT OPTIONS")) / 2, 4, 63, 52, 20, 252);
+        font.drawLeft(s, "ENHANCEMENT OPTIONS", (kW - font.widthOf("ENHANCEMENT OPTIONS")) / 2, 4, 63, 52, 20, 252);
         const std::string credit = "Port by Djlpap 2016";
         font.drawLeft(s, credit, (kW - font.widthOf(credit)) / 2, 15, 36, 36, 40, 248);
         const auto& o = portOptions();
@@ -2726,7 +2726,7 @@ struct Walk : Mode {
     }
     void key(SDL_Keycode k) override {
         if (portMenu) { portKey(k); return; }
-        if (k == SDLK_F1) { portMenu = true; return; }   // enhanced: the PORT menu
+        if (k == SDLK_F1) { portMenu = true; return; }   // enhanced: the Enhancement Options menu
         if (talk) {
             talk->key(k);
             if (talk->done) { talk.reset(); nextAnimation(); }
@@ -3223,12 +3223,12 @@ struct Walk : Mode {
         if (armed() && !swing.active() && Swing::start(world, x, y, swing)) message.clear();
     }
 
-    // ---- Touch controls (enhanced, the PORT menu). One finger, or the left button:
+    // ---- Touch controls (enhanced, the Enhancement Options menu). One finger, or the left button:
     //   tap: a click. Tapping again at once where an object was just taken puts it in the
     //   satchel. Top-left corner: the satchel (closes it too); top-right: the game menu.
     //   hold on an object, then drag: carry it, and let go where it goes (a click there).
     //   hold elsewhere: the right button (drops, leaves a map, closes the satchel);
-    //   on the top-right corner: the PORT menu.
+    //   on the top-right corner: the Enhancement Options menu.
     //   swipe: a blow toward that side (a right-click in the weapon's zone there,
     //   0x18385), or with the Spell Book the runes chosen are cast.
     //   two fingers: the right button.
@@ -4142,7 +4142,7 @@ int main(int argc, char** argv) { return dlviewMain(argc, argv, false, false); }
 //   dragonlore [--archive DRAGON1] [--archive DRAGON2] [--data DIR] [--save-dir DIR]
 //              [--scale N] [--fullscreen] [--bars] [--better-enemies] [--no-damage] [--fade]
 //              [--smooth-scaling | --sharp-scaling]
-// F1 opens the PORT menu of enhancements (not in the original): life and mana bars, enemy
+// F1 opens the Enhancement Options menu (not in the original): life and mana bars, enemy
 // improvements, no damage, fades between scenes, smooth scaling; the switches above turn them on.
 // --goto LOC[:VIEW]: a new game starting at that location (e.g. PONT, or PONT:5, or 3), with no
 //   intro; save from the game menu and the save works in the original too.

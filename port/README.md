@@ -64,7 +64,7 @@ Saves are `DRAGON.S1`..`DRAGON.S4` in the current folder (or `--save-dir`), in t
 format, so they work with the original too. Esc opens the game menu, F11 or Alt+Enter switches
 fullscreen.
 
-F1 opens the PORT menu: enhancements that are not in the original, all off by default, each
+F1 opens the Enhancement Options menu: changes that are not in the original, all off by default, each
 with a line saying what it does (the picture options, fades, smooth turning and scaling,
 come last; the menu's title carries the credit, "Port by Djlpap 2016"). Up/Down and Enter, or the mouse, switch them; F1 or Esc goes
 back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` next to the saves
@@ -88,7 +88,7 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   a frame on one core) and need nothing prepared in advance.
 - **Touch controls** (`--touch`): for a touch screen (fingers reach the game as the left
   button; with the option on, the left button of a mouse works the same way, to try it).
-  Unlike the other options it follows the computer until you switch it in the PORT menu: on
+  Unlike the other options it follows the computer until you switch it in the Enhancement Options menu: on
   if the computer has a touch screen (on Windows the system is asked; elsewhere SDL's touch
   devices), or as soon as a finger touches it, else off. Once switched, your choice is kept
   in `DLPORT.CFG`.
@@ -105,7 +105,7 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   - **Hold** without moving, or a **two-finger tap**: the right button (put down what you
     hold, leave a map or the book, close the satchel).
   - **Top-left corner**: the satchel, as in the original (a tap there closes it too).
-    **Top-right corner**: the game menu; hold it for this PORT menu. In the PORT menu a tap
+    **Top-right corner**: the game menu; hold it for the Enhancement Options menu. In that menu a tap
     on an option switches it and a tap on the bottom line goes back.
   The pointer isn't drawn after a touch (an object carried still is).
 - **Smooth turning** (`--smooth-turning`): turning left or right on the spot
@@ -117,7 +117,7 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   the turn, each fading out near its own edges, and past one picture's top or bottom the other
   gives the pixel. The pictures don't always line up exactly: near things stand a little apart
   in the two, so they can show twice for a moment mid-turn. In the stair towers, where a turn's
-  views aren't stored on exactly the same spot, the turn cursor decides it is a turn. Only the pictures as they were drawn
+  views carry no position or facing (ESC1 has all 0), the turn cursor decides it is a turn. Only the pictures as they were drawn
   turn: a character or moving scenery is carried along with its picture and may look off until
   the turn ends, which lands exactly on the original view. Turns that play an animation, and
   steps forward or back, are as before. With fades on, a turn doesn't also fade.
@@ -190,10 +190,10 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   --touch       with walk (and dragonlore): enhanced: touch controls (taps, holds, drags, swipes)
   --clean-outlines with walk (and dragonlore): enhanced: bodies in the satchel without their blue fringe
   --smooth-turning with walk (and dragonlore): enhanced: turning on the spot rotates the view
-                (all of these are also in the PORT menu, F1 in the game)
+                (all of these are also in the Enhancement Options menu, F1 in the game)
   --hold N      with walk: start holding object N
   F11, Alt+Enter   fullscreen on/off (dlview and dragonlore)
-  F1               the PORT menu of enhancements (walk and dragonlore)
+  F1               the Enhancement Options menu (walk and dragonlore)
   --weapon N    with walk, fight or game --goto: put weapon class N in the player's hand
                 (255 = Spell Book, 32 = the cow on its rope)
   --global N=V  with walk or game --goto: set script variable N (1-based) to V, e.g. --global 2=1
@@ -265,7 +265,7 @@ come towards you when you are out of their reach, step about and attack with the
 go round obstacles using the location's collision map (or give up and wait when there is no way
 round), pick up objects you dropped, and carry on where they were when you come back to a
 location or load a save (`DLVIEW_ACTORLOG=1` traces what the character does). The original shows no life or
-mana bars; the PORT menu (F1, or `--bars`) turns on bars at the top as an enhancement (yours on the left). A character whose life runs out dies, its death script runs (the farmer's
+mana bars; the Enhancement Options menu (F1, or `--bars`) turns on bars at the top as an enhancement (yours on the left). A character whose life runs out dies, its death script runs (the farmer's
 opens a door and costs balance), and clicking the body (either button) shows it with what it
 carried, to take. Mana and fighting skill come back slowly over time (about every
 0.75 seconds); life does not, only potions and other scripts restore it. With the Spell Book in hand, a bar of four runes appears at the bottom. Each rune
