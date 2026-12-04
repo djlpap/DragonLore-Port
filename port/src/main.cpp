@@ -1279,6 +1279,8 @@ struct Walk : Mode {
     void loadLocation(const std::string& file) {
         storeActor();   // 0x13168 -> 0x13065: the character as it is, into its record
         loc = std::make_unique<Location>(res.load(file));
+        locGen++;
+        turnFrom = 0;
         locFile = Resources::normalize(file);
         locNumber = world.locationNumber(locFile);
         loadActor();
@@ -1800,7 +1802,7 @@ struct Walk : Mode {
     // Wide view: the pictures of the views a turn left or right leads to from node n (same
     // place, no animation), as smooth turning would show them.
     std::map<size_t, std::vector<uint32_t>> widePics;
-    const Location* wideLoc = nullptr;
+    int locGen = 0, wideGen = -1;   // which location the wide view's pictures are from
     size_t turnFrom = 0;   // the node a smooth turn started from
     int turnNeighbour(size_t n, int dir) const {
         const auto& nav = loc->navigation();
@@ -1812,8 +1814,8 @@ struct Walk : Mode {
         return -1;
     }
     const uint32_t* widePic(int n) {
-        if (n < 0) return nullptr;
-        if (wideLoc != loc.get()) { widePics.clear(); wideFits.clear(); wideLoc = loc.get(); focalLoc = nullptr; }
+        if (n < 0 || !loc || size_t(n) >= loc->nodeCount()) return nullptr;
+        if (wideGen != locGen) { widePics.clear(); wideFits.clear(); wideGen = locGen; focalGen = -1; }
         auto it = widePics.find(size_t(n));
         if (it != widePics.end()) return it->second.data();
         Screen v;
@@ -1828,13 +1830,13 @@ struct Walk : Mode {
         return out.data();
     }
     // The location's focal length, worked out from its views the first time it's needed.
-    const Location* focalLoc = nullptr;
+    int focalGen = -1;
     widescreen::Focal focal;
     const widescreen::Focal& locationFocal() {
         if (!loc) return focal;
-        if (wideLoc != loc.get()) { widePics.clear(); wideFits.clear(); wideLoc = loc.get(); focalLoc = nullptr; }
-        if (focalLoc == loc.get()) return focal;
-        focalLoc = loc.get();
+        if (wideGen != locGen) { widePics.clear(); wideFits.clear(); wideGen = locGen; focalGen = -1; }
+        if (focalGen == locGen) return focal;
+        focalGen = locGen;
         const auto& nav = loc->navigation();
         std::vector<std::pair<size_t, size_t>> ids;
         size_t stepN = std::max<size_t>(1, nav.size() / 8);
@@ -1887,11 +1889,12 @@ struct Walk : Mode {
             if (const uint32_t* p = widePic(n)) { pics.push_back({p, ang0 + 45.0 * dir + f.yaw, dy0 + f.dy}); return true; }
             return false;
         };
-        for (int n : {int(node), turnNeighbour(node, -1), turnNeighbour(node, 1), int(turnFrom),
-                      turnNeighbour(turnFrom, -1), turnNeighbour(turnFrom, 1)})
-            widePic(n);   // decoded before pointers are taken
+        bool turning = turner.active() && turner.from.size() == size_t(kW * kH) && turnFrom < loc->nodeCount();
+        for (int n : {int(node), turnNeighbour(node, -1), turnNeighbour(node, 1)}) widePic(n);   // decoded before pointers are taken
+        if (turning)
+            for (int n : {int(turnFrom), turnNeighbour(turnFrom, -1), turnNeighbour(turnFrom, 1)}) widePic(n);
         double yaw = 0;
-        if (turner.active() && turner.from.size() == size_t(kW * kH)) {
+        if (turning) {
             yaw = turner.yawDeg;
             int dir = turner.dir;
             pics.push_back({turner.from.data(), 0, 0});
@@ -4266,8 +4269,14 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
         return rc == 0 ? 0 : 1;
     }
 
+    int winW = kW * scale, winH = kH * scale * 6 / 5;   // 6/5: original 4:3 aspect
+    // test: DLVIEW_WINDOW=WxH opens the window at that size; DLVIEW_WINDOW_SHOT=FILE saves what
+    // it shows after 60 frames (as a BMP) and quits
+    if (const char* ws = std::getenv("DLVIEW_WINDOW")) std::sscanf(ws, "%dx%d", &winW, &winH);
+    const char* windowShot = std::getenv("DLVIEW_WINDOW_SHOT");
+    int framesShown = 0;
     SDL_Window* win = SDL_CreateWindow(gameMode ? "Dragon Lore" : "dlview", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                       kW * scale, kH * scale * 6 / 5,   // 6/5: original 4:3 aspect
+                                       winW, winH,
                                        SDL_WINDOW_RESIZABLE | (fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
     SDL_Renderer* ren = win ? SDL_CreateRenderer(win, -1, SDL_RENDERER_PRESENTVSYNC) : nullptr;
     if (!ren) { std::fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
@@ -4389,6 +4398,33 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
         } else {
             SDL_UpdateTexture(tex, nullptr, argb.data(), kW * 4);
             SDL_RenderCopy(ren, tex, nullptr, &pictureAt);
+        }
+        if (sideE > 0 && mode->sides() == 3) {
+            // Wide view: a thin dark line, one screen pixel, where the picture ends.
+            int ow = 0, oh = 0, W = kW + 2 * sideE, H = kH * 6 / 5;
+            SDL_GetRendererOutputSize(ren, &ow, &oh);
+            double sc = std::min(double(ow) / W, double(oh) / H);
+            double x0 = (ow - W * sc) / 2, y0 = (oh - H * sc) / 2;
+            SDL_RenderSetLogicalSize(ren, 0, 0);
+            SDL_RenderSetViewport(ren, nullptr);
+            SDL_RenderSetScale(ren, 1, 1);
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(ren, 0, 0, 0, 110);
+            int top = int(std::lround(y0)), bottom = int(std::lround(y0 + H * sc)) - 1;
+            for (int xe : {int(std::lround(x0 + sideE * sc)) - 1, int(std::lround(x0 + (sideE + kW) * sc))})
+                SDL_RenderDrawLine(ren, xe, top, xe, bottom);
+            SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+            SDL_RenderSetLogicalSize(ren, W, H);
+        }
+        if (windowShot && ++framesShown == 60) {
+            int ow = 0, oh = 0;
+            SDL_GetRendererOutputSize(ren, &ow, &oh);
+            SDL_Surface* sh = SDL_CreateRGBSurfaceWithFormat(0, ow, oh, 32, SDL_PIXELFORMAT_ARGB8888);
+            if (sh && SDL_RenderReadPixels(ren, nullptr, SDL_PIXELFORMAT_ARGB8888, sh->pixels, sh->pitch) == 0)
+                SDL_SaveBMP(sh, windowShot);
+            if (sh) SDL_FreeSurface(sh);
+            running = false;
         }
         SDL_RenderPresent(ren);
         SDL_Delay(1);

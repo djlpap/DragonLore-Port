@@ -143,7 +143,7 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   turning uses it too), and lines each side picture up with the middle one where they see the
   same things, turning it up to 5 degrees and shifting it up to 14 rows. A side picture that
   still doesn't match (the turn leads somewhere the view doesn't carry on) is left out, and
-  that side stays blurred.
+  that side stays blurred. A faint line, one screen pixel wide, marks where the picture ends.
   Where there are no views either side (animations, conversations, the satchel, menus, the
   Spell Book) it is blurred instead. During a
   smooth turn the sides turn with the picture, and with fades on they fade with it.
@@ -214,6 +214,8 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   --smooth-turning with walk (and dragonlore): enhanced: turning on the spot rotates the view
   --wide-screen black|blurred|decorative|wide  with walk (and dragonlore): enhanced: beside the
                 picture on a wide screen (test: DLVIEW_ASPECT=16:9 makes --shot that wide)
+                (test: DLVIEW_WINDOW=1280x720 opens the window that size, and DLVIEW_WINDOW_SHOT=F.bmp
+                saves what it shows after 60 frames and quits)
                 (all of these are also in the Enhancement Options menu, F1 in the game)
   --hold N      with walk: start holding object N
   F11, Alt+Enter   fullscreen on/off (dlview and dragonlore)
