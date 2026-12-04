@@ -111,7 +111,7 @@ std::string describeOp(const ScriptOp& o, bool action) {
     case 41: return "the object destroyed last comes back to the cursor";
     case 42: return "special: location 41 (a map)";
     case 43: return "special: location 123 (a map)";
-    case 44: return "count location " + a(1) + " as the previous one";
+    case 44: return "make location " + a(1) + " the current one (leaving 123, the teleport map, ends the special place)";
     case 51: return "the final trial";
     case 54: return "two characters answer (random order)";
     case 55: return "place the witnesses in the trial hall";
@@ -395,7 +395,11 @@ bool act(const ScriptOp& a, World& w, ScriptResult& r, bool& skipNext) {
         r.gotoView = view;
         return true;
     }
-    case 44: return true;   // 0x150dd: sets which location counts as the previous one (bookkeeping only)
+    case 44:   // 0x150dd: the argument becomes the current location, the one left the previous;
+        // leaving the teleport map (123) that way ends the special place (the map's destinations,
+        // COND.POR 61..69, do it first, so their flight plays from A4\ and the game goes on as usual)
+        if (w.location == 123) w.specialPlace = 0;
+        return true;
     case 51: trial(w, r); return true;
     case 54: {   // 0x14f12: two characters answer, in an order the dice pick
         uint16_t* g35 = &w.globals[34];

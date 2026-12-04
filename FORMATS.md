@@ -175,7 +175,7 @@ Opcodes. "a, b, c" are the arguments; locations are `TMP.GAM` numbers, objects a
 | 40 / 41 | – | destroy the object on the cursor, remembering it at +0x11 / bring that object back to the cursor (`0x15a50`, `0x15ab3`) |
 | 36 | – | open the Spell Book: location 121, view = lowest set bit of global a + 1 (`0x15101`) |
 | 42 / 43 | – | special places: location 41 / 123, the view picked by where you are (`0x1519d`, table `0x1c47a7`); a right-click returns (see "Special places") |
-| 44 | – | count location b as the previous one (`0x150dd`: swaps `0x1ca82a`; bookkeeping only) |
+| 44 | – | b becomes the current location (`0x150dd`: swaps it with `0x1ca82a`, the old one going to `0x1ca82e`); if the one left is 123, the teleport map, the special place ends (`0x1cb031` = 0). The map's destinations (`COND.POR` 61..69) start with it, so their flight plays from `A4\` and the satchel, menu and right-click work as usual after |
 | 45 | holding object a and the monster here is b | give object a to the monster (state 5) |
 | 46 | – | the character here dies (combat event 7) |
 | 47 | holding something and global a < b | – |
@@ -425,6 +425,7 @@ per location (124):
   current location (e.g. RDOG: the bowl for the dog). Unless the script used the object up
   (opcode 19), it is worn on the head if it can be; otherwise its name is shown.
 - **Special places** (flag `0x1cb031`): the Spell Book (121), and locations 41 and 123 (maps).
+  Leaving the teleport map (123) through a destination ends it too (opcode 44).
   A right-click goes back to the position remembered by opcode 33 (`0x15269`); from the book or
   location 41 its object (43 or 138) is put on the cursor again in the satchel (`0x194ee`, main
   loop mode 3). Inside, the object stays held (`0x1cafed`) but putting anything on the cursor in

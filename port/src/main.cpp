@@ -3141,10 +3141,13 @@ struct Walk : Mode {
     };
     Gate actorGate, swingGate, runeGate, cursorGate, regenGate;
     int cursorFrame = 0;
+    int specialSeen = 0;   // the special place the last step was in
     void step() override {
         if (portMenu) return;   // the game stands still behind the port menu
         world.noDamage = optNoDamage;
         tick++;
+        if (specialSeen == 123 && !world.specialPlace) cast = SpellCast();   // the teleport is over, however it was left
+        specialSeen = world.specialPlace;
         if (talk) {
             // The conversation runs at its own rate (the .PLS frame rate).
             talkAcc += talk->stepsPerSecond() / 200.0;

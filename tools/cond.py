@@ -134,7 +134,7 @@ NAMES = {
     41: (None, 'the object destroyed last comes back to the cursor'),
     42: (None, 'special: location 41 (a map)'),
     43: (None, 'special: location 123 (a map)'),
-    44: (None, 'count location {1} as the previous one'),
+    44: (None, 'make location {1} the current one (leaving 123, the teleport map, ends the special place)'),
     45: ('holding object {0} and monster here is {1}', 'give object {0} to the monster (state 5)'),
     46: (None, 'the character here dies'),
     47: ('holding something and global {0} < {1}', None),
