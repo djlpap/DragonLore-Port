@@ -162,14 +162,22 @@ struct Turner {
     double yawDeg = 0;  // how far the frame last drawn had turned
     double F = 222;     // the location's focal length (widescreen::estimateFocal)
     double t = -1;      // seconds into the turn; < 0: none
+    std::vector<uint8_t> actorOut;   // where the last frame drew the character
     bool active() const { return t >= 0; }
     void start(std::vector<uint32_t> f, int d, double deg = 45) { from = std::move(f); to.clear(); dir = d; step = deg; t = 0; }
     void stop() { t = -1; }
     // `scene` is the frame's scenery alone; where the finished frame `px` differs from it (the
     // weapon, the runes, the bars, the pointer) the interface stays put over the turn.
-    void frame(uint32_t* px, const uint32_t* scene, double dt) {
+    // With `bare` (the scenery without the character) and `actor` (where scene shows it), the
+    // two pictures are turned without it and the character is drawn once over them, turning
+    // with the new picture: in both, the copies don't quite meet, and it looked split.
+    void frame(uint32_t* px, const uint32_t* scene, double dt, const uint32_t* bare = nullptr, const uint8_t* actor = nullptr) {
         if (t < 0 || from.size() != size_t(kW * kH)) { t = -1; return; }
-        if (to.empty()) to.assign(scene, scene + kW * kH);   // the first frame drawn after the turn
+        actorOut.assign(actor ? size_t(kW * kH) : 0, 0);
+        if (to.empty()) {   // the first frame drawn after the turn
+            const uint32_t* src = bare ? bare : scene;
+            to.assign(src, src + kW * kH);
+        }
         double a = std::min(1.0, t / kSeconds);
         a = a * a * (3 - 2 * a);
         const double D = std::acos(-1.0) / 180, half = std::atan(160 / F), feather = std::min(10 * D, 0.2 * half);
@@ -199,6 +207,11 @@ struct Turner {
                 if (px[size_t(y * kW + x)] != scene[size_t(y * kW + x)]) continue;   // the interface
                 int rF = int(std::floor(99.5 + (y - 99.5) * kF + 0.5)), rT = int(std::floor(99.5 + (y - 99.5) * kT + 0.5));
                 bool hasF = inF && rF >= 0 && rF < kH, hasT = inT && rT >= 0 && rT < kH;
+                if (actor && hasT && actor[size_t(rT * kW + xT)]) {   // the character, as it is now
+                    px[size_t(y * kW + x)] = scene[size_t(rT * kW + xT)];
+                    actorOut[size_t(y * kW + x)] = 1;
+                    continue;
+                }
                 uint32_t p = from[size_t(std::clamp(rF, 0, kH - 1) * kW + xF)], q = to[size_t(std::clamp(rT, 0, kH - 1) * kW + xT)];
                 // Past one picture's top or bottom the other gives the pixel, if it has it.
                 int ww = hasF == hasT ? w : hasT ? 256 : 0;
@@ -1422,7 +1435,7 @@ struct Walk : Mode {
                 }
                 if (dir) {
                     Screen was;
-                    was.px = plainShot;
+                    was.px = bareActorShot.size() == plainShot.size() ? bareActorShot : plainShot;   // without the character
                     was.pal = plainPal;
                     std::vector<uint32_t> f(size_t(kW * kH));
                     was.toArgb(f.data());
@@ -1901,7 +1914,21 @@ struct Walk : Mode {
             overlayMask.resize(size_t(kW * kH));
             for (size_t i = 0; i < overlayMask.size(); i++) overlayMask[i] = px[i] != view[i];
         }
-        if (turning) turner.frame(px, scene.data(), dt);
+        if (turning) {
+            if (bareActorShot.size() == size_t(kW * kH)) {   // the character drawn once, over the turn
+                Screen b;
+                b.px = bareActorShot;
+                b.pal = plainPal;
+                std::vector<uint32_t> bare(size_t(kW * kH));
+                b.toArgb(bare.data());
+                std::vector<uint8_t> am(size_t(kW * kH));
+                for (size_t i = 0; i < am.size(); i++) am[i] = bareActorShot[i] != plainShot[i];
+                turner.frame(px, scene.data(), dt, bare.data(), am.data());
+                if (overlayMask.size() == turner.actorOut.size())   // the edge blend leaves it alone where it is now
+                    for (size_t i = 0; i < overlayMask.size(); i++) overlayMask[i] |= turner.actorOut[i];
+            } else
+                turner.frame(px, scene.data(), dt);
+        }
     }
     // Wide view: the picture's edges blended into the pictures the sides were made from (also
     // while turning, at the turn's angle).
@@ -2046,8 +2073,8 @@ struct Walk : Mode {
             double toAng = turner.step * dir + (tf.err <= kMaxErr && turner.step == 45 ? tf.yaw : 0);
             double toDy = tf.err <= kMaxErr ? tf.dy : 0;
             if (const uint32_t* p = widePic(int(node))) pics.push_back({p, toAng, toDy, int(node)});
-            actorAng = toAng;
-            actorDy = toDy;
+            actorAng = turner.step * dir;   // as smooth turning turns it in the picture
+            actorDy = 0;
             add(int(node), turnNeighbour(node, -1), -1, toAng, toDy);
             add(int(node), turnNeighbour(node, 1), 1, toAng, toDy);
         } else {
@@ -2626,6 +2653,7 @@ struct Walk : Mode {
 
     Bytes sceneShot;   // the scene as last drawn, before the interface
     Bytes plainShot;   // smooth turning: the scenery alone, before the weapon and the interface
+    Bytes bareActorShot;   // the same without the location's character
     Palette plainPal;
     Palette scenePal;
     // ---- Screen zooms (0x1e9cd): the whole screen drawn as if at `depth` (220 = as it is),
@@ -3173,10 +3201,19 @@ struct Walk : Mode {
         drawPlaced(s.px);
         placeActor();
         drawDropped(s, true);
+        Bytes beforeActor = s.px;
         drawActor(s.px);
+        Bytes withActor = s.px;
         actorPal = s.pal;
         drawDropped(s, false);
-        if (!showInventory) { plainShot = s.px; plainPal = s.pal; }
+        if (!showInventory) {
+            plainShot = s.px;
+            plainPal = s.pal;
+            // where the character still shows, what was there before it
+            bareActorShot = plainShot;
+            for (size_t i = 0; i < bareActorShot.size(); i++)
+                if (beforeActor[i] != withActor[i] && plainShot[i] == withActor[i]) bareActorShot[i] = beforeActor[i];
+        }
         loadWeapon();
         // The weapon (AR\\*.HNM, colours 64..95): the swing, and the blood where a blow
         // landed, centred on the hit point. Frame numbers are 1-based (index = number - 1).
