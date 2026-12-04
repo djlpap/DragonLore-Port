@@ -62,7 +62,8 @@ Done:
   after blocked side-steps (`--better-enemies`), no damage (`--no-damage`), fades between scenes (`--fade`) and
   smooth scaling, plain (`--smooth-scaling`) or sharpened (`--sharp-scaling`), and touch
   controls (`--touch`): taps, hold-and-drag for objects, swipes to strike, and clean body
-  outlines (`--clean-outlines`) without the blue fringe some bodies have in the satchel.
+  outlines (`--clean-outlines`) without the blue fringe some bodies have in the satchel, and,
+  experimental, smooth turning (`--smooth-turning`): turning on the spot rotates the view.
 - `dragonlore`, the game itself: it starts like the original (intro, main menu) and finds the
   CD archives on its own.
 - `dlview`, which plays videos, lets you walk around a location, and browses sprites and sounds.

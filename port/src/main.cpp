@@ -37,6 +37,7 @@
 //   --sharp-scaling  (walk, game) the same, then sharpened
 //   --touch       (walk, game) touch controls (the left button too)
 //   --clean-outlines (walk, game) bodies in the satchel without their blue fringe
+//   --smooth-turning (walk, game) experimental: turning on the spot rotates the view
 //     spr NAME      browse a sprite bank (.SPR, or CURSOR.BIN)
 //     sound NAME    play a .VOC / .MUS file or every sound in a .SND bank
 //   --shot FILE.bmp --after N   render N steps without a window, save a screenshot, exit
@@ -136,6 +137,44 @@ struct Fader {
             if (t >= kSeconds) t = -1;
         }
         shown.assign(px, px + n);
+    }
+};
+
+// Enhanced, experimental, not in the original: smooth turning. The views of a spot face 8 ways,
+// 45 degrees apart, each seeing 2 * atan(160 / 220) = 72 degrees across (focal length 220,
+// kFocal), so two neighbours overlap. A turn shows the angles between them, each column cast
+// as a ray and taken from whichever of the two pictures sees it nearer its middle (the row
+// scaled by the ratio of the two cosines; rows past a picture's top or bottom repeat its edge).
+struct Turner {
+    static constexpr double kSeconds = 0.35;
+    std::vector<uint32_t> from, to;
+    int dir = 0;        // +1: to is the next facing (to the right), -1: the previous one
+    double t = -1;      // seconds into the turn; < 0: none
+    bool active() const { return t >= 0; }
+    void start(std::vector<uint32_t> f, int d) { from = std::move(f); to.clear(); dir = d; t = 0; }
+    void stop() { t = -1; }
+    void frame(uint32_t* px, double dt) {
+        if (t < 0 || from.size() != size_t(kW * kH)) { t = -1; return; }
+        if (to.empty()) to.assign(px, px + kW * kH);   // the first frame drawn after the turn
+        double a = std::min(1.0, t / kSeconds);
+        a = a * a * (3 - 2 * a);
+        const double F = 220, D = std::acos(-1.0) / 180, half = std::atan(160 / F);
+        double yaw = a * 45 * D * dir;
+        for (int x = 0; x < kW; x++) {
+            double off = std::atan((x - 159.5) / F), ray = yaw + off;
+            double dFrom = ray, dTo = ray - 45 * D * dir;
+            bool useTo = std::abs(dTo) < std::abs(dFrom) ? std::abs(dTo) <= half : std::abs(dFrom) > half;
+            double da = useTo ? dTo : dFrom;
+            const std::vector<uint32_t>& src = useTo ? to : from;
+            int xs = std::clamp(int(std::floor(159.5 + F * std::tan(da) + 0.5)), 0, kW - 1);
+            double k = std::cos(off) / std::cos(da);
+            for (int y = 0; y < kH; y++) {
+                int ys = std::clamp(int(std::floor(99.5 + (y - 99.5) * k + 0.5)), 0, kH - 1);
+                px[size_t(y * kW + x)] = src[size_t(ys * kW + xs)];
+            }
+        }
+        t += dt;
+        if (t >= kSeconds) t = -1;
     }
 };
 
@@ -457,6 +496,7 @@ struct Mode {
     virtual void secondFinger() {}
     virtual void touchInput(bool) {}   // the last input came from a finger (no cursor drawn)
     virtual void fingerSeen() {}       // a finger touched the screen (SDL_FINGERDOWN)
+    virtual void postProcess(uint32_t*, double) {}   // the frame in colour, before the fade
     virtual bool ownsCursor() const { return false; }  // hide the system cursor
     virtual bool handlesEscape() const { return false; }  // Esc goes to the mode instead of quitting
     // Enhanced fades: while fades() is on, a change of sceneKey() cross-fades the screen.
@@ -1182,6 +1222,21 @@ struct Walk : Mode {
     std::map<int, std::vector<PlacedSprite>> obstacleSprites;
     void go(size_t n) {
         if (n >= loc->nodeCount()) n = 0;
+        turner.stop();
+        if (optTurn && loc && n != node && sceneShot.size() == size_t(kW * kH) && !anim && !talk && !showInventory) {
+            const auto& nav = loc->navigation();
+            if (node < nav.size() && n < nav.size() && nav[node].x == nav[n].x && nav[node].z == nav[n].z) {
+                int d = ((nav[n].facing - nav[node].facing) % 8 + 8) % 8;
+                if (d == 1 || d == 7) {   // the next facing either way: a turn on the spot
+                    Screen was;
+                    was.px = sceneShot;
+                    was.pal = scenePal;
+                    std::vector<uint32_t> f(size_t(kW * kH));
+                    was.toArgb(f.data());
+                    turner.start(std::move(f), d == 1 ? 1 : -1);
+                }
+            }
+        }
         node = n;
         {
             Bytes before = std::move(cur.background);
@@ -1488,6 +1543,8 @@ struct Walk : Mode {
     // computer: on with a touch screen (hasTouchScreen, or the first touch), else off.
     bool touchChosen = false;
     bool optOutlines = false;  // bodies in the satchel without their blue fringe (--clean-outlines)
+    bool optTurn = false;      // experimental: turning on the spot rotates (--smooth-turning)
+    Turner turner;
     // An option is on/off (flag) or one of several values (choice, Enter steps through them).
     struct PortOption {
         const char* name;
@@ -1521,6 +1578,10 @@ struct Walk : Mode {
              "Swipe: strike (or cast). Hold: right button. Top corners: satchel, menu (hold: "
              "this one).",
              &Walk::optTouch, nullptr, {}},
+            {"Smooth turning (experimental)",
+             "Turning left or right rotates the view instead of cutting, through angles made from "
+             "the two pictures. Characters and moving scenery may look off during the turn.",
+             &Walk::optTurn, nullptr, {}},
             {"Clean body outlines",
              "Searching a body, its picture loses the blue fringe some have along their edges "
              "(drawn against blue in the original), keeping blue that belongs to them.",
@@ -1564,7 +1625,7 @@ struct Walk : Mode {
         for (const auto& o : portOptions())
             if (o.flag != &Walk::optTouch || touchChosen) out << portKeyName(o) << ' ' << portValue(o) << '\n';
     }
-    static constexpr int kPortTop = 30, kPortRow = 13;
+    static constexpr int kPortTop = 28, kPortRow = 12;
     int portRowAt(int x, int y) const {
         (void)x;
         int r = (y - kPortTop + 2) / kPortRow;
@@ -1600,7 +1661,7 @@ struct Walk : Mode {
             else font.drawLeft(s, line, 30, kPortTop + kPortRow * int(i), 40, 40, 44, 251);
             if (sel) font.drawLeft(s, ">", 18, kPortTop + kPortRow * int(i), 63, 52, 20, 252);
         }
-        int y = kPortTop + kPortRow * int(o.size()) + 8;
+        int y = kPortTop + kPortRow * int(o.size()) + 6;
         for (const auto& row : font.wrap(o[size_t(portSel)].text)) {
             font.drawLeft(s, row, (kW - font.widthOf(row)) / 2, y, 50, 50, 54, 250);
             y += 12;
@@ -1610,12 +1671,20 @@ struct Walk : Mode {
         font.drawLeft(s, foot, (kW - font.widthOf(foot)) / 2, kH - 16, 32, 32, 36, 249);
     }
     bool fades() const override { return optFade; }
+    void postProcess(uint32_t* px, double dt) override {
+        if (!turner.active()) return;
+        if (anim || talk || menuPage || portMenu || showInventory || zooming()) { turner.stop(); return; }
+        turner.frame(px, dt);
+    }
     int scaling() const override { return optScaling; }
     std::string sceneKey() const override {
         // Menus, the satchel and the port menu are not scenes: no fade into or out of them.
         if (portMenu || menuPage || showInventory) return "";
         if (talk) return "talk";
         if (anim) return "anim " + std::to_string(reinterpret_cast<uintptr_t>(anim.get()));
+        // With smooth turning a turn on the spot is not a new scene: the turn shows it.
+        if (optTurn)
+            if (auto nn = navNode()) return locFile + " " + std::to_string(nn->x) + "," + std::to_string(nn->z);
         return locFile + " " + std::to_string(node);
     }
     std::string saveDir = ".";
@@ -3394,7 +3463,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     std::string saveTo, saveDir;
     bool startMenu = false;
     bool barsOption = false;
-    bool steadyOption = false, noDamageOption = false, fadeOption = false, touchOption = false, outlinesOption = false;
+    bool steadyOption = false, noDamageOption = false, fadeOption = false, touchOption = false, outlinesOption = false, turnOption = false;
     int scaleOption = 0;
     bool smoothOption = true;
     std::string gotoOption;   // --goto LOCATION[:VIEW]
@@ -3427,6 +3496,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             else if (a == "--fade") fadeOption = true;
             else if (a == "--touch") touchOption = true;
             else if (a == "--clean-outlines") outlinesOption = true;
+            else if (a == "--smooth-turning") turnOption = true;
             else if (a == "--smooth-scaling") scaleOption = 1;
             else if (a == "--sharp-scaling") scaleOption = 2;
             else if (a == "--no-smooth") smoothOption = false;
@@ -3769,6 +3839,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             if (fadeOption) w->optFade = true;
             if (touchOption) w->optTouch = true;
             if (outlinesOption) w->optOutlines = true;
+            if (turnOption) w->optTurn = true;
             if (scaleOption) w->optScaling = scaleOption;
             if (!gotoOption.empty()) {   // --goto: a new game there, no intro or menu
                 int l = 0, v = 0;
@@ -3810,6 +3881,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             if (fadeOption) w->optFade = true;
             if (touchOption) w->optTouch = true;
             if (outlinesOption) w->optOutlines = true;
+            if (turnOption) w->optTurn = true;
             if (scaleOption) w->optScaling = scaleOption;
             w->optSmooth = smoothOption;
             if (holdObject) w->world.hold(holdObject);   // test: an object on the cursor
@@ -3887,6 +3959,12 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             return 1;
         }
         screen.toArgb(argb.data());
+        if (const char* tt = std::getenv("DLVIEW_TURN_T")) {   // test: a turn this far in (seconds)
+            mode->postProcess(argb.data(), std::atof(tt));
+            mode->render(screen);
+            screen.toArgb(argb.data());
+            mode->postProcess(argb.data(), 0);
+        }
         if (fader.t >= 0) fader.frame(argb.data(), mode->sceneKey(), mode->fades(), 0);
         std::unique_ptr<SmoothScaler> big;
         if (mode->scaling()) big = std::make_unique<SmoothScaler>();   // the shot as the window shows it
@@ -3978,6 +4056,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
         if (gameMode) t = "Dragon Lore";
         if (t != lastTitle) { SDL_SetWindowTitle(win, t.c_str()); lastTitle = t; }
         screen.toArgb(argb.data());
+        mode->postProcess(argb.data(), frameDt);
         fader.frame(argb.data(), mode->sceneKey(), mode->fades(), frameDt);
         SDL_RenderClear(ren);
         if (mode->scaling()) {
