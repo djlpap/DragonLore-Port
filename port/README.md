@@ -129,7 +129,8 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
 - **Wide screen** (`--wide-screen black|blurred|decorative|wide`): the picture is 4:3; on a wider
   window or screen the room either side of it can be **black** (as the original), **blurred**
   (the picture itself enlarged twice, blurred and darkened, so its colours carry on past its
-  edges, as phone videos are shown on a TV; the pointer is left out of it), **decorative** (the
+  edges, as phone videos are shown on a TV; the pointer is left out of it, its place filled
+  from the colours around), **decorative** (the
   stone wall of ENTR's first view, mirrored out to the edges and darker away from the picture;
   blocks drawn by the port if ENTR.KFG isn't there), or **wide view**: the scene carried on
   from the views a turn left and right would show, projected as smooth turning does (each view
@@ -137,7 +138,7 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   shows the views as they were drawn: characters and objects lying about appear only in the
   middle picture, the joins don't always line up exactly, and clicks only work in the middle.
   Where there are no views either side (animations, conversations, the satchel, menus, the
-  Spell Book) it is blurred instead. A thin dark line marks where the picture ends. During a
+  Spell Book) it is blurred instead. During a
   smooth turn the sides turn with the picture, and with fades on they fade with it.
 
 The switches turn an option on at the start, whatever the file says. Everything below about `walk` applies to the game.

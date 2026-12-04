@@ -235,14 +235,39 @@ inline void blurred(const uint32_t* pic, uint32_t* wide, int e, int hx = 0, int 
                     uint32_t p = pic[size_t(y * kW + x)];
                     sr += (p >> 16) & 255; sg += (p >> 8) & 255; sb += p & 255; n++;
                 }
-            // colour sums weighted by how much of the block counts
-            g[0][gy][gx] = sr / 25.f; g[1][gy][gx] = sg / 25.f; g[2][gy][gx] = sb / 25.f;
-            wt[gy][gx] = n / 25.f;
+            if (n) { g[0][gy][gx] = float(sr) / n; g[1][gy][gx] = float(sg) / n; g[2][gy][gx] = float(sb) / n; }
+            wt[gy][gx] = n ? 1.f : 0.f;
         }
-    for (int pass = 0; pass < 3; pass++) {   // 3x3 box blurs, of the sums and of the weights
-        for (int c = 0; c < 4; c++) {
-            float (*a)[gw] = c < 3 ? g[c] : wt;
-            float (*o)[gw] = c < 3 ? t[c] : wt2;
+    // Blocks under the pointer take the colours around them, filled in from the edge inwards.
+    for (bool holes = true; holes;) {
+        holes = false;
+        std::memcpy(wt2, wt, sizeof wt);
+        for (int y = 0; y < gh; y++)
+            for (int x = 0; x < gw; x++) {
+                if (wt[y][x] > 0) continue;
+                float sum[3] = {0, 0, 0};
+                int n = 0;
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int yy = y + dy, xx = x + dx;
+                        if (yy < 0 || yy >= gh || xx < 0 || xx >= gw || wt[yy][xx] <= 0) continue;
+                        for (int c = 0; c < 3; c++) sum[c] += g[c][yy][xx];
+                        n++;
+                    }
+                if (!n) { holes = true; continue; }
+                for (int c = 0; c < 3; c++) g[c][y][x] = sum[c] / n;
+                wt2[y][x] = 1;
+            }
+        bool any = false;
+        for (int y = 0; y < gh && !any; y++)
+            for (int x = 0; x < gw; x++) if (wt2[y][x] > wt[y][x]) { any = true; break; }
+        std::memcpy(wt, wt2, sizeof wt);
+        if (!any) break;   // nothing left to fill from (the whole picture hidden)
+    }
+    for (int pass = 0; pass < 3; pass++) {   // 3x3 box blurs
+        for (int c = 0; c < 3; c++) {
+            float (*a)[gw] = g[c];
+            float (*o)[gw] = t[c];
             for (int y = 0; y < gh; y++)
                 for (int x = 0; x < gw; x++) {
                     float sum = 0; int n = 0;
@@ -256,10 +281,6 @@ inline void blurred(const uint32_t* pic, uint32_t* wide, int e, int hx = 0, int 
                 }
             std::memcpy(a, o, sizeof(float) * gh * gw);
         }
-        if (pass == 2)
-            for (int y = 0; y < gh; y++)
-                for (int x = 0; x < gw; x++)
-                    for (int c = 0; c < 3; c++) g[c][y][x] = wt[y][x] > 0.001f ? g[c][y][x] / wt[y][x] : 0;
     }
     int W = kW + 2 * e;
     double sc = 2.0;   // enlarged twice over, as a video's sides often are
@@ -361,11 +382,9 @@ inline bool fromPictures(uint32_t* wide, int e, double yaw, const std::vector<st
         }
         if (!best) return false;
         double k = std::cos(off) / std::cos(bestDa);
-        bool edge = x == e - 1 || x == e + kW;   // a thin dark line where the picture ends
         for (int y = 0; y < kH; y++) {
             int r = std::clamp(int(std::floor(99.5 + (y - 99.5) * k + 0.5)), 0, kH - 1);
-            uint32_t p = best[size_t(r * kW + bestC)];
-            wide[size_t(y * W + x)] = edge ? 0xFF000000u | ((p >> 2) & 0x3F3F3F) : p;
+            wide[size_t(y * W + x)] = best[size_t(r * kW + bestC)];
         }
     }
     return true;
@@ -716,7 +735,7 @@ inline void fill(Mode& m, const uint32_t* pic, uint32_t* wide, int e) {
     int px = 0, py = 0;
     bool ptr = m.pointerShown(px, py);
     if (c == 2) decorative(wide, e, m.sideWall());
-    else if (c) blurred(pic, wide, e, px, py, ptr ? 22 : 0);
+    else if (c) blurred(pic, wide, e, px, py, ptr ? 18 : 0);
 }
 // The sides filled, the picture put in the middle, and the whole faded together.
 inline void present(Mode& m, Fader& f, uint32_t* argb, std::vector<uint32_t>& wide, int e, bool on, double dt) {
