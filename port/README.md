@@ -107,15 +107,16 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
     **Top-right corner**: the game menu; hold it for this PORT menu. In the PORT menu a tap
     on an option switches it and a tap on the bottom line goes back.
   The pointer isn't drawn after a touch (an object carried still is).
-- **Smooth turning (experimental)** (`--smooth-turning`): turning left or right on the spot
+- **Smooth turning** (`--smooth-turning`): turning left or right on the spot
   rotates the view for 0.35 s instead of cutting. Each spot has views facing 8 ways, 45 degrees
   apart, and each sees 72 degrees across (focal length 220 on a 320-pixel picture), so two
   neighbours overlap; the angles between are made from the two pictures, each column cast as a
   ray into both. The pictures were rendered separately and never match exactly, so rather than
   switching from one to the other (a seam that sweeps across), they are mixed in the middle of
   the turn, each fading out near its own edges, and past one picture's top or bottom the other
-  gives the pixel. Near things stand a little apart in the two, so they can show twice for a
-  moment mid-turn. Only the pictures as they were drawn
+  gives the pixel. The pictures don't always line up exactly: near things stand a little apart
+  in the two, so they can show twice for a moment mid-turn. In the stair towers, where a turn's
+  views aren't stored on exactly the same spot, the turn cursor decides it is a turn. Only the pictures as they were drawn
   turn: a character or moving scenery is carried along with its picture and may look off until
   the turn ends, which lands exactly on the original view. Turns that play an animation, and
   steps forward or back, are as before. With fades on, a turn doesn't also fade.
@@ -187,7 +188,7 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   --sharp-scaling  with walk (and dragonlore): enhanced: the same, sharpened first
   --touch       with walk (and dragonlore): enhanced: touch controls (taps, holds, drags, swipes)
   --clean-outlines with walk (and dragonlore): enhanced: bodies in the satchel without their blue fringe
-  --smooth-turning with walk (and dragonlore): enhanced, experimental: turning on the spot rotates the view
+  --smooth-turning with walk (and dragonlore): enhanced: turning on the spot rotates the view
                 (all of these are also in the PORT menu, F1 in the game)
   --hold N      with walk: start holding object N
   F11, Alt+Enter   fullscreen on/off (dlview and dragonlore)

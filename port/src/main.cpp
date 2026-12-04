@@ -37,7 +37,7 @@
 //   --sharp-scaling  (walk, game) the same, then sharpened
 //   --touch       (walk, game) touch controls (the left button too)
 //   --clean-outlines (walk, game) bodies in the satchel without their blue fringe
-//   --smooth-turning (walk, game) experimental: turning on the spot rotates the view
+//   --smooth-turning (walk, game) turning on the spot rotates the view
 //     spr NAME      browse a sprite bank (.SPR, or CURSOR.BIN)
 //     sound NAME    play a .VOC / .MUS file or every sound in a .SND bank
 //   --shot FILE.bmp --after N   render N steps without a window, save a screenshot, exit
@@ -140,7 +140,7 @@ struct Fader {
     }
 };
 
-// Enhanced, experimental, not in the original: smooth turning. The views of a spot face 8 ways,
+// Enhanced, not in the original: smooth turning. The views of a spot face 8 ways,
 // 45 degrees apart, each seeing about 2 * atan(160 / 222) = 71 degrees across (222 fits the
 // neighbours' overlaps best; the game draws characters at 220, kFocal), so two neighbours
 // overlap. A turn shows the angles between, each column cast as a ray into both pictures (the
@@ -148,13 +148,16 @@ struct Fader {
 // edge). The two were rendered separately and never match exactly, so where both see the ray
 // they are mixed in the middle of the turn (the old picture alone before, the new one after),
 // and each fades out over its last 10 degrees: no seam sweeps across the screen.
+// A turn is a move to the next facing on the same spot, or any move by a turn hotspot within
+// the location (the stair towers' views aren't stored on exactly the same spot).
 struct Turner {
     static constexpr double kSeconds = 0.35;
     std::vector<uint32_t> from, to;
     int dir = 0;        // +1: to is the next facing (to the right), -1: the previous one
+    double step = 45;   // degrees between the two pictures
     double t = -1;      // seconds into the turn; < 0: none
     bool active() const { return t >= 0; }
-    void start(std::vector<uint32_t> f, int d) { from = std::move(f); to.clear(); dir = d; t = 0; }
+    void start(std::vector<uint32_t> f, int d, double deg = 45) { from = std::move(f); to.clear(); dir = d; step = deg; t = 0; }
     void stop() { t = -1; }
     void frame(uint32_t* px, double dt) {
         if (t < 0 || from.size() != size_t(kW * kH)) { t = -1; return; }
@@ -162,14 +165,14 @@ struct Turner {
         double a = std::min(1.0, t / kSeconds);
         a = a * a * (3 - 2 * a);
         const double F = 222, D = std::acos(-1.0) / 180, half = std::atan(160 / F), feather = 10 * D;
-        double yaw = a * 45 * D * dir;
+        double yaw = a * step * D * dir;
         // The mix runs over the middle half of the turn, so the two pictures overlap only briefly
         // (near things stand a little apart in them).
         double m = std::clamp((a - 0.25) / 0.5, 0.0, 1.0);
         m = m * m * (3 - 2 * m);
         for (int x = 0; x < kW; x++) {
             double off = std::atan((x - 159.5) / F), ray = yaw + off;
-            double dF = ray, dT = ray - 45 * D * dir;
+            double dF = ray, dT = ray - step * D * dir;
             double eF = std::clamp((half - std::abs(dF)) / feather, 0.0, 1.0);
             double eT = std::clamp((half - std::abs(dT)) / feather, 0.0, 1.0);
             double wF = (1 - m) * eF, wT = m * eT;
@@ -1248,17 +1251,30 @@ struct Walk : Mode {
     void go(size_t n) {
         if (n >= loc->nodeCount()) n = 0;
         turner.stop();
+        int hint = turnHint;
+        turnHint = 0;
         if (optTurn && loc && n != node && sceneShot.size() == size_t(kW * kH) && !anim && !talk && !showInventory) {
             const auto& nav = loc->navigation();
-            if (node < nav.size() && n < nav.size() && nav[node].x == nav[n].x && nav[node].z == nav[n].z) {
+            if (node < nav.size() && n < nav.size()) {
                 int d = ((nav[n].facing - nav[node].facing) % 8 + 8) % 8;
-                if (d == 1 || d == 7) {   // the next facing either way: a turn on the spot
+                bool spot = nav[node].x == nav[n].x && nav[node].z == nav[n].z;
+                int dir = 0;
+                double deg = 45;
+                if (spot && (d == 1 || d == 7)) dir = d == 1 ? 1 : -1;   // the next facing either way
+                else if (hint) {
+                    // A turn hotspot whose views don't line up exactly (the stair towers): the
+                    // facings' difference gives the angle when it agrees with the cursor.
+                    dir = hint;
+                    int steps = hint > 0 ? d : (8 - d) % 8;
+                    if (steps >= 1 && steps <= 3) deg = 45.0 * steps;
+                }
+                if (dir) {
                     Screen was;
                     was.px = sceneShot;
                     was.pal = scenePal;
                     std::vector<uint32_t> f(size_t(kW * kH));
                     was.toArgb(f.data());
-                    turner.start(std::move(f), d == 1 ? 1 : -1);
+                    turner.start(std::move(f), dir, deg);
                 }
             }
         }
@@ -1568,7 +1584,8 @@ struct Walk : Mode {
     // computer: on with a touch screen (hasTouchScreen, or the first touch), else off.
     bool touchChosen = false;
     bool optOutlines = false;  // bodies in the satchel without their blue fringe (--clean-outlines)
-    bool optTurn = false;      // experimental: turning on the spot rotates (--smooth-turning)
+    int turnHint = 0;          // a turn hotspot is being followed: +1 right, -1 left
+    bool optTurn = false;      // turning on the spot rotates (--smooth-turning)
     Turner turner;
     // An option is on/off (flag) or one of several values (choice, Enter steps through them).
     struct PortOption {
@@ -1603,9 +1620,9 @@ struct Walk : Mode {
              "Swipe: strike (or cast). Hold: right button. Top corners: satchel, menu (hold: "
              "this one).",
              &Walk::optTouch, nullptr, {}},
-            {"Smooth turning (experimental)",
-             "Turning left or right rotates the view instead of cutting, through angles made from "
-             "the two pictures. Characters and moving scenery may look off during the turn.",
+            {"Smooth turning",
+             "Turning left or right rotates the view instead of cutting. The two pictures don't "
+             "always line up exactly, so a few spots may look off during the turn.",
              &Walk::optTurn, nullptr, {}},
             {"Clean body outlines",
              "Searching a body, its picture loses the blue fringe some have along their edges "
@@ -2524,7 +2541,11 @@ struct Walk : Mode {
                 startZoom([this, l, v]() { travel(l, v, 0); });
                 break;
             }
+            if ((h.cursor == kTurnLeft || h.cursor == kTurnRight) && !h.moveAnimation() &&
+                (!h.moveLocation() || h.moveLocation() == locNumber))
+                turnHint = h.cursor == kTurnRight ? 1 : -1;
             travel(h.moveLocation(), h.moveView(), h.moveAnimation());
+            turnHint = 0;
             break;
         case Hotspot::kDoor: {  // 0x1980e: the door's script first (0x1453c), then the default move
             ScriptResult r = runScript(world.doorScripts, world.doorScript(locNumber, h.door()), world);
