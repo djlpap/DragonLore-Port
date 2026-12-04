@@ -543,6 +543,7 @@ struct Mode {
     // 2 decorative, 3 wide view (wideSides() fills them from the neighbouring views, if it can).
     virtual int sides() const { return 0; }
     virtual bool wideSides(uint32_t*, int) { return false; }
+    virtual void wideSeams(uint32_t*) {}                            // wide view: blend the picture's edges
     virtual const uint32_t* sideWall() { return nullptr; }            // decorative: the stone wall
     virtual bool pointerShown(int&, int&) const { return false; }   // where the pointer is drawn
     virtual std::string sceneKey() const { return ""; }
@@ -568,6 +569,7 @@ inline void present(Mode& m, Fader& f, uint32_t* argb, std::vector<uint32_t>& wi
     int W = kW + 2 * e;
     wide.assign(size_t(W * kH), 0xFF000000u);
     fill(m, argb, wide.data(), e);
+    if (m.sides() == 3) m.wideSeams(argb);
     for (int y = 0; y < kH; y++) std::memcpy(&wide[size_t(y * W + e)], &argb[size_t(y * kW)], kW * 4);
     f.frame(wide.data(), m.sceneKey(), on, dt, wide.size());
     for (int y = 0; y < kH; y++) std::memcpy(&argb[size_t(y * kW)], &wide[size_t(y * W + e)], kW * 4);
@@ -1762,16 +1764,46 @@ struct Walk : Mode {
         font.drawLeft(s, foot, (kW - font.widthOf(foot)) / 2, kH - 16, 32, 32, 36, 249);
     }
     bool fades() const override { return optFade; }
+    std::vector<uint8_t> overlayMask;   // wide view: the frame's pixels that aren't scenery
     void postProcess(uint32_t* px, double dt) override {
-        if (!turner.active()) return;
-        if (anim || talk || menuPage || portMenu || showInventory || zooming()) { turner.stop(); return; }
-        if (plainShot.size() != size_t(kW * kH)) { turner.stop(); return; }
+        overlayMask.clear();
+        bool turning = turner.active();
+        if (turning && (anim || talk || menuPage || portMenu || showInventory || zooming() || plainShot.size() != size_t(kW * kH))) {
+            turner.stop();
+            turning = false;
+        }
+        if (!turning && optSides != 3) return;
+        if (plainShot.size() != size_t(kW * kH)) return;
         Screen plain;
         plain.px = plainShot;
         plain.pal = plainPal;
         std::vector<uint32_t> scene(size_t(kW * kH));
         plain.toArgb(scene.data());
-        turner.frame(px, scene.data(), dt);
+        if (optSides == 3) {
+            overlayMask.resize(size_t(kW * kH));
+            for (size_t i = 0; i < overlayMask.size(); i++) overlayMask[i] = px[i] != scene[i];
+        }
+        if (turning) turner.frame(px, scene.data(), dt);
+    }
+    // Wide view: the picture's edges blended into the side pictures (only standing still: during
+    // a turn the picture is already a mix of two).
+    void wideSeams(uint32_t* px) override {
+        if (optSides != 3 || !loc || turner.active() || anim || talk || menuPage || portMenu || showInventory ||
+            zooming() || world.specialPlace || playerDead || overlayMask.size() != size_t(kW * kH))
+            return;
+        std::vector<widescreen::Pic> pics;
+        const auto& fo = locationFocal();
+        const double kMaxErr = fo.edgeToEdge ? 16 : 22;
+        for (int dir : {-1, 1}) {
+            int n = turnNeighbour(node, dir);
+            if (n < 0) continue;
+            widePic(n);
+            widescreen::Fit f = wideFit(int(node), n, dir);
+            if (f.err > kMaxErr) continue;
+            if (const uint32_t* p = widePic(n)) pics.push_back({p, 45.0 * dir + f.yaw, f.dy});
+        }
+        if (pics.empty() || fo.edgeToEdge) return;   // pictures that only meet have nothing to blend
+        widescreen::blendSeams(px, pics, fo.F, 16, overlayMask.data());
     }
     int scaling() const override { return optScaling; }
     int sides() const override { return optSides; }
@@ -4243,6 +4275,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             mode->postProcess(argb.data(), 0);
         }
         if (shotE > 0) {
+            if (!std::getenv("DLVIEW_TURN_T")) mode->postProcess(argb.data(), 0);   // as each frame in the window
             if (fader.t >= 0) WideSides::present(*mode, fader, argb.data(), shotWide, shotE, mode->fades(), 0);
             else {
                 Fader none;

@@ -143,7 +143,11 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   turning uses it too), and lines each side picture up with the middle one where they see the
   same things, turning it up to 5 degrees and shifting it up to 14 rows. A side picture that
   still doesn't match (the turn leads somewhere the view doesn't carry on) is left out, and
-  that side stays blurred. A faint line, one screen pixel wide, marks where the picture ends.
+  that side stays blurred, as do the rows a side picture doesn't reach (past its top or
+  bottom). Standing still, the last 16 columns either side of the picture fade into the side
+  pictures' view of them, so the change is a blend rather than a cut (the scenery only:
+  characters, the weapon, the bars and the pointer are left alone). A faint line, one screen
+  pixel wide, marks where the picture ends.
   Where there are no views either side (animations, conversations, the satchel, menus, the
   Spell Book) it is blurred instead. During a
   smooth turn the sides turn with the picture, and with fades on they fade with it.
