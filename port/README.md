@@ -120,8 +120,10 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   views carry no position or facing (ESC1 has all 0), the turn cursor decides it is a turn. Only the pictures as they were drawn
   turn (the weapon, the object in hand, the runes, the bars and the pointer stay where they are,
   over it). The location's character is taken out of both pictures and drawn once over the
-  turn, as it is in the new view and turning with it (with both copies in the mix it looked
-  split mid-turn); other moving scenery is carried along with its picture and may look off
+  turn (with both copies in the mix it looked split mid-turn), turning with the scene: from
+  whichever of the two views has it nearer its middle (each draws it as a flat picture facing
+  that view, which carried far into the other would look squeezed), hidden where the views
+  have something in front of it; other moving scenery is carried along with its picture and may look off
   until the turn ends, which lands exactly on the original view. Turns that play an animation, and
   steps forward or back, are as before. With fades on, a turn doesn't also fade.
 - **Clean body outlines** (`--clean-outlines`): some characters' bodies, shown when you search

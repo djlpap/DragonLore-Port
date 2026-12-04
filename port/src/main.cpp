@@ -163,8 +163,26 @@ struct Turner {
     double F = 222;     // the location's focal length (widescreen::estimateFocal)
     double t = -1;      // seconds into the turn; < 0: none
     std::vector<uint8_t> actorOut;   // where the last frame drew the character
+    // The character as the new view places it, past that picture's edges too (argb, 0 clear),
+    // for where the new picture doesn't reach (turning away from it); and the old view's
+    // overlays nearer than it, which hide it there.
+    std::vector<uint32_t> extPx;
+    ScreenBox extBox;
+    std::vector<uint8_t> extFront;
+    // The character as the old view showed it when the turn began (fromWith: that frame, with
+    // it; fromActor: where it was; oldExt/oldBox: past that picture's edges too). Each view
+    // draws it as a flat picture facing that view, so carried far into the other view it would
+    // look squeezed: the turn takes it from the one view that has it nearer its middle
+    // (useOld, decided on the first frame), all the way through.
+    std::vector<uint32_t> fromWith, oldExt;
+    std::vector<uint8_t> fromActor;
+    ScreenBox oldBox;
+    int useOld = -1;
     bool active() const { return t >= 0; }
-    void start(std::vector<uint32_t> f, int d, double deg = 45) { from = std::move(f); to.clear(); dir = d; step = deg; t = 0; }
+    void start(std::vector<uint32_t> f, int d, double deg = 45) {
+        from = std::move(f); to.clear(); dir = d; step = deg; t = 0;
+        fromWith.clear(); oldExt.clear(); fromActor.clear(); useOld = -1;
+    }
     void stop() { t = -1; }
     // `scene` is the frame's scenery alone; where the finished frame `px` differs from it (the
     // weapon, the runes, the bars, the pointer) the interface stays put over the turn.
@@ -207,10 +225,44 @@ struct Turner {
                 if (px[size_t(y * kW + x)] != scene[size_t(y * kW + x)]) continue;   // the interface
                 int rF = int(std::floor(99.5 + (y - 99.5) * kF + 0.5)), rT = int(std::floor(99.5 + (y - 99.5) * kT + 0.5));
                 bool hasF = inF && rF >= 0 && rF < kH, hasT = inT && rT >= 0 && rT < kH;
-                if (actor && hasT && actor[size_t(rT * kW + xT)]) {   // the character, as it is now
+                if (actor && useOld == 1) {   // the character as the old view had it
+                    if (hasF && fromActor.size() == size_t(kW * kH) && fromActor[size_t(rF * kW + xF)]) {
+                        px[size_t(y * kW + x)] = fromWith[size_t(rF * kW + xF)];
+                        actorOut[size_t(y * kW + x)] = 1;
+                        continue;
+                    }
+                    if (!hasF && oldExt.size() == size_t(oldBox.w) * size_t(oldBox.h) && std::abs(dF) < 1.3) {
+                        int ax = int(std::floor(159.5 + F * std::tan(dF) + 0.5)) - oldBox.x;
+                        int ay = int(std::floor(99.5 + (y - 99.5) * std::cos(off) / std::cos(dF) + 0.5)) - oldBox.y;
+                        if (ax >= 0 && ax < oldBox.w && ay >= 0 && ay < oldBox.h) {
+                            uint32_t c = oldExt[size_t(ay * oldBox.w + ax)];
+                            bool hidden = hasT && extFront.size() == size_t(kW * kH) && extFront[size_t(rT * kW + xT)];
+                            if (c && !hidden) {
+                                px[size_t(y * kW + x)] = c;
+                                actorOut[size_t(y * kW + x)] = 1;
+                                continue;
+                            }
+                        }
+                    }
+                }
+                if (actor && useOld != 1 && hasT && actor[size_t(rT * kW + xT)]) {   // the character, as it is now
                     px[size_t(y * kW + x)] = scene[size_t(rT * kW + xT)];
                     actorOut[size_t(y * kW + x)] = 1;
                     continue;
+                }
+                if (actor && useOld != 1 && !hasT && extPx.size() == size_t(extBox.w) * size_t(extBox.h) && std::abs(dT) < 1.3) {
+                    // past the new picture: the character where the new view would have it
+                    int ax = int(std::floor(159.5 + F * std::tan(dT) + 0.5)) - extBox.x;
+                    int ay = int(std::floor(99.5 + (y - 99.5) * std::cos(off) / std::cos(dT) + 0.5)) - extBox.y;
+                    if (ax >= 0 && ax < extBox.w && ay >= 0 && ay < extBox.h) {
+                        uint32_t c = extPx[size_t(ay * extBox.w + ax)];
+                        bool hidden = hasF && extFront.size() == size_t(kW * kH) && extFront[size_t(rF * kW + xF)];
+                        if (c && !hidden) {
+                            px[size_t(y * kW + x)] = c;
+                            actorOut[size_t(y * kW + x)] = 1;
+                            continue;
+                        }
+                    }
                 }
                 uint32_t p = from[size_t(std::clamp(rF, 0, kH - 1) * kW + xF)], q = to[size_t(std::clamp(rT, 0, kH - 1) * kW + xT)];
                 // Past one picture's top or bottom the other gives the pixel, if it has it.
@@ -1130,11 +1182,21 @@ struct Walk : Mode {
         actorDrawn = actorDraw;   // as drawn (the overlays in front are drawn over it after)
         // Wide view: the character as far as the sides reach (only drawn there, wideActors();
         // the game's own actorDraw, for clicks and fights, stays as the game has it).
-        actorWide = optSides == 3 ? dl::drawActor(*actor, img, *trig, cameraFor(*nn, paths), kW) : ActorDraw();
+        actorWide = optSides == 3 || optTurn ? dl::drawActor(*actor, img, *trig, cameraFor(*nn, paths), kW) : ActorDraw();
         for (auto& o : cur.overlays)
             if (overlayInFront(o, paths, actorDraw.depth)) occlude(actorDraw, o);
     }
-    ActorDraw actorDrawn, actorWide;
+    ActorDraw actorDrawn, actorWide, actorTurnOld;   // actorTurnOld: as the view a turn left had it
+    Palette actorPalOld;
+    static std::vector<uint32_t> argbOf(const ActorDraw& d, const Palette& pal) {
+        std::vector<uint32_t> o(d.pixels.size(), 0);
+        for (size_t i = 0; i < o.size(); i++)
+            if (uint8_t c = d.pixels[i]) {
+                const uint8_t* rgb = &pal.rgb[size_t(c) * 3];
+                o[i] = 0xFF000000u | uint32_t(rgb[0]) << 16 | uint32_t(rgb[1]) << 8 | rgb[2];
+            }
+        return o;
+    }
     Palette actorPal;                   // the screen's colours as the character was drawn
     std::vector<uint8_t> sideActorMask;   // wide view: where the sides show the character (W x kH)
     int sideActorE = 0;
@@ -1167,11 +1229,17 @@ struct Walk : Mode {
     }
     void wideActors(uint32_t* wide, int e) override {
         sideActorMask.clear();
-        if (optSides != 3 || !actorWide.visible || !actor || !trig || !loc || anim || talk || menuPage || portMenu ||
+        bool oldSrc = turner.active() && turner.useOld == 1 && actorTurnOld.visible;
+        if (optSides != 3 || (!actorWide.visible && !oldSrc) || !actor || !trig || !loc || anim || talk || menuPage || portMenu ||
             showInventory || zooming() || world.specialPlace || seamPics.empty())
             return;
         const double D = std::acos(-1.0) / 180;
-        const ScreenBox& b = actorWide.box;
+        // while turning, as smooth turning draws it: from the view that has it nearer its middle
+        bool old = turner.active() && turner.useOld == 1 && actorTurnOld.visible;
+        const ActorDraw& src = old ? actorTurnOld : actorWide;
+        const Palette& pal = old ? actorPalOld : actorPal;
+        double srcAng = old ? 0 : actorAng, srcDy = old ? 0 : actorDy;
+        const ScreenBox& b = src.box;
         double F = locationFocal().F;
         std::map<int, std::vector<uint8_t>> front;
         for (auto& p : seamPics)
@@ -1182,7 +1250,7 @@ struct Walk : Mode {
         for (int x = 0; x < W; x++) {
             if (x >= e && x < e + kW) continue;
             double rowK = 1, ray = seamYaw * D + widescreen::sideRay(x - e, F, rowK);
-            double da = ray - actorAng * D;
+            double da = ray - srcAng * D;
             if (std::abs(da) > 1.3) continue;
             int ax = int(std::floor(159.5 + F * std::tan(da) + 0.5)) - b.x;
             if (ax < 0 || ax >= b.w) continue;
@@ -1201,9 +1269,9 @@ struct Walk : Mode {
             if (fm && fm->size() != size_t(kW * kH)) fm = nullptr;
             double k = rowK / std::cos(da), kb = best ? rowK / std::cos(bestDa) : 1;
             for (int y = 0; y < kH; y++) {
-                int ay = int(std::floor(99.5 + (y - 99.5) * k + actorDy + 0.5)) - b.y;
+                int ay = int(std::floor(99.5 + (y - 99.5) * k + srcDy + 0.5)) - b.y;
                 if (ay < 0 || ay >= b.h) continue;
-                const uint8_t* row = &actorWide.pixels[size_t(ay * b.w)];
+                const uint8_t* row = &src.pixels[size_t(ay * b.w)];
                 uint8_t c = row[ax];
                 if (!c) continue;
                 if (fm) {   // behind something standing in front of it there
@@ -1214,7 +1282,7 @@ struct Walk : Mode {
                 // edge, a quarter one further in)
                 auto clear = [&](int i) { return i < 0 || i >= b.w || !row[i]; };
                 int mix = clear(ax - 1) || clear(ax + 1) ? 128 : clear(ax - 2) || clear(ax + 2) ? 192 : 256;
-                const uint8_t* rgb = &actorPal.rgb[size_t(c) * 3];
+                const uint8_t* rgb = &pal.rgb[size_t(c) * 3];
                 uint32_t& out = wide[size_t(y * W + x)];
                 auto ch = [&](int sh, uint8_t v) { return uint32_t((v * mix + int((out >> sh) & 255) * (256 - mix)) >> 8) << sh; };
                 out = 0xFF000000u | ch(16, rgb[0]) | ch(8, rgb[1]) | ch(0, rgb[2]);
@@ -1441,6 +1509,21 @@ struct Walk : Mode {
                     was.toArgb(f.data());
                     turner.start(std::move(f), dir, deg);
                     turner.F = locationFocal().F;
+                    if (bareActorShot.size() == plainShot.size()) {   // the character as this view has it
+                        Screen w;
+                        w.px = plainShot;
+                        w.pal = plainPal;
+                        turner.fromWith.resize(size_t(kW * kH));
+                        w.toArgb(turner.fromWith.data());
+                        turner.fromActor.resize(size_t(kW * kH));
+                        for (size_t i = 0; i < turner.fromActor.size(); i++) turner.fromActor[i] = bareActorShot[i] != plainShot[i];
+                        if (actorWide.visible) {
+                            turner.oldBox = actorWide.box;
+                            turner.oldExt = argbOf(actorWide, actorPal);
+                        }
+                        actorTurnOld = actorWide;
+                        actorPalOld = actorPal;
+                    }
                     turnFrom = node;
                 }
             }
@@ -1923,6 +2006,21 @@ struct Walk : Mode {
                 b.toArgb(bare.data());
                 std::vector<uint8_t> am(size_t(kW * kH));
                 for (size_t i = 0; i < am.size(); i++) am[i] = bareActorShot[i] != plainShot[i];
+                turner.extPx.clear();
+                turner.extFront.clear();
+                if (turner.useOld < 0) {   // which view has the character nearer its middle
+                    auto off = [&](const ScreenBox& b) { return std::abs(std::atan((b.x + b.w / 2.0 - 159.5) / turner.F)); };
+                    bool o = !turner.oldExt.empty(), n = actorWide.visible;
+                    turner.useOld = o && (!n || off(turner.oldBox) <= off(actorWide.box)) ? 1 : 0;
+                }
+                if (actor && trig) {
+                    if (turner.useOld == 1) turner.extFront = frontMask(int(node));
+                    else if (actorWide.visible) {
+                        turner.extBox = actorWide.box;
+                        turner.extPx = argbOf(actorWide, actorPal);
+                        turner.extFront = frontMask(int(turnFrom));
+                    }
+                }
                 turner.frame(px, scene.data(), dt, bare.data(), am.data());
                 if (overlayMask.size() == turner.actorOut.size())   // the edge blend leaves it alone where it is now
                     for (size_t i = 0; i < overlayMask.size(); i++) overlayMask[i] |= turner.actorOut[i];
