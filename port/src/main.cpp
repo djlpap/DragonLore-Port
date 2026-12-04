@@ -38,6 +38,8 @@
 //   --touch       (walk, game) touch controls (the left button too)
 //   --clean-outlines (walk, game) bodies in the satchel without their blue fringe
 //   --smooth-turning (walk, game) turning on the spot rotates the view
+//   --wide-screen black|blurred|decorative|wide (walk, game) beside the picture on a wide screen
+//                 (test: DLVIEW_ASPECT=16:9 makes --shot as wide as that screen)
 //     spr NAME      browse a sprite bank (.SPR, or CURSOR.BIN)
 //     sound NAME    play a .VOC / .MUS file or every sound in a .SND bank
 //   --shot FILE.bmp --after N   render N steps without a window, save a screenshot, exit
@@ -155,6 +157,7 @@ struct Turner {
     std::vector<uint32_t> from, to;
     int dir = 0;        // +1: to is the next facing (to the right), -1: the previous one
     double step = 45;   // degrees between the two pictures
+    double yawDeg = 0;  // how far the frame last drawn had turned
     double t = -1;      // seconds into the turn; < 0: none
     bool active() const { return t >= 0; }
     void start(std::vector<uint32_t> f, int d, double deg = 45) { from = std::move(f); to.clear(); dir = d; step = deg; t = 0; }
@@ -168,6 +171,7 @@ struct Turner {
         a = a * a * (3 - 2 * a);
         const double F = 222, D = std::acos(-1.0) / 180, half = std::atan(160 / F), feather = 10 * D;
         double yaw = a * step * D * dir;
+        yawDeg = a * step * dir;
         // The mix runs over the middle half of the turn, so the two pictures overlap only briefly
         // (near things stand a little apart in them).
         double m = std::clamp((a - 0.25) / 0.5, 0.0, 1.0);
@@ -208,6 +212,130 @@ struct Turner {
         if (t >= kSeconds) t = -1;
     }
 };
+
+// Enhanced, not in the original: the sides of a wide screen. The picture is 4:3; on a wider
+// screen the room left and right of it (e columns of game pixels each side) is black in the
+// original's way, or filled here. The wide buffer is (kW + 2e) x kH; its middle kW columns are
+// the picture's place and aren't touched.
+namespace WideSides {
+inline uint32_t rgb(int r, int g, int b) {
+    return 0xFF000000u | uint32_t(std::clamp(r, 0, 255)) << 16 | uint32_t(std::clamp(g, 0, 255)) << 8 | uint32_t(std::clamp(b, 0, 255));
+}
+// The picture itself, much enlarged, blurred and darkened: its colours carry on past its edges.
+inline void blurred(const uint32_t* pic, uint32_t* wide, int e) {
+    constexpr int gw = 64, gh = 40, cell = kW / gw;   // 5x5 blocks
+    static float g[3][gh][gw], t[3][gh][gw];
+    for (int gy = 0; gy < gh; gy++)
+        for (int gx = 0; gx < gw; gx++) {
+            int sr = 0, sg = 0, sb = 0;
+            for (int y = gy * cell; y < gy * cell + cell; y++)
+                for (int x = gx * cell; x < gx * cell + cell; x++) {
+                    uint32_t p = pic[size_t(y * kW + x)];
+                    sr += (p >> 16) & 255; sg += (p >> 8) & 255; sb += p & 255;
+                }
+            g[0][gy][gx] = sr / 25.f; g[1][gy][gx] = sg / 25.f; g[2][gy][gx] = sb / 25.f;
+        }
+    for (int pass = 0; pass < 2; pass++)   // two 3x3 box blurs
+        for (int c = 0; c < 3; c++) {
+            for (int y = 0; y < gh; y++)
+                for (int x = 0; x < gw; x++) {
+                    float sum = 0; int n = 0;
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dx = -1; dx <= 1; dx++) {
+                            int yy = y + dy, xx = x + dx;
+                            if (yy < 0 || yy >= gh || xx < 0 || xx >= gw) continue;
+                            sum += g[c][yy][xx]; n++;
+                        }
+                    t[c][y][x] = sum / float(n);
+                }
+            std::memcpy(g[c], t[c], sizeof g[c]);
+        }
+    int W = kW + 2 * e;
+    double sc = 2.0;   // enlarged twice over, as a video's sides often are
+    for (int y = 0; y < kH; y++)
+        for (int x = 0; x < W; x++) {
+            if (x >= e && x < e + kW) continue;
+            double u = ((x + 0.5 - W / 2.0) / sc + kW / 2.0) / cell - 0.5, v = ((y + 0.5 - kH / 2.0) / sc + kH / 2.0) / cell - 0.5;
+            u = std::clamp(u, 0.0, gw - 1.001); v = std::clamp(v, 0.0, gh - 1.001);
+            int u0 = int(u), v0 = int(v);
+            double fu = u - u0, fv = v - v0;
+            int out[3];
+            for (int c = 0; c < 3; c++) {
+                double a = g[c][v0][u0] * (1 - fu) + g[c][v0][u0 + 1] * fu, b = g[c][v0 + 1][u0] * (1 - fu) + g[c][v0 + 1][u0 + 1] * fu;
+                out[c] = int((a * (1 - fv) + b * fv) * 0.7);
+            }
+            wide[size_t(y * W + x)] = rgb(out[0], out[1], out[2]);
+        }
+}
+// A stone border: dressed blocks, darker away from the picture, with a gilt edge beside it.
+inline void decorative(uint32_t* wide, int e) {
+    static std::vector<uint32_t> cache;
+    static int cachedE = -1;
+    int W = kW + 2 * e;
+    if (cachedE != e) {
+        cachedE = e;
+        cache.assign(size_t(W * kH), 0xFF000000u);
+        auto hash = [](int a, int b) {
+            uint32_t h = uint32_t(a) * 374761393u + uint32_t(b) * 668265263u;
+            h = (h ^ (h >> 13)) * 1274126177u;
+            return int((h ^ (h >> 16)) & 255);
+        };
+        const int bw = 26, bh = 15;
+        for (int y = 0; y < kH; y++)
+            for (int d = 0; d < e; d++) {   // d: distance out from the picture's edge
+                int x = d - 3;              // the blocks start past the gilt edge
+                uint32_t c;
+                if (d < 1) c = rgb(20, 14, 8);
+                else if (d < 3) c = d == 1 ? rgb(196, 160, 84) : rgb(128, 96, 44);
+                else {
+                    int row = y / bh, off = (row & 1) * (bw / 2);
+                    int bx = (x + off) / bw, lx = (x + off) % bw, ly = y % bh;
+                    bool mortar = lx == 0 || ly == 0;
+                    int base = 54 + (hash(bx, row) % 21) - 10, n = hash(x * 7 + y, y * 13 + x) % 11 - 5;
+                    int v = mortar ? 22 : base + n + (lx == 1 || ly == 1 ? 14 : 0) - (lx == bw - 1 || ly == bh - 1 ? 10 : 0);
+                    double fade = 1.0 - 0.55 * std::min(1.0, double(d) / std::max(e, 1));
+                    c = rgb(int(v * fade), int(v * 0.9 * fade), int(v * 0.78 * fade));
+                }
+                cache[size_t(y * W + e - 1 - d)] = c;        // left side, out from the picture
+                cache[size_t(y * W + e + kW + d)] = c;       // right side
+            }
+    }
+    for (int y = 0; y < kH; y++) {
+        std::memcpy(wide + size_t(y * W), cache.data() + size_t(y * W), size_t(e) * 4);
+        std::memcpy(wide + size_t(y * W + e + kW), cache.data() + size_t(y * W + e + kW), size_t(e) * 4);
+    }
+}
+// Columns of the sides as rays (game pixels, focal 222 as smooth turning): ray angle of side
+// column x of a picture seen at yaw 0.
+inline double rayOff(int x) { return std::atan((x - 159.5) / 222.0); }
+// Fills the sides from pictures (argb, kW x kH) seen at the given angles (degrees, + right),
+// the view turned `yaw` degrees: each column from the picture facing its ray most nearly.
+inline bool fromPictures(uint32_t* wide, int e, double yaw, const std::vector<std::pair<const uint32_t*, double>>& pics) {
+    const double F = 222, D = std::acos(-1.0) / 180;
+    int W = kW + 2 * e;
+    for (int x = 0; x < W; x++) {
+        if (x >= e && x < e + kW) continue;
+        double off = rayOff(x - e), ray = yaw * D + off;
+        const uint32_t* best = nullptr;
+        double bestD = 1e9, bestDa = 0;
+        int bestC = 0;
+        for (auto& [pic, ang] : pics) {
+            double da = ray - ang * D;
+            if (std::abs(da) >= 80 * D || std::abs(da) >= bestD) continue;
+            int c = int(std::floor(159.5 + F * std::tan(da) + 0.5));
+            if (c < 0 || c >= kW) continue;
+            best = pic; bestD = std::abs(da); bestDa = da; bestC = c;
+        }
+        if (!best) return false;
+        double k = std::cos(off) / std::cos(bestDa);
+        for (int y = 0; y < kH; y++) {
+            int r = std::clamp(int(std::floor(99.5 + (y - 99.5) * k + 0.5)), 0, kH - 1);
+            wide[size_t(y * W + x)] = best[size_t(r * kW + bestC)];
+        }
+    }
+    return true;
+}
+}  // namespace WideSides
 
 // Enhanced, not in the original: smooth scaling. The 320x200 picture is enlarged on the CPU to
 // 960x720 (x3, with the 4:3 stretch built in) with a Catmull-Rom bicubic filter, separable in
@@ -533,11 +661,25 @@ struct Mode {
     // Enhanced fades: while fades() is on, a change of sceneKey() cross-fades the screen.
     virtual bool fades() const { return false; }
     virtual int scaling() const { return 0; }   // enhanced: 1 smooth, 2 smooth and sharp (SmoothScaler)
+    // Enhanced: what fills a wide screen beside the 4:3 picture (WideSides): 0 black, 1 blurred,
+    // 2 decorative, 3 wide view (wideSides() fills them from the neighbouring views, if it can).
+    virtual int sides() const { return 0; }
+    virtual bool wideSides(uint32_t*, int) { return false; }
     virtual std::string sceneKey() const { return ""; }
     bool quitRequested = false;
     virtual void render(Screen& s) = 0;
     virtual std::string title() const = 0;
 };
+
+namespace WideSides {
+// The sides for the mode's choice; wide view falls back to blurred where it can't be made.
+inline void fill(Mode& m, const uint32_t* pic, uint32_t* wide, int e) {
+    int c = m.sides();
+    if (c == 3 && m.wideSides(wide, e)) return;
+    if (c == 2) decorative(wide, e);
+    else if (c) blurred(pic, wide, e);
+}
+}  // namespace WideSides
 
 struct PlayOld : Mode {
     Hnm hnm;
@@ -1278,6 +1420,7 @@ struct Walk : Mode {
                     std::vector<uint32_t> f(size_t(kW * kH));
                     was.toArgb(f.data());
                     turner.start(std::move(f), dir, deg);
+                    turnFrom = node;
                 }
             }
         }
@@ -1588,6 +1731,7 @@ struct Walk : Mode {
     bool touchChosen = false;
     bool optOutlines = false;  // bodies in the satchel without their blue fringe (--clean-outlines)
     int turnHint = 0;          // a turn hotspot is being followed: +1 right, -1 left
+    int optSides = 0;          // widescreen sides: 0 black, 1 blurred, 2 decorative, 3 wide view
     bool optTurn = false;      // turning on the spot rotates (--smooth-turning)
     Turner turner;
     // An option is on/off (flag) or one of several values (choice, Enter steps through them).
@@ -1631,6 +1775,10 @@ struct Walk : Mode {
              "Square pixels as the original; smooth (bicubic); or smooth and sharp: then "
              "sharpened where there is contrast, crisper without the blocks.",
              nullptr, &Walk::optScaling, {"square pixels", "smooth", "smooth and sharp"}},
+            {"Wide screen",
+             "Beside the 4:3 picture on a wide screen: black (original), the picture blurred, a "
+             "stone border, or wide view: the scene carried on from the views either side.",
+             nullptr, &Walk::optSides, {"black", "blurred", "decorative", "wide view"}},
         };
         return o;
     }
@@ -1670,7 +1818,7 @@ struct Walk : Mode {
         for (const auto& o : portOptions())
             if (o.flag != &Walk::optTouch || touchChosen) out << portKeyName(o) << ' ' << portValue(o) << '\n';
     }
-    static constexpr int kPortTop = 32, kPortRow = 12;
+    static constexpr int kPortTop = 30, kPortRow = 11;
     int portRowAt(int x, int y) const {
         (void)x;
         int r = (y - kPortTop + 2) / kPortRow;
@@ -1730,6 +1878,60 @@ struct Walk : Mode {
         turner.frame(px, scene.data(), dt);
     }
     int scaling() const override { return optScaling; }
+    int sides() const override { return optSides; }
+    // Wide view: the pictures of the views a turn left or right leads to from node n (same
+    // place, no animation), as smooth turning would show them.
+    std::map<size_t, std::vector<uint32_t>> widePics;
+    const Location* wideLoc = nullptr;
+    size_t turnFrom = 0;   // the node a smooth turn started from
+    int turnNeighbour(size_t n, int dir) const {
+        const auto& nav = loc->navigation();
+        if (n >= nav.size()) return -1;
+        for (auto& h : nav[n].hotspots)
+            if (h.cursor == (dir > 0 ? kTurnRight : kTurnLeft) && h.kind() == Hotspot::kMove && !h.moveAnimation() &&
+                (!h.moveLocation() || h.moveLocation() == locNumber) && h.moveView() >= 1 && size_t(h.moveView()) <= nav.size())
+                return h.moveView() - 1;
+        return -1;
+    }
+    const uint32_t* widePic(int n) {
+        if (n < 0) return nullptr;
+        if (wideLoc != loc.get()) { widePics.clear(); wideLoc = loc.get(); }
+        auto it = widePics.find(size_t(n));
+        if (it != widePics.end()) return it->second.data();
+        if (widePics.size() > 24) widePics.clear();
+        Screen v;
+        View view = loc->view(size_t(n));
+        v.pal = Palette();
+        v.pal.merge(view.palette);
+        v.px = view.composite();
+        if (v.px.size() != size_t(kW * kH)) return nullptr;
+        auto& out = widePics[size_t(n)];
+        out.resize(size_t(kW * kH));
+        v.toArgb(out.data());
+        return out.data();
+    }
+    bool wideSides(uint32_t* wide, int e) override {
+        if (optSides != 3 || !loc || anim || talk || menuPage || portMenu || showInventory || zooming() ||
+            world.specialPlace || playerDead)
+            return false;
+        std::vector<std::pair<const uint32_t*, double>> pics;
+        auto add = [&](int n, double ang) { if (const uint32_t* p = widePic(n)) pics.push_back({p, ang}); };
+        double yaw = 0;
+        if (turner.active() && turner.from.size() == size_t(kW * kH)) {
+            yaw = turner.yawDeg;
+            double to = turner.step * turner.dir;
+            pics.push_back({turner.from.data(), 0});
+            add(turnNeighbour(turnFrom, -1), -45);
+            add(turnNeighbour(turnFrom, 1), 45);
+            add(int(node), to);
+            add(turnNeighbour(node, -1), to - 45);
+            add(turnNeighbour(node, 1), to + 45);
+        } else {
+            add(turnNeighbour(node, -1), -45);
+            add(turnNeighbour(node, 1), 45);
+        }
+        return !pics.empty() && WideSides::fromPictures(wide, e, yaw, pics);
+    }
     std::string sceneKey() const override {
         // Menus, the satchel and the port menu are not scenes: no fade into or out of them.
         if (portMenu || menuPage || showInventory) return "";
@@ -3524,6 +3726,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     bool startMenu = false;
     bool barsOption = false;
     bool steadyOption = false, noDamageOption = false, fadeOption = false, touchOption = false, outlinesOption = false, turnOption = false;
+    int sidesOption = -1;
     int scaleOption = 0;
     bool smoothOption = true;
     std::string gotoOption;   // --goto LOCATION[:VIEW]
@@ -3557,6 +3760,11 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             else if (a == "--touch") touchOption = true;
             else if (a == "--clean-outlines") outlinesOption = true;
             else if (a == "--smooth-turning") turnOption = true;
+            else if (a == "--wide-screen") {
+                std::string v = value();
+                sidesOption = v == "black" ? 0 : v == "blurred" ? 1 : v == "decorative" ? 2 : v == "wide" || v == "wide-view" ? 3 : -2;
+                if (sidesOption == -2) { std::fprintf(stderr, "--wide-screen: black, blurred, decorative or wide\n"); return 1; }
+            }
             else if (a == "--smooth-scaling") scaleOption = 1;
             else if (a == "--sharp-scaling") scaleOption = 2;
             else if (a == "--no-smooth") smoothOption = false;
@@ -3900,6 +4108,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             if (touchOption) w->optTouch = true;
             if (outlinesOption) w->optOutlines = true;
             if (turnOption) w->optTurn = true;
+            if (sidesOption >= 0) w->optSides = sidesOption;
             if (scaleOption) w->optScaling = scaleOption;
             if (!gotoOption.empty()) {   // --goto: a new game there, no intro or menu
                 int l = 0, v = 0;
@@ -3942,6 +4151,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             if (touchOption) w->optTouch = true;
             if (outlinesOption) w->optOutlines = true;
             if (turnOption) w->optTurn = true;
+            if (sidesOption >= 0) w->optSides = sidesOption;
             if (scaleOption) w->optScaling = scaleOption;
             w->optSmooth = smoothOption;
             if (holdObject) w->world.hold(holdObject);   // test: an object on the cursor
@@ -4026,6 +4236,20 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             mode->postProcess(argb.data(), 0);
         }
         if (fader.t >= 0) fader.frame(argb.data(), mode->sceneKey(), mode->fades(), 0);
+        if (const char* asp = std::getenv("DLVIEW_ASPECT"); asp && mode->sides()) {   // test: a wide screen, e.g. 16:9
+            int aw = 16, ah = 9;
+            std::sscanf(asp, "%d:%d", &aw, &ah);
+            int e = std::max(0, (int(std::lround(double(kH * 6 / 5) * aw / ah)) - kW) / 2), W = kW + 2 * e;
+            std::vector<uint32_t> w(size_t(W * kH), 0xFF000000u);
+            WideSides::fill(*mode, argb.data(), w.data(), e);
+            for (int y = 0; y < kH; y++) std::memcpy(&w[size_t(y * W + e)], &argb[size_t(y * kW)], kW * 4);
+            SDL_Surface* ws = SDL_CreateRGBSurfaceWithFormatFrom(w.data(), W, kH, 32, W * 4, SDL_PIXELFORMAT_ARGB8888);
+            int rc = SDL_SaveBMP(ws, shot.c_str());
+            SDL_FreeSurface(ws);
+            std::printf("%s\n", mode->title().c_str());
+            SDL_Quit();
+            return rc == 0 ? 0 : 1;
+        }
         std::unique_ptr<SmoothScaler> big;
         if (mode->scaling()) big = std::make_unique<SmoothScaler>();   // the shot as the window shows it
         SDL_Surface* surf = big ? SDL_CreateRGBSurfaceWithFormatFrom(const_cast<uint32_t*>(big->scale(argb.data(), mode->scaling() == 2)),
@@ -4048,6 +4272,9 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     SDL_Texture* tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, kW, kH);
     SDL_Texture* bigTex = nullptr;   // smooth scaling: the x3 picture, shown with linear filtering
     std::unique_ptr<SmoothScaler> scaler;
+    int sideE = 0;                   // wide screen: game pixels beside the picture on each side
+    SDL_Texture* sideTex = nullptr;  // and what fills them
+    std::vector<uint32_t> wide;
 
     Uint64 freq = SDL_GetPerformanceFrequency(), last = SDL_GetPerformanceCounter();
     double acc = 0;
@@ -4076,7 +4303,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             if (e.type == SDL_MOUSEMOTION || (press && (e.button.button == SDL_BUTTON_LEFT || e.button.button == SDL_BUTTON_RIGHT))) {
                 int lx = e.type == SDL_MOUSEMOTION ? e.motion.x : e.button.x;
                 int ly = e.type == SDL_MOUSEMOTION ? e.motion.y : e.button.y;
-                int sx = std::clamp(lx, 0, kW - 1), sy = std::clamp(ly * 5 / 6, 0, kH - 1);  // undo 4:3 stretch
+                int sx = std::clamp(lx - sideE, 0, kW - 1), sy = std::clamp(ly * 5 / 6, 0, kH - 1);  // undo 4:3 stretch
                 // Fingers come as the left button (SDL's touch mouse); with touch controls on,
                 // the left button goes through the gestures (a mouse can try them too).
                 mode->touchInput((e.type == SDL_MOUSEMOTION ? e.motion.which : e.button.which) == SDL_TOUCH_MOUSEID);
@@ -4118,7 +4345,34 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
         screen.toArgb(argb.data());
         mode->postProcess(argb.data(), frameDt);
         fader.frame(argb.data(), mode->sceneKey(), mode->fades(), frameDt);
+        {   // a wide screen: the logical width follows the window's shape, the picture centred
+            int ow = 0, oh = 0, e = 0;
+            SDL_GetRendererOutputSize(ren, &ow, &oh);
+            if (mode->sides() && oh > 0) {
+                int wl = int(std::lround(double(kH * 6 / 5) * ow / oh));
+                if (wl > kW) e = (wl - kW) / 2;
+            }
+            if (e != sideE) {
+                sideE = e;
+                SDL_RenderSetLogicalSize(ren, kW + 2 * e, kH * 6 / 5);
+                if (sideTex) { SDL_DestroyTexture(sideTex); sideTex = nullptr; }
+            }
+        }
         SDL_RenderClear(ren);
+        if (sideE > 0) {
+            int W = kW + 2 * sideE;
+            wide.assign(size_t(W * kH), 0xFF000000u);
+            WideSides::fill(*mode, argb.data(), wide.data(), sideE);
+            if (!sideTex) {
+                sideTex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, kH);
+                if (sideTex) SDL_SetTextureScaleMode(sideTex, SDL_ScaleModeLinear);
+            }
+            if (sideTex) {
+                SDL_UpdateTexture(sideTex, nullptr, wide.data(), W * 4);
+                SDL_RenderCopy(ren, sideTex, nullptr, nullptr);
+            }
+        }
+        SDL_Rect pictureAt{sideE, 0, kW, kH * 6 / 5};
         if (mode->scaling()) {
             if (!scaler) scaler = std::make_unique<SmoothScaler>();
             if (!bigTex) {
@@ -4129,15 +4383,16 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
         }
         if (mode->scaling() && bigTex) {
             SDL_UpdateTexture(bigTex, nullptr, scaler->scale(argb.data(), mode->scaling() == 2), SmoothScaler::kOutW * 4);
-            SDL_RenderCopy(ren, bigTex, nullptr, nullptr);
+            SDL_RenderCopy(ren, bigTex, nullptr, &pictureAt);
         } else {
             SDL_UpdateTexture(tex, nullptr, argb.data(), kW * 4);
-            SDL_RenderCopy(ren, tex, nullptr, nullptr);
+            SDL_RenderCopy(ren, tex, nullptr, &pictureAt);
         }
         SDL_RenderPresent(ren);
         SDL_Delay(1);
     }
     if (bigTex) SDL_DestroyTexture(bigTex);
+    if (sideTex) SDL_DestroyTexture(sideTex);
     SDL_DestroyTexture(tex);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);

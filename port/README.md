@@ -126,6 +126,17 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   them, were drawn against blue and keep a fringe of bluish pixels along their edges (in the
   original too). With this on, a bluish pixel on the edge goes unless blue lies inside the
   figure within 2 pixels, so blue that belongs to it (a cloak, trousers) stays.
+- **Wide screen** (`--wide-screen black|blurred|decorative|wide`): the picture is 4:3; on a wider
+  window or screen the room either side of it can be **black** (as the original), **blurred**
+  (the picture itself enlarged twice, blurred and darkened, so its colours carry on past its
+  edges, as phone videos are shown on a TV), **decorative** (a border of dressed stone blocks
+  with a gilt edge beside the picture, drawn by the port), or **wide view**: the scene carried on
+  from the views a turn left and right would show, projected as smooth turning does (each view
+  sees about 72 degrees, 45 apart, so they cover the sides of a 16:9 screen and more). Wide view
+  shows the views as they were drawn: characters and objects lying about appear only in the
+  middle picture, the joins don't always line up exactly, and clicks only work in the middle.
+  Where there are no views either side (animations, conversations, the satchel, menus, the
+  Spell Book) it is blurred instead. During a smooth turn the sides turn with the picture.
 
 The switches turn an option on at the start, whatever the file says. Everything below about `walk` applies to the game.
 
@@ -191,6 +202,8 @@ dlview [--archive PATH]... [--data DIR]... [--scale N] COMMAND NAME
   --touch       with walk (and dragonlore): enhanced: touch controls (taps, holds, drags, swipes)
   --clean-outlines with walk (and dragonlore): enhanced: bodies in the satchel without their blue fringe
   --smooth-turning with walk (and dragonlore): enhanced: turning on the spot rotates the view
+  --wide-screen black|blurred|decorative|wide  with walk (and dragonlore): enhanced: beside the
+                picture on a wide screen (test: DLVIEW_ASPECT=16:9 makes --shot that wide)
                 (all of these are also in the Enhancement Options menu, F1 in the game)
   --hold N      with walk: start holding object N
   F11, Alt+Enter   fullscreen on/off (dlview and dragonlore)
