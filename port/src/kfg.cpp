@@ -5,7 +5,51 @@
 
 namespace dl {
 
+namespace {
+// Three views on the released (second) version's disks have 16 bytes scrambled:
+// four 4-byte words shuffled, leaving a stripe of garbage in the picture. The
+// first version's .KF files hold the same views intact. Each entry names the
+// node, its view block's size, the offset within the view data, the damaged
+// bytes and the correct ones; a view is repaired only when all of these match,
+// so any other copy of the files is left alone.
+struct ViewFix {
+    unsigned node;
+    uint32_t size, at;
+    uint8_t bad[16], good[16];
+};
+const ViewFix kViewFixes[] = {
+    {113, 50652, 1879,  // FAA2.KFG view 113
+     {0x12,0x40,0x5a,0x98,0x12,0x40,0x5a,0x98,0x08,0xe2,0xd3,0xe7,0xc1,0x43,0xce,0xe7},
+     {0x08,0xe2,0xd3,0xe7,0xc1,0x43,0xce,0xe7,0x07,0xd8,0xcf,0xcf,0xc9,0xac,0xcf,0xbd}},
+    {114, 48777, 4608,  // FEG1.KFG view 114
+     {0xaf,0xf9,0xd7,0xf7,0x33,0x05,0x55,0xed,0xf6,0x2d,0x01,0xe2,0x60,0xf7,0xff,0x00},
+     {0x33,0x05,0x55,0xed,0xaf,0xf9,0xd7,0xf7,0x60,0xf7,0xff,0x00,0xf6,0x2d,0x01,0xe2}},
+    {8, 43156, 14172,  // FEG1.KFG view 8
+     {0x03,0xff,0xff,0x38,0x11,0x55,0xf9,0xff,0x9c,0x03,0xdb,0x00,0xfd,0x14,0x39,0xf5},
+     {0x11,0x55,0xf9,0xff,0x9c,0x03,0xdb,0x00,0xfd,0x14,0x39,0xf5,0x54,0x09,0x14,0x23}},
+};
+
+uint32_t rd32(const Bytes& d, size_t p) {
+    return uint32_t(d[p]) | uint32_t(d[p + 1]) << 8 | uint32_t(d[p + 2]) << 16 | uint32_t(d[p + 3]) << 24;
+}
+
+void repairViews(Bytes& d) {
+    if (d.size() < 2) return;
+    size_t hs = size_t(d[0]) | size_t(d[1]) << 8;
+    for (const ViewFix& f : kViewFixes) {
+        size_t ti = 2 + 4 * (4 + 4 * size_t(f.node - 1));  // node's view entry in the header table
+        if (ti + 4 > hs || ti + 4 > d.size()) continue;
+        size_t off = rd32(d, ti);
+        if (off + 4 > d.size() || rd32(d, off) != f.size) continue;
+        size_t p = off + 4 + f.at;
+        if (p + 16 > d.size() || std::memcmp(&d[p], f.bad, 16) != 0) continue;
+        std::memcpy(&d[p], f.good, 16);
+    }
+}
+}  // namespace
+
 Location::Location(Bytes data) : d_(std::move(data)) {
+    repairViews(d_);
     Span s(d_);
     size_t hs = s.u16(0);
     std::vector<uint32_t> t;
