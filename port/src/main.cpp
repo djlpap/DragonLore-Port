@@ -78,13 +78,17 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <atomic>
 #include <mutex>
+#include <thread>
 #include <optional>
 #include <string>
 
 using namespace dl;
 
 namespace {
+// Headless shots wait for work a window would let run in the background (the focal length).
+bool gWaitForFocal = false;
 
 constexpr int kW = 320, kH = 200;
 
@@ -1480,6 +1484,7 @@ struct Walk : Mode {
         locNumber = world.locationNumber(locFile);
         loadActor();
         enterAmbience();
+        if (optSides == 3 || optTurn) startFocal();   // ready by the time it's wanted
     }
     std::map<int, PlacedSprite> objectSprites;
     std::map<int, std::vector<PlacedSprite>> obstacleSprites;
@@ -2082,7 +2087,7 @@ struct Walk : Mode {
     }
     const uint32_t* widePic(int n) {
         if (n < 0 || !loc || size_t(n) >= loc->nodeCount()) return nullptr;
-        if (wideGen != locGen) { widePics.clear(); wideFits.clear(); wideGen = locGen; focalGen = -1; }
+        if (wideGen != locGen) { widePics.clear(); wideFits.clear(); wideGen = locGen; }
         auto it = widePics.find(size_t(n));
         if (it != widePics.end()) return it->second.data();
         Screen v;
@@ -2096,14 +2101,22 @@ struct Walk : Mode {
         v.toArgb(out.data());
         return out.data();
     }
-    // The location's focal length, worked out from its views the first time it's needed.
+    // The location's focal length, worked out from its views. That takes the best part of a
+    // second, so it runs on a thread of its own from when the location loads: the game doesn't
+    // stand still (a tap held up that long counted as a hold). Until it is known the sides stay
+    // as without the wide view and a turn takes the usual 222; each location's is kept.
+    struct FocalJob {
+        std::atomic<bool> done{false};
+        widescreen::Focal result;
+    };
+    std::shared_ptr<FocalJob> focalJob;
+    std::string focalJobFile;
+    std::map<std::string, widescreen::Focal> focalKnown;
     int focalGen = -1;
     widescreen::Focal focal;
-    const widescreen::Focal& locationFocal() {
-        if (!loc) return focal;
-        if (wideGen != locGen) { widePics.clear(); wideFits.clear(); wideGen = locGen; focalGen = -1; }
-        if (focalGen == locGen) return focal;
-        focalGen = locGen;
+    widescreen::Focal focalDefault;
+    void startFocal() {
+        if (!loc || focalKnown.count(locFile) || (focalJob && focalJobFile == locFile)) return;
         const auto& nav = loc->navigation();
         std::vector<std::pair<size_t, size_t>> ids;
         size_t stepN = std::max<size_t>(1, nav.size() / 8);
@@ -2111,15 +2124,56 @@ struct Walk : Mode {
             int t = turnNeighbour(n, 1);
             if (t >= 0) ids.push_back({n, size_t(t)});
         }
-        for (auto& [a, b] : ids) { widePic(int(a)); widePic(int(b)); }   // decoded before pointers are taken
-        std::vector<std::pair<const uint32_t*, const uint32_t*>> pairs;
-        for (auto& [a, b] : ids) {
-            const uint32_t *pa = widePic(int(a)), *pb = widePic(int(b));
-            if (pa && pb) pairs.push_back({pa, pb});
-        }
-        focal = widescreen::estimateFocal(pairs);
-        return focal;
+        auto job = std::make_shared<FocalJob>();
+        auto where = std::make_shared<Location>(*loc);
+        focalJob = job;
+        focalJobFile = locFile;
+        std::thread([job, where, ids]() {
+            try {
+                std::map<size_t, std::vector<uint32_t>> pics;
+                auto pic = [&](size_t n) -> const uint32_t* {
+                    auto it = pics.find(n);
+                    if (it != pics.end()) return it->second.empty() ? nullptr : it->second.data();
+                    auto& out = pics[n];
+                    if (n >= where->nodeCount()) return nullptr;
+                    View view = where->view(n);
+                    Screen v;
+                    v.pal.merge(view.palette);
+                    v.px = view.composite();
+                    if (v.px.size() != size_t(kW * kH)) return nullptr;
+                    out.resize(size_t(kW * kH));
+                    v.toArgb(out.data());
+                    return out.data();
+                };
+                for (auto& [a, b] : ids) { pic(a); pic(b); }   // all decoded before pointers are taken
+                std::vector<std::pair<const uint32_t*, const uint32_t*>> pairs;
+                for (auto& [a, b] : ids) {
+                    const uint32_t *pa = pic(a), *pb = pic(b);
+                    if (pa && pb) pairs.push_back({pa, pb});
+                }
+                job->result = widescreen::estimateFocal(pairs);
+            } catch (std::exception&) {}
+            job->done = true;
+        }).detach();
     }
+    bool focalReady() {
+        if (focalGen == locGen) return true;
+        if (!loc) return false;
+        if (auto it = focalKnown.find(locFile); it != focalKnown.end()) {
+            focal = it->second;
+            focalGen = locGen;
+            return true;
+        }
+        startFocal();
+        if (!focalJob || focalJobFile != locFile) return false;
+        if (gWaitForFocal) while (!focalJob->done) std::this_thread::yield();   // shots: as it will be
+        if (!focalJob->done) return false;
+        focal = focalKnown[locFile] = focalJob->result;
+        focalJob.reset();
+        focalGen = locGen;
+        return true;
+    }
+    const widescreen::Focal& locationFocal() { return focalReady() ? focal : focalDefault; }
     // How view b, a turn `dir` from view a, lines up with it (cached); err 255 if it can't be told.
     std::map<std::pair<int, int>, widescreen::Fit> wideFits;
     widescreen::Fit wideFit(int a, int b, int dir) {
@@ -2144,6 +2198,7 @@ struct Walk : Mode {
             world.specialPlace || playerDead)
             return false;
         if (widePics.size() > 32) { widePics.clear(); wideFits.clear(); }   // only between frames
+        if (!focalReady()) return false;
         const auto& fo = locationFocal();
         // A picture that matches worse than this is left out (its side stays blurred): the turn
         // leads somewhere the view doesn't carry on.
@@ -4411,6 +4466,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     if (arg.empty() && !(cmd == "walk" && save) && cmd != "game") { usage(); return 2; }
 
     bool headless = !shot.empty();
+    gWaitForFocal = headless;
     if (headless) SDL_SetHint(SDL_HINT_AUDIODRIVER, "dummy");
     if (SDL_Init(headless ? (std::getenv("SDL_AUDIODRIVER") ? SDL_INIT_AUDIO : 0) : (SDL_INIT_VIDEO | SDL_INIT_AUDIO)) != 0) {
         std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
@@ -4664,7 +4720,9 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
                 // Fingers come as the left button (SDL's touch mouse); with touch controls on,
                 // the left button goes through the gestures (a mouse can try them too).
                 mode->touchInput((e.type == SDL_MOUSEMOTION ? e.motion.which : e.button.which) == SDL_TOUCH_MOUSEID);
-                Uint32 ms = SDL_GetTicks();
+                // when it happened, not when it is handled: after a slow frame (a new location
+                // being set up) a quick tap would otherwise look like a hold, a right-click
+                Uint32 ms = e.type == SDL_MOUSEMOTION ? e.motion.timestamp : e.button.timestamp;
                 bool left = press && e.button.button == SDL_BUTTON_LEFT;
                 try {
                     if (mode->gestures() && e.type == SDL_MOUSEMOTION) mode->pointerMove(sx, sy, ms);
