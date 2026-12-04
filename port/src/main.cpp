@@ -159,9 +159,11 @@ struct Turner {
     bool active() const { return t >= 0; }
     void start(std::vector<uint32_t> f, int d, double deg = 45) { from = std::move(f); to.clear(); dir = d; step = deg; t = 0; }
     void stop() { t = -1; }
-    void frame(uint32_t* px, double dt) {
+    // `scene` is the frame's scenery alone; where the finished frame `px` differs from it (the
+    // weapon, the runes, the bars, the pointer) the interface stays put over the turn.
+    void frame(uint32_t* px, const uint32_t* scene, double dt) {
         if (t < 0 || from.size() != size_t(kW * kH)) { t = -1; return; }
-        if (to.empty()) to.assign(px, px + kW * kH);   // the first frame drawn after the turn
+        if (to.empty()) to.assign(scene, scene + kW * kH);   // the first frame drawn after the turn
         double a = std::min(1.0, t / kSeconds);
         a = a * a * (3 - 2 * a);
         const double F = 222, D = std::acos(-1.0) / 180, half = std::atan(160 / F), feather = 10 * D;
@@ -187,6 +189,7 @@ struct Turner {
             bool inF, inT;
             int xF = col(dF, kF, inF), xT = col(dT, kT, inT);
             for (int y = 0; y < kH; y++) {
+                if (px[size_t(y * kW + x)] != scene[size_t(y * kW + x)]) continue;   // the interface
                 int rF = int(std::floor(99.5 + (y - 99.5) * kF + 0.5)), rT = int(std::floor(99.5 + (y - 99.5) * kT + 0.5));
                 bool hasF = inF && rF >= 0 && rF < kH, hasT = inT && rT >= 0 && rT < kH;
                 uint32_t p = from[size_t(std::clamp(rF, 0, kH - 1) * kW + xF)], q = to[size_t(std::clamp(rT, 0, kH - 1) * kW + xT)];
@@ -1253,7 +1256,7 @@ struct Walk : Mode {
         turner.stop();
         int hint = turnHint;
         turnHint = 0;
-        if (optTurn && loc && n != node && sceneShot.size() == size_t(kW * kH) && !anim && !talk && !showInventory) {
+        if (optTurn && loc && n != node && plainShot.size() == size_t(kW * kH) && !anim && !talk && !showInventory) {
             const auto& nav = loc->navigation();
             if (node < nav.size() && n < nav.size()) {
                 int d = ((nav[n].facing - nav[node].facing) % 8 + 8) % 8;
@@ -1270,8 +1273,8 @@ struct Walk : Mode {
                 }
                 if (dir) {
                     Screen was;
-                    was.px = sceneShot;
-                    was.pal = scenePal;
+                    was.px = plainShot;
+                    was.pal = plainPal;
                     std::vector<uint32_t> f(size_t(kW * kH));
                     was.toArgb(f.data());
                     turner.start(std::move(f), dir, deg);
@@ -1718,7 +1721,13 @@ struct Walk : Mode {
     void postProcess(uint32_t* px, double dt) override {
         if (!turner.active()) return;
         if (anim || talk || menuPage || portMenu || showInventory || zooming()) { turner.stop(); return; }
-        turner.frame(px, dt);
+        if (plainShot.size() != size_t(kW * kH)) { turner.stop(); return; }
+        Screen plain;
+        plain.px = plainShot;
+        plain.pal = plainPal;
+        std::vector<uint32_t> scene(size_t(kW * kH));
+        plain.toArgb(scene.data());
+        turner.frame(px, scene.data(), dt);
     }
     int scaling() const override { return optScaling; }
     std::string sceneKey() const override {
@@ -2286,6 +2295,8 @@ struct Walk : Mode {
     }
 
     Bytes sceneShot;   // the scene as last drawn, before the interface
+    Bytes plainShot;   // smooth turning: the scenery alone, before the weapon and the interface
+    Palette plainPal;
     Palette scenePal;
     // ---- Screen zooms (0x1e9cd): the whole screen drawn as if at `depth` (220 = as it is),
     // centred, like a character with no camera height (0x236b7).
@@ -2783,6 +2794,7 @@ struct Walk : Mode {
         drawDropped(s, true);
         drawActor(s.px);
         drawDropped(s, false);
+        if (!showInventory) { plainShot = s.px; plainPal = s.pal; }
         loadWeapon();
         // The weapon (AR\\*.HNM, colours 64..95): the swing, and the blood where a blow
         // landed, centred on the hit point. Frame numbers are 1-based (index = number - 1).

@@ -118,7 +118,8 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   gives the pixel. The pictures don't always line up exactly: near things stand a little apart
   in the two, so they can show twice for a moment mid-turn. In the stair towers, where a turn's
   views carry no position or facing (ESC1 has all 0), the turn cursor decides it is a turn. Only the pictures as they were drawn
-  turn: a character or moving scenery is carried along with its picture and may look off until
+  turn (the weapon, the object in hand, the runes, the bars and the pointer stay where they are,
+  over it): a character or moving scenery is carried along with its picture and may look off until
   the turn ends, which lands exactly on the original view. Turns that play an animation, and
   steps forward or back, are as before. With fades on, a turn doesn't also fade.
 - **Clean body outlines** (`--clean-outlines`): some characters' bodies, shown when you search
