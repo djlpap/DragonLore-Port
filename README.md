@@ -1,7 +1,7 @@
 # DragonLore-Port
 
 A port of **Dragon Lore: The Legend Begins** (Cryo Interactive, 1994) to modern systems
-in C++ and SDL2, built by reverse-engineering the original DOS executable `TALES.EXE`.
+in C++ and SDL2.
 
 No game data is included. The port reads the files from your own copy of the game: the
 CD archives `DRAGON1` / `DRAGON2`, or loose files extracted from them.
@@ -17,7 +17,6 @@ CD archives `DRAGON1` / `DRAGON2`, or loose files extracted from them.
 
 ## Status
 
-Done:
 - Reading the CD archives, with the same fallback to loose files on disk as the game.
 - Decoding the old Cryo HNM video and its two compression schemes, the HNM4 cutscene
   format, the KFG location views with their foreground overlays, sprite banks, the font,
@@ -69,10 +68,6 @@ Done:
 - `dragonlore`, the game itself: it starts like the original (intro, main menu) and finds the
   CD archives on its own.
 - `dlview`, which plays videos, lets you walk around a location, and browses sprites and sounds.
-
-Next:
-- Checking more of the game against the original: most locations and characters have only been
-  checked against the code.
 
 ## How the decoders are checked
 
