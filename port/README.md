@@ -62,7 +62,7 @@ dragonlore [--archive PATH/DRAGON1] [--archive PATH/DRAGON2] [--data DIR] [--sav
 ```
 Saves are `DRAGON.S1`..`DRAGON.S4` in the current folder (or `--save-dir`), in the game's own
 format, so they work with the original too. Esc opens the game menu, F11 or Alt+Enter switches
-fullscreen.
+fullscreen (so does Full screen in the Enhancement Options menu, F1).
 
 Three location pictures are damaged on the CD (a stripe of garbage in FAA2 view 113, FEG1
 views 8 and 114); the first release of the game had them intact, and the port puts the 48 damaged
@@ -174,6 +174,11 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   Where there are no views either side (animations, conversations, the satchel, menus, the
   Spell Book) it is blurred instead. During a
   smooth turn the sides turn with the picture, and with fades on they fade with it.
+- **Full screen** (`--fullscreen`): the game fills the screen, as F11 or Alt+Enter do; for a
+  touch screen with no keyboard. F11 and Alt+Enter switch the option too, and it is kept, so the
+  game opens the way it was left.
+- **Restart after the ending**: once the ending and the closing film have played, the game starts
+  again from the Cryo logo, as when it is first opened, instead of quitting as the original does.
 
 The switches turn an option on at the start, whatever the file says. Everything below about `walk` applies to the game.
 

@@ -596,6 +596,9 @@ struct Mode {
     // Enhanced touch controls: while gestures() is on, the left button (or a finger) goes to
     // the pointer calls instead of click(); ms is a clock in milliseconds.
     virtual bool gestures() const { return false; }
+    // Full screen as an option (the port menu): -1 no say, else 0 / 1; told when F11 changes it.
+    virtual int fullscreenWanted() const { return -1; }
+    virtual void fullscreenNow(bool) {}
     virtual void pointerDown(int, int, uint32_t) {}
     virtual void pointerMove(int, int, uint32_t) {}
     virtual void pointerUp(int, int, uint32_t) {}
@@ -1864,6 +1867,14 @@ struct Walk : Mode {
     int turnHint = 0;          // a turn hotspot is being followed: +1 right, -1 left
     int optSides = 0;          // widescreen sides: 0 black, 1 blurred, 2 decorative, 3 wide view
     bool optTurn = false;      // turning on the spot rotates (--smooth-turning)
+    bool optFullscreen = false;   // the window fills the screen (F11, Alt+Enter, --fullscreen)
+    bool optRestart = false;      // after the ending, start again from the logos (the original quits)
+    int fullscreenWanted() const override { return optFullscreen ? 1 : 0; }
+    void fullscreenNow(bool on) override {
+        if (on == optFullscreen) return;
+        optFullscreen = on;
+        savePortOptions();
+    }
     Turner turner;
     // An option is on/off (flag) or one of several values (choice, Enter steps through them).
     struct PortOption {
@@ -1911,6 +1922,12 @@ struct Walk : Mode {
              "picture, softly blurred. Decorative: a stone border. Wide view: the scene carried "
              "on from the views either side.",
              nullptr, &Walk::optSides, {"black", "blurred", "decorative", "wide view"}},
+            {"Full screen",
+             "The game fills the screen instead of a window (as F11 or Alt+Enter do, for a "
+             "screen with no keyboard).", &Walk::optFullscreen, nullptr, {}},
+            {"Restart after the ending",
+             "When the ending has played, the game starts again from the logos instead of "
+             "quitting as the original does.", &Walk::optRestart, nullptr, {}},
         };
         return o;
     }
@@ -1950,11 +1967,11 @@ struct Walk : Mode {
         for (const auto& o : portOptions())
             if (o.flag != &Walk::optTouch || touchChosen) out << portKeyName(o) << ' ' << portValue(o) << '\n';
     }
-    static constexpr int kPortTop = 30, kPortRow = 11;
+    static constexpr int kPortTop = 27, kPortRow = 10, kPortFoot = kH - 11;
     int portRowAt(int x, int y) const {
         (void)x;
         int r = (y - kPortTop + 2) / kPortRow;
-        return y >= kPortTop - 2 && y < kH - 22 && r >= 0 && r < int(portOptions().size()) ? r : -1;
+        return y >= kPortTop - 2 && y < kPortFoot - 2 && r >= 0 && r < int(portOptions().size()) ? r : -1;
     }
     void portToggle(int i) {
         if (i < 0 || i >= int(portOptions().size())) return;
@@ -1988,14 +2005,14 @@ struct Walk : Mode {
             else font.drawLeft(s, line, 30, kPortTop + kPortRow * int(i), 40, 40, 44, 251);
             if (sel) font.drawLeft(s, ">", 18, kPortTop + kPortRow * int(i), 63, 52, 20, 252);
         }
-        int y = kPortTop + kPortRow * int(o.size()) + 4;
+        int y = kPortTop + kPortRow * int(o.size()) + 3;
         for (const auto& row : font.wrap(o[size_t(portSel)].text)) {
             font.drawLeft(s, row, (kW - font.widthOf(row)) / 2, y, 50, 50, 54, 250);
-            y += 12;
+            y += 10;
         }
         std::string foot = optTouch ? "Tap an option: switch it. Tap here: back."
                                     : "Up/Down, Enter or click: switch. F1 or Esc: back.";
-        font.drawLeft(s, foot, (kW - font.widthOf(foot)) / 2, kH - 16, 32, 32, 36, 249);
+        font.drawLeft(s, foot, (kW - font.widthOf(foot)) / 2, kPortFoot, 32, 32, 36, 249);
     }
     bool fades() const override { return optFade; }
     std::vector<uint8_t> overlayMask;   // wide view: the frame's pixels that aren't the view itself
@@ -2422,7 +2439,13 @@ struct Walk : Mode {
         }
         filmGroup = 0;
         stopFilmSounds();  // the intro's music stops with the intro, not at the menu
-        if (quitAfterFilms) { quitAfterFilms = false; quitRequested = true; return; }
+        if (quitAfterFilms) {
+            quitAfterFilms = false;
+            if (!optRestart) { quitRequested = true; return; }
+            resetNewGame();   // enhanced: from the logos again, as when the game is first opened
+            playBoot();
+            return;
+        }
         nextAnimation();   // arrives and opens the menu asked for
     }
     // As the game starts (0x11acd, then 0x11b2e): the Cryo and Mindscape logos, then the intro:
@@ -3270,7 +3293,7 @@ struct Walk : Mode {
         x = reachX(x, y);
         mx = x; my = y;
         if (portMenu) {
-            if (y >= kH - 22) portMenu = false;   // the footer: back
+            if (y >= kPortFoot - 2) portMenu = false;   // the footer: back
             else if (int r = portRowAt(x, y); r >= 0) { portSel = r; portToggle(r); }
             return;
         }
@@ -4722,7 +4745,12 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     double acc = 0;
     bool running = true;
     std::string lastTitle;
+    if (fullscreen) mode->fullscreenNow(true);   // --fullscreen wins over what was kept
     while (running) {
+        if (int want = mode->fullscreenWanted(); want >= 0) {   // the port menu's Full screen
+            bool fs = SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP;
+            if (bool(want) != fs) SDL_SetWindowFullscreen(win, want ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+        }
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = false;
@@ -4731,6 +4759,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
                 if (k == SDLK_F11 || (k == SDLK_RETURN && (e.key.keysym.mod & KMOD_ALT))) {   // fullscreen on/off
                     bool fs = SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN_DESKTOP;
                     SDL_SetWindowFullscreen(win, fs ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+                    mode->fullscreenNow(!fs);
                     continue;
                 }
                 if (e.key.keysym.sym == SDLK_ESCAPE && !mode->handlesEscape()) running = false;
