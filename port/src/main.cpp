@@ -1909,6 +1909,12 @@ struct Walk : Mode {
             {"Fade between scenes",
              "Moving to another view, an animation or a conversation cross-fades the picture "
              "instead of cutting.", &Walk::optFade, nullptr, {}},
+            {"Full screen",
+             "The game fills the screen instead of a window (as F11 or Alt+Enter do, for a "
+             "screen with no keyboard).", &Walk::optFullscreen, nullptr, {}},
+            {"Restart after the ending",
+             "When the ending has played, the game starts again from the logos instead of "
+             "quitting as the original does.", &Walk::optRestart, nullptr, {}},
             {"Smooth turning",
              "Turning left or right rotates the view instead of cutting. The two pictures don't "
              "always line up exactly, so a few spots may look off during the turn.",
@@ -1922,12 +1928,6 @@ struct Walk : Mode {
              "picture, softly blurred. Decorative: a stone border. Wide view: the scene carried "
              "on from the views either side.",
              nullptr, &Walk::optSides, {"black", "blurred", "decorative", "wide view"}},
-            {"Full screen",
-             "The game fills the screen instead of a window (as F11 or Alt+Enter do, for a "
-             "screen with no keyboard).", &Walk::optFullscreen, nullptr, {}},
-            {"Restart after the ending",
-             "When the ending has played, the game starts again from the logos instead of "
-             "quitting as the original does.", &Walk::optRestart, nullptr, {}},
         };
         return o;
     }
@@ -2726,8 +2726,9 @@ struct Walk : Mode {
         if (type < 1 || size_t(type) > world.typeSounds.size() || anim < 1 || anim > 18) return;
         for (const auto& cue : world.typeSounds[size_t(type - 1)].anims[size_t(anim - 1)]) {
             if (cue.frame != actor->counter || cue.sounds.empty()) continue;
-            size_t k = cue.n < 0 ? size_t(rng.next(-cue.n - 1)) : 0;   // 0x23141
-            int snd = k < cue.sounds.size() ? cue.sounds[k] : 0;
+            // n < 0 was meant to pick one of |n| at random, but 0x23141 tests the count byte
+            // after zero-extending it (or ebx, ebx; jns), so the game always plays the first.
+            int snd = cue.sounds[0];
             if (snd < 1 || size_t(snd) > actorSounds.size() || !actorSounds[size_t(snd - 1)]) return;
             if (actorVoice) mixer->stop(actorVoice);   // 0x223ad: channel 5 holds one sound
             actorVoice = mixer->play(actorSounds[size_t(snd - 1)], actorVolume());

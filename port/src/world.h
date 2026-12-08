@@ -131,8 +131,9 @@ struct World {
     // Character sounds (TMP.GAM after the monster types, 0x22fd4): per type, its n sounds (from
     // the CD, entries 1..n of SD\<first 4 letters>.SND; the numbers here name loose files for an
     // installed game, 0x2088f), then per animation
-    // 1..18 the frames that play one: {frame, n, n x 3 bytes}; n < 0: one of |n| at random
-    // (0x23141); the first byte of an entry is the sound.
+    // 1..18 the frames that play one: {frame, n, n x 3 bytes}; the first byte of an entry is the
+    // sound. n < 0 looks meant as one of |n| at random, but the game always plays the first
+    // (0x23141 tests the zero-extended byte).
     struct SoundCue { int frame = 0; int n = 0; std::vector<int> sounds; };
     struct TypeSounds { std::vector<int> bankEntries; std::array<std::vector<SoundCue>, 18> anims; };
     std::vector<TypeSounds> typeSounds;

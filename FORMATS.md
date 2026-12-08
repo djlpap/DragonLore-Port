@@ -986,8 +986,11 @@ DRAGON1 has 1,648 files and DRAGON2 has 1,513. 1,282 names are on both; the 225 
     `0x2088f`; from the CD the type's c sounds are entries 1..c of `SD\<first 4 letters>.SND`,
     `0x2098d`), and for animations 1..18 a list `u8 k`, k × {u8 frame, s8 m, |m| × 3 bytes}: when
     the animation's counter is at the frame (`0x23165`, every pass of the main loop), sound byte 0 of
-    entry 0, or of entry random(|m| − 1) if m < 0 (`0x23141`), plays on channel 5 (one sound at a
-    time), at volume ((65535 − 8·(|dx| + |dz|)) / 2, or 0x100 beyond) >> 8 from the camera (`0x230c2`).
+    entry 0 plays on channel 5 (one sound at a time). A negative m looks meant to pick one of the
+    |m| entries at random, but `0x23141` zero-extends the byte before its sign test (`mov bl, [esi]`;
+    `or ebx, ebx`; `jns`), so the game always plays entry 0: MAGO's idle animation 15, for one,
+    lists the silent sound 1 four times and a mutter (sound 6) once, and stays quiet. It plays at
+    volume ((65535 − 8·(|dx| + |dz|)) / 2, or 0x100 beyond) >> 8 from the camera (`0x230c2`).
   - `u16` (1,147) × 13-byte voice names (`VOXAF01.VOC`; dialogue voice numbers are 1-based).
   - `u16` (33) × 113-byte weapon records, by weapon class (see "Combat").
   - `u16` (29) × 41-byte talking heads: `LP\` file name, 4 zero bytes, then at +0x11 six
