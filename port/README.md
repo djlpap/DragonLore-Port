@@ -147,7 +147,9 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   stone blocks drawn by the port, in the colour of the game's own stone, taken from the wall in
   ENTR's first view when it's there, darker away from the picture, with a gilt edge beside it), or **wide view**: the scene carried on
   from the views a turn left and right would show, projected as smooth turning does (each view
-  sees about 72 degrees, 45 apart, so they cover the sides of a 16:9 screen and more). Wide view
+  sees about 72 degrees, 45 apart, so they cover the sides of a 16:9 screen and more). A few
+  sides where the next view doesn't carry the scene on properly stay blurred (in TOUR, beside
+  the door: view 27's right, view 29's both and view 32's left). Wide view
   shows the views as they were drawn: objects lying about appear only in the middle picture.
   The location's character does carry on into the sides (while turning too), as far as they
   reach, in their projection, its outline smoothed: also when the game itself has it just off

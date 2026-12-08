@@ -2236,6 +2236,19 @@ struct Walk : Mode {
         }
         return wideFits[key] = f;
     }
+    // Sides the wide view leaves blurred: there the neighbouring view doesn't carry the scene on
+    // well enough (in TOUR a door beside you comes out wrong). {location, view (1-based), left, right}
+    struct WideSkip { const char* loc; int view; bool left, right; };
+    bool wideSkipped(int n, int dir) const {
+        static const WideSkip kSkip[] = {
+            {"TOUR.KFG", 27, false, true},
+            {"TOUR.KFG", 29, true, true},
+            {"TOUR.KFG", 32, true, false},
+        };
+        for (const WideSkip& k : kSkip)
+            if (n + 1 == k.view && (dir < 0 ? k.left : k.right) && SDL_strcasecmp(locFile.c_str(), k.loc) == 0) return true;
+        return false;
+    }
     bool wideSides(uint32_t* wide, int e) override {
         seamPics.clear();
         if (optSides != 3 || !loc || anim || talk || menuPage || portMenu || showInventory || zooming() ||
@@ -2250,7 +2263,7 @@ struct Walk : Mode {
         std::vector<widescreen::Pic> pics;
         // n, seen from base (at angle ang0, shift dy0) by a turn dir
         auto add = [&](int base, int n, int dir, double ang0, double dy0) -> bool {
-            if (n < 0) return false;
+            if (n < 0 || wideSkipped(base, dir)) return false;
             widescreen::Fit f = wideFit(base, n, dir);
             if (f.err > kMaxErr) return false;
             if (const uint32_t* p = widePic(n)) { pics.push_back({p, ang0 + 45.0 * dir + f.yaw, dy0 + f.dy, n}); return true; }
