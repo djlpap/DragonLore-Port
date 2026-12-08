@@ -64,9 +64,9 @@ Saves are `DRAGON.S1`..`DRAGON.S4` in the current folder (or `--save-dir`), in t
 format, so they work with the original too. Esc opens the game menu, F11 or Alt+Enter switches
 fullscreen (so does Full screen in the Enhancement Options menu, F1).
 
-Three location pictures are damaged on the CD (a stripe of garbage in FAA2 view 113, FEG1
-views 8 and 114); the first release of the game had them intact, and the port puts the 48 damaged
-bytes right as the location loads, so they look as they were meant to.
+Four location pictures are damaged on the CD (a stripe of garbage in FAA2 view 113, FEG1
+views 8 and 114, MAGU view 53); the first release of the game had them intact, and the port puts
+the 64 damaged bytes right as the location loads, so they look as they were meant to.
 
 F1 opens the Enhancement Options menu (with a plain arrow pointer): changes that are not in the original, all off by default, each
 with a line saying what it does (the picture options, fades, smooth turning and scaling,

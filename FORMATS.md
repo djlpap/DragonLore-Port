@@ -711,9 +711,9 @@ opens, from which each view is then read through an 8-byte index (`0x1c778`), el
 `.KF` files, so from the CD it is always 0 and the views come from the KFG.
 The first release of the game did ship `.KF` files (e.g. `FAA2.KF`, `FEG1.KF`): u16 count, then
 count x {u32 offset, u16 size, u16 8}; each view's data is byte for byte the KFG node's view block
-(without its u32 size), with 8 bytes after each view. On the later CD three views have 16 bytes
+(without its u32 size), with 8 bytes after each view. On the later CD four views have 16 bytes
 scrambled (four 4-byte words shuffled), which shows as a stripe of garbage: FAA2 view 113 (offset
-1879 in the view), FEG1 view 114 (4608) and FEG1 view 8 (14172). The `.KF` copies are intact; the
+1879 in the view), FEG1 view 114 (4608), FEG1 view 8 (14172) and MAGU view 53 (11127). The `.KF` copies are intact; the
 port repairs these 16 bytes when the location loads (`kfg.cpp`), only if the view's size and the
 damaged bytes match.
 Paths are copied to `0x1bb267` (0x322 bytes each, pointers at `0x1b301b`). Positions in the file
