@@ -16,6 +16,8 @@
  * holds SLOTS of them: the one shown, and in the time left between the farmer's
  * steps, the ones you could go to next, then those next to them.
  *
+ * The sound is in RAM too, and goes to VERA in the background (sound.s).
+ *
  * VRAM: $00000 and $09000 the pictures' tiles, $08000 and $11000 their maps,
  * $12000 and $17000 the two sprite sets, $1C000 the frame's map, $1C400 the
  * counter's digits, $1C800 the frame's tiles (up to 199).
@@ -37,6 +39,7 @@
 #define VERA_DATA0 0x9F23
 #define VERA_CTRL  0x9F25
 #define VERA_IEN   0x9F26
+#define AFLOW      0x08          /* (there: the audio's interrupt) */
 #define SCANLINE   0x9F28
 #define DC_VIDEO   0x9F29
 #define DC_HSCALE  0x9F2A
@@ -69,6 +72,10 @@ void CopyPalettes(void);
 void __fastcall__ CopySprites(uint8_t bytes);
 unsigned ReadChunk(void);
 unsigned RamBanks(void);
+void SoundOn(void);
+void SoundOff(void);
+void StepSound(void);
+extern uint8_t loopBank, loopEnd[3], stepBank, stepPage, stepBlocks, tableBank, tablePage;
 extern uint8_t upBank, upPage, dstLo, dstMid, dstHi, srcBank, stride, width, setPage;
 extern uint16_t stepX;
 extern uint8_t *chunkTo;
@@ -131,7 +138,7 @@ static uint8_t spriteCount, spritesShown;
 static uint8_t set;              /* the set being drawn */
 static uint16_t setEnd;
 static uint8_t top = 200, topShown = 200;    /* his first row */
-static uint8_t paused, flatOut, hud = 1;
+static uint8_t paused, flatOut, hud = 1, sound = 1;
 static uint8_t fps;
 
 /* ---- Measuring, in the emulator only: its cycle counter. */
@@ -537,6 +544,29 @@ static void Walk(void)
             leg = 0;
 }
 
+/* His foot comes down: a sound as loud as he is near, by the game's sum. */
+static void Steps(void)
+{
+    uint8_t i;
+    int16_t dx, dz;
+    uint16_t away;
+
+    for(i = 0; i < STEPS; i++) {
+        if(stepFrame[i] != frame)
+            continue;
+        dx = actorX - view.x;
+        dz = actorZ - view.z;
+        away = (uint16_t)(dx < 0 ? -dx : dx) + (uint16_t)(dz < 0 ? -dz : dz);
+        if(away >= 0x2000)
+            return;
+        tablePage = 0xA0 + (uint8_t)((uint16_t)~(away << 3) >> 11);     /* 32 volumes */
+        stepBank = SOUND_BANK + stepBanks[i];
+        stepPage = stepPages[i];
+        stepBlocks = stepSize[i];
+        StepSound();
+    }
+}
+
 static int16_t High(int16_t a, int16_t b)    /* the PC game's imul: the high word */
 {
     if(!b)
@@ -677,6 +707,13 @@ static uint8_t SetUp(void)
     printf("\nloading the farmer...\n");
     POKE(BANK_REG, 1);
     Load("anim.bin", 0, 0xA000);
+    POKE(BANK_REG, SOUND_BANK);
+    Load("sound.bin", 0, 0xA000);
+    tableBank = SOUND_BANK;
+    loopBank = LOOP_BANK;
+    loopEnd[0] = LOOP_END_BANK;
+    loopEnd[1] = LOOP_END & 0xFF;
+    loopEnd[2] = LOOP_END >> 8;
     printf("and the farm...\n");
     StartLoad(START_VIEW);
     while(loading)
@@ -756,6 +793,7 @@ int main(void)
 #ifdef TEST
     Test();
 #endif
+    SoundOn();
     next = second = clock();
     for(;;) {
         key = cbm_k_getin();
@@ -763,6 +801,7 @@ int main(void)
             break;
         if(key == ' ')  paused ^= 1;
         if(key == 'f')  flatOut ^= 1;
+        if(key == 's')  { sound ^= 1; if(sound) SoundOn(); else SoundOff(); }
         if(key == 'h')  { hud ^= 1; Hud(); }
         way = 0xFF;
         if(key == 0x9D) way = LEFT;                  /* the arrow keys */
@@ -774,8 +813,11 @@ int main(void)
             GoTo(view.exits[way]);
         }
 
-        if(!paused)
+        if(!paused) {
             Walk();
+            if(sound)
+                Steps();
+        }
         Draw();
         if(!flatOut) {           /* the PC game's 25 steps a second: 2 or 3 frames each */
             next += 2;
@@ -790,12 +832,15 @@ int main(void)
                 Prefetch();
             while((int32_t)(clock() - next) < 0)
                 ;
+            POKE(VERA_IEN, PEEK(VERA_IEN) & ~AFLOW);     /* no sound's interrupt till it is shown */
             WaitForBeam();
         } else {
             waitvsync();
             next = clock();
         }
         Swap();
+        if(sound)
+            POKE(VERA_IEN, PEEK(VERA_IEN) | AFLOW);
         ++drawn;
         now = clock();
         if(now - second >= 60) {
@@ -806,6 +851,8 @@ int main(void)
         }
     }
     StopLoad();
+    if(sound)
+        SoundOff();
     POKE(VERA_CTRL, 0x80);       /* VERA as at power-on, then the machine */
     __asm__("jmp ($FFFC)");
     return 0;

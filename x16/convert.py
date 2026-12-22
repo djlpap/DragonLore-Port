@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Turn Dragon Lore's farm and one walking character into files for the X16 test.
 
-    convert.py CAB1.KFG FARM0001.HNM TMP.GAM OUTDIR
+    convert.py CAB1.KFG FARM0001.HNM TMP.GAM OUTDIR [SOUNDS]
 
-Writes OUTDIR/PAL.BIN, FONT.BIN, ANIM.BIN, VIEWS/*.BIN and scene.h. They hold game data (your own
+Writes OUTDIR/PAL.BIN, FONT.BIN, ANIM.BIN, SOUND.BIN, VIEWS/*.BIN and scene.h. SOUNDS is a directory with
+FARM.SND, AMBI.BIN and the .VOC files AMBI.BIN names for the farm; what is missing stays silent. They hold game data (your own
 copy's), so they stay out of the repository. Needs numpy.
 
 Both the pictures and the character are cut into 8x8 tiles of 4 bits a pixel, 0 and 15 colours, each
@@ -14,6 +15,8 @@ ANIM.BIN   for RAM banks 1 up: his walk in 8 directions. A frame starts on a pag
            numbers (0 is empty), how many of its tiles use each of the 8 sets, then at 448 the tiles in
            that order. The sets are picks of his own 47 colours: the program makes 8 bits a pixel of
            them again as it copies them to VERA (FX's affine helper can't change palettes by the tile).
+SOUND.BIN  signed samples, 11063 a second, for the RAM banks after those: in the first bank every value at
+           32 volumes, then his two steps, and from a new bank the farm's sounds, mixed into one loop.
 VIEWS      one file a view, V001.BIN up, for a run of RAM banks. The picture with its overlays drawn in:
            1000 tiles; in the fifth bank the high bytes of its tile map (VERA's 12 palettes from the
            fourth), at $A400 those palettes, at $A600 the view's record (view_file() below), and from
@@ -31,7 +34,7 @@ import numpy as np   # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'tools'))
-import actors, cryo, world   # noqa: E402
+import actors, ambience, combat, cryo, world   # noqa: E402
 
 START = 81                   # the view it opens on (1-based)
 TYPE = 8                     # the farmer
@@ -45,6 +48,8 @@ SETS = 8                     # of 15 colours, for the character
 PALETTES, FIRST_PALETTE = 12, 4   # VERA's, for a view
 MAP_W, MAP_H, HEADER = 18, 23, 448
 MAX_ITEMS = 48
+RATE = 48828.125 * 29 / 128  # samples a second (sound.s has the 29)
+LOOP = 24                    # seconds of the farm's sounds, at least
 EXITS = (5, 4, 3, 7)         # cursors: left, right, forward, back
 
 # His round: the corners of an octagon about four of the places to stand, 45 degrees a turn. It keeps
@@ -169,21 +174,149 @@ def pack_character(frames, colours):
     return bytes(data), at, sets
 
 
+def bright(c):
+    """A colour as bright as it looks: differences between dark ones count for more."""
+    return 255 * (np.clip(c, 0, 255) / 255) ** .6
+
+
 def pack_picture(bg, pal):
     """(1000 tiles, their palettes, the palettes: 12 x 16 colours)."""
-    t = blocks(np.frombuffer(bg, np.uint8).reshape(H, W))
+    a = np.frombuffer(bg, np.uint8).reshape(H, W)
+    t = blocks(a)
     rgb = np.zeros((256, 3))
     for i, c in pal.items():
         rgb[i] = c
 
+    # a wrong colour shows most where all is even: such pixels count three times
+    p = np.pad(a, 1, mode='edge')
+    even = (p[:-2, 1:-1] == a) & (p[2:, 1:-1] == a) & (p[1:-1, :-2] == a) & (p[1:-1, 2:] == a)
+    hist = np.bincount((np.arange(len(t))[:, None] * 256 + t).ravel(), blocks(1. + 2 * even).ravel(),
+                       len(t) * 256).reshape(-1, 256)
+    seen = bright(rgb)
+
     def choose(w, rng):
         u = w > 0
-        return snap(cluster(rgb[u], w[u], 15, rng)) if u.any() else np.zeros((15, 3))
+        if not u.any():
+            return np.zeros((15, 3))
+        return bright(snap(255 * (cluster(seen[u], w[u], 15, rng) / 255) ** (1 / .6)))
 
-    group, palettes = share(histograms(t).astype(float), rgb, PALETTES, choose)
-    to = np.stack([distances(rgb, p).argmin(1) + 1 for p in palettes])
+    group, palettes = share(hist, seen, PALETTES, choose)
+    to = np.stack([distances(seen, p).argmin(1) + 1 for p in palettes])
+    colours = [snap(255 * (p / 255) ** (1 / .6)) for p in palettes]
     return nibbles(to[group[:, None], t]).tobytes(), group, [[(0, 0, 0)] + [tuple(int(v) for v in c) for c in p]
-                                                               for p in palettes]
+                                                               for p in colours]
+
+
+def samples(voc, length=None):
+    """A VOC file at RATE: signed samples, as floats. length: stretched to so many."""
+    p, out, rate = voc[20] | voc[21] << 8, b'', 0
+    while p < len(voc) and voc[p]:
+        size = int.from_bytes(voc[p + 1:p + 4], 'little')
+        b = voc[p + 4:p + 4 + size]
+        if voc[p] == 1:
+            rate, b = 1000000 / (256 - b[0]), b[2:]
+        if voc[p] in (1, 2):
+            out += b
+        p += 4 + size
+    a = np.frombuffer(out, np.uint8).astype(float) - 128
+    n = length or int(len(a) * RATE / rate)
+    # keep out what the lower rate can't hold, then read between the samples
+    k = np.arange(-24, 25)
+    low = .92 * RATE / rate
+    f = np.sinc(k * low) * np.hamming(len(k))
+    a = np.convolve(a, f / f.sum(), 'same') if len(a) >= len(k) else a
+    return np.interp(np.arange(n) * len(a) / n, np.arange(len(a)), a)
+
+
+def background(sounds, gam_file):
+    """The farm's sounds as the game would throw its dice for them, in a loop without a seam."""
+    path = lambda name: os.path.join(sounds or '', name)
+    if not sounds or not os.path.exists(path('AMBI.BIN')):
+        print('no AMBI.BIN: no background sounds')
+        return np.zeros(256)
+    places = world.parse(open(gam_file, 'rb').read())['locations']
+    here = [n.split('.')[0].upper() for n in places].index('CAB1')
+    farm = ambience.parse(open(path('AMBI.BIN'), 'rb').read())[here]
+    files = {i + 1: open(path(n), 'rb').read() for i, n in enumerate(farm['names']) if n and os.path.exists(path(n))}
+    missing = [n for n in farm['names'] if n and not os.path.exists(path(n))]
+    if missing:
+        print('missing, so silent:', ', '.join(missing))
+    if not files:
+        return np.zeros(256)
+    drone = farm['channels'][2]['entries'][0][0]         # the one that plays over and over
+    one = len(samples(files[drone])) if drone in files else int(RATE)
+    turns = int(np.ceil(LOOP * RATE / one))
+    length = round(turns * one / 128) * 128
+    out = np.zeros(length)
+    if drone in files:
+        level = farm['channels'][2]['entries'][0][1]
+        whole = samples(files[drone], length // turns)
+        out += np.interp(np.arange(length) * turns * len(whole) / length, np.arange(turns * len(whole)),
+                         np.tile(whole, turns)) * level / 127
+    farm['channels'][2]['off'] = 1
+    ticks = int(length / RATE * 200)
+
+    class Host:
+        now, last, ends, rng, begun = 0, 0, {}, combat.Rng(), []
+
+        def random(self, n):
+            return self.rng.next(n)
+
+        def play(self, sound, volume):
+            if sound not in files:
+                return 0
+            self.last += 1
+            self.begun.append([self.now, sound, volume, None])
+            self.ends[self.last] = self.now + ambience.voc_ticks(files[sound])
+            return self.last
+
+        def playing(self, i):
+            return self.now < self.ends.get(i, 0)
+
+        def stop(self, i):
+            self.begun[i - 1][3] = self.now
+            self.ends.pop(i, None)
+
+    host = Host()
+    player = ambience.Player(farm, host)
+    for host.now in range(ticks):
+        player.update(host.now)
+    for at, sound, volume, end in host.begun:
+        a = samples(files[sound])
+        if end:
+            a = a[:int((end - at) * RATE / 200)]
+        at = int(at * RATE / 200)
+        np.add.at(out, (at + np.arange(len(a))) % length, a * volume / 127)   # past the end: into the start
+    return out
+
+
+def signed(a):
+    return np.clip(np.round(a), -127, 127).astype(np.int8).tobytes()
+
+
+def pack_sound(sounds, gam_file):
+    """(SOUND.BIN's data, his steps: [(frame, bank from its first, page, blocks of 128)], the loop's bank and length)."""
+    data = bytearray(b''.join(signed(np.arange(256).astype(np.uint8).astype(np.int8).astype(float) * v / 127)
+                              for v in range(3, 128, 4)))
+    steps = []
+    bank_file = os.path.join(sounds or '', 'FARM.SND')
+    if sounds and os.path.exists(bank_file):
+        bank = open(bank_file, 'rb').read()
+        walk = world.parse(open(gam_file, 'rb').read())['monster_animations'][TYPE - 1][0]
+        for cue in walk:         # a frame, how many sounds to choose from (the game plays the first), them
+            k = 2 + 8 * (cue[2] - 1)
+            at, size = struct.unpack_from('<II', bank, k)
+            a = signed(samples(bank[at:at + size]))
+            a += bytes(-len(a) % 256)
+            steps.append((cue[0], len(data) // BANK, 0xA0 + len(data) % BANK // 256, len(a) // 128))
+            assert len(a) // 128 < 256
+            data += a
+    else:
+        print('no FARM.SND: his steps are silent')
+    data += bytes(-len(data) % BANK)
+    loop = signed(background(sounds, gam_file))
+    first = len(data) // BANK
+    return bytes(data) + loop, steps or [(255, 0, 0xA0, 0)], first, len(loop)
 
 
 def character(hnm_file, gam_file):
@@ -335,11 +468,14 @@ def font():
 
 def main():
     kfg_file, hnm_file, gam_file, out = sys.argv[1:5]
+    sounds = sys.argv[5] if len(sys.argv) > 5 else None
     os.makedirs(os.path.join(out, 'VIEWS'), exist_ok=True)
     save = lambda name, data: open(os.path.join(out, name), 'wb').write(data)
     frames, count, speed, colours = character(hnm_file, gam_file)
     anim, at, sets = pack_character(frames, colours)
     save('ANIM.BIN', anim)
+    sound, steps, loop, loop_size = pack_sound(sounds, gam_file)
+    save('SOUND.BIN', sound)
     save('PAL.BIN', vera(colours[:64]))
     save('FONT.BIN', font())
     views = reachable(kfg_file)
@@ -348,7 +484,8 @@ def main():
         for n, data in zip(views, pool.map(view_file, [kfg_file] * len(views), views)):
             save(f'VIEWS/V{n:03}.BIN', data)
             sizes.append(len(data))
-    first = 1 + -(-len(anim) // BANK)
+    sound_bank = 1 + -(-len(anim) // BANK)
+    first = sound_bank + -(-len(sound) // BANK)
     banks = -(-max(sizes) // BANK)
     slots = (256 - first) // banks
     assert slots >= 6, 'a view, its four neighbours and one to replace must fit'
@@ -358,6 +495,11 @@ def main():
         f.write('/* made by convert.py */\n')
         f.write(f'#define FRAMES {count}   /* a direction */\n#define SPEED {speed}\n#define ACTOR_HEIGHT {HEIGHT}\n')
         f.write(f'#define START_VIEW {START}\n#define SLOT_BANK {first}\n#define SLOT_BANKS {banks}\n#define SLOTS {slots}\n')
+        end = loop_size % BANK
+        f.write(f'#define SOUND_BANK {sound_bank}\n#define LOOP_BANK {sound_bank + loop}\n#define STEPS {len(steps)}\n')
+        f.write(f'#define LOOP_END_BANK {sound_bank + loop + loop_size // BANK}\n#define LOOP_END {0xA000 + end}u\n')
+        for i, n in enumerate(('stepFrame', 'stepBanks', 'stepPages', 'stepSize')):
+            f.write(f'static const uint8_t {n}[] = {{' + ','.join(str(t[i]) for t in steps) + '};\n')
         f.write(f'#define MAX_ITEMS {MAX_ITEMS}\n#define LEGS {len(ROUND)}\n#define START_X {ROUND[0][0]}\n#define START_Z {ROUND[0][1]}\n')
         for i, n in enumerate(('frameBank', 'framePage', 'frameX', 'frameY', 'frameW', 'frameH')):
             f.write(f'static const uint8_t {n}[] = {{{col(i)}}};\n')
@@ -365,7 +507,7 @@ def main():
         f.write('static const uint8_t legState[] = {' + ','.join(str(g[0]) for g in legs()) + '};\n')
         f.write('static const int16_t legX[] = {' + ','.join(str(g[1]) for g in legs()) + '};\n')
         f.write('static const int16_t legZ[] = {' + ','.join(str(g[2]) for g in legs()) + '};\n')
-    print(f'{len(table)} frames, {len(anim) // 1024} KB; {len(views)} views, {sum(sizes) // 1024} KB, '
+    print(f'{len(table)} frames, {len(anim) // 1024} KB; {len(sound) // 1024} KB of sound; {len(views)} views, {sum(sizes) // 1024} KB, '
           f'{banks} banks each, {slots} in memory at a time')
 
 

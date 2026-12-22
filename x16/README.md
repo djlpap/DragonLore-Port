@@ -5,8 +5,11 @@ It has the farm (`CAB1.KFG`), all of it that is out of doors: 176 views, to turn
 the game. The farmer walks a round of the middle of it, and you see him from wherever you stand: scaled by
 his distance, turned the right way, hidden by whatever is in front of him.
 
-There is no game here: no doors, objects, talking or sound, and his round is made up for the test. It has
-only been run in the emulator (x16emu), not on a real machine.
+You hear his footsteps, louder the nearer he is, over the farm's animals and background.
+
+There is no game here: no doors, objects or talking, and his round is made up for the test. It has been
+run on a real machine (before it had sound) as well as in the emulator, x16emu; the figures below are the
+emulator's, and the real one's loading and speed agreed with them.
 
 It needs **2 MB of RAM** and VERA firmware 0.3.1 or later (for VERA FX). Earlier versions are in this
 branch's history: one view that fitted a 512 KB machine, and the farm at 256 colours.
@@ -16,10 +19,14 @@ branch's history: one view that fitted a 512 KB machine, and the farm at 256 col
 You need [cc65](https://github.com/cc65/cc65), Python 3 with numpy, and your own copy of the game:
 
 ```bash
-make KFG=/path/to/CAB1.KFG HNM=/path/to/FARM0001.HNM GAM=/path/to/TMP.GAM
+make KFG=/path/to/CAB1.KFG HNM=/path/to/FARM0001.HNM GAM=/path/to/TMP.GAM SOUNDS=/path/to/sounds
 ```
 
-`build/` then holds `FARM.PRG`, three `.BIN` files and the `VIEWS` directory (9 MB in all). They contain the
+`SOUNDS` is a directory with `AMBI.BIN` and, from the game's `SD`, `FARM.SND` and the farm's background:
+`AMBEX01`, `A_OIE1`, `A_OIES1`, `A_OIES2`, `COW01`, `A_COQ`, `A_DIND1`, `A_BIBG01` and `A_BIRD1` (`.VOC`).
+What is missing is silent, and `convert.py` says so; without `SOUNDS` there is no sound at all.
+
+`build/` then holds `FARM.PRG`, four `.BIN` files and the `VIEWS` directory (9 MB in all). They contain the
 game's artwork, so they are not in the repository.
 
 ## Running
@@ -38,6 +45,7 @@ From an SD card it takes about 8 seconds to load.
 | up, down | step forward, step back (where the game lets you) |
 | space | the farmer stops, or goes on |
 | F | as fast as it goes, instead of the game's 25 steps a second |
+| S | sound off, or on |
 | H | hide the counter |
 | Q | quit (resets the machine) |
 
@@ -56,17 +64,29 @@ The farmer is drawn into sprites, two sets of them, one shown while the other is
 3. where scenery stands in front of him, masked FX writes clear his pixels, so the picture shows through;
 4. in the vertical blank the sprites are swapped, and the picture with its palettes if you moved.
 
+## Sound
+
+The PC game mixes recorded sounds, and so does this: signed 8-bit samples at 11 kHz (half the PC's rate), all
+in RAM. The farm has no music. Its background and animals are thrown by the game's own dice when the files are
+made, and mixed into a loop of 24 seconds or more. His two footsteps are mixed in as he walks, at a volume
+from the game's sum.
+
+VERA interrupts when its audio buffer is under a quarter full, and `sound.s` adds 128 samples. That touches
+none of VERA's other registers, so it can cut in while the farmer is drawn or a view is read. It takes about
+16,000 cycles a step, 5% of the time.
+
 ## Memory
 
 | | 8 bits a pixel | Now |
 |---|---|---|
 | His walk in 8 directions | 1432 KB | 730 KB |
 | A view, with its masks (the largest) | 96 KB | 64 KB |
-| Views in memory at a time | 6 | 20 |
+| Sound | none | up to 290 KB |
+| Views in memory at a time | 6 | 15 with all the sound, 20 without |
 
 The views fill whatever RAM is left. In the time left over between his steps the program reads the ones you could
-go to next, then the ones next to those. Six are enough to turn without waiting, so about 900 KB could
-go to other characters or more of his animations.
+go to next, then the ones next to those. Six are enough to turn without waiting, so about 580 KB could
+still go to other characters or more of his animations.
 
 ## What it costs
 
@@ -79,7 +99,7 @@ A step of the farmer, in cycles:
 | Scaling | 26,000 | 133,000 |
 | Hiding | 14,000 | 20,000 |
 | Showing (7,000 with a new view) | 7,000 | 7,000 |
-| **All** (rounded separately) | **197,000** | **308,000** |
+| **All** (rounded separately), without sound | **197,000** | **308,000** |
 
 The game's 25 steps a second leave 320,000 cycles each. VERA's frames are 133,000, so steps take two or three of
 them by turns, and close up one is sometimes ready after its frame began. It is still shown whole: the swap waits
