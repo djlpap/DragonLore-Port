@@ -4,7 +4,7 @@
         .export _upBank, _upPage, _upTiles
         .export _dstLo, _dstMid, _dstHi, _groups, _rows
         .export _startX, _startXHi, _stepX, _stepY, _startY
-        .export _srcPtr, _srcBank
+        .export _srcPtr, _srcBank, _stride, _width, _ReadChunk, _RamBanks, _chunkTo
 
 RAM_BANK = $00
 ADDR_L   = $9F20
@@ -19,8 +19,8 @@ FX2      = $9F2B
 FX3      = $9F2C
 
 ; VRAM: the character's tile map and tiles. main.c has the same addresses.
-MAP_ADDR  = $1A000
-TILE_ADDR = $1A800
+MAP_ADDR  = $1C000
+TILE_ADDR = $1C800
 
         .zeropage
 _srcPtr:   .res 2
@@ -41,11 +41,14 @@ _dstLo:    .res 1
 _dstMid:   .res 1
 _dstHi:    .res 1
 _srcBank:  .res 1
+_stride:   .res 1           ; bytes a row of the mask
+_width:    .res 1           ; and of the sprites it goes on
+_chunkTo:  .res 2
 
         .code
 
 ; ---------------------------------------------------------------------------
-; Copy upTiles x 64 bytes from upBank, page $A0 + upPage, to VRAM where ADDR0
+; Copy upTiles (0: 256) x 64 bytes from upBank, page $A0 + upPage, to VRAM where ADDR0
 ; points (step 1). 8 cycles a byte: each of the 32 pages of the window has its
 ; own unrolled loop, so nothing is indirect.
 _Upload:
@@ -201,8 +204,8 @@ EmptyCache:                 ; cache writes only, of zeros
         stz FX3
         rts
 
-; Clear the pixels that scenery hides, from the mask at srcPtr in srcBank (80
-; bytes a row). 11 cycles for 4 pixels.
+; Clear the pixels that scenery hides of `rows` x `groups` x 4, from the mask at srcPtr in srcBank
+; (stride bytes a row). 11 cycles for 4 pixels.
 _MaskColumn:
         jsr SetDest
         jsr EmptyCache
@@ -220,11 +223,20 @@ maskRun:
         .endrepeat
         clc
         lda _srcPtr
-        adc #80
+        adc _stride
         sta _srcPtr
         bcc :+
         inc _srcPtr+1
-:       dec _rows
+:       clc
+        lda _dstLo
+        adc _width
+        sta _dstLo
+        sta ADDR_L
+        bcc :+
+        inc _dstMid
+:       lda _dstMid         ; (always: the row's writes may have moved it on)
+        sta ADDR_M
+        dec _rows
         beq masked
         jmp maskRow
 masked: rts
@@ -252,4 +264,29 @@ _FxOff:
         sta CTRL
         stz FX0
         stz CTRL
+        rts
+
+; ---------------------------------------------------------------------------
+; unsigned ReadChunk(void): up to 512 bytes of the current input channel to
+; chunkTo in the RAM window (and on into the next bank). Returns how many; 0 if
+; the device can't.
+_ReadChunk:
+        lda #0
+        ldx _chunkTo
+        ldy _chunkTo+1
+        clc
+        jsr $FF44           ; MACPTR
+        bcs :+
+        txa                 ; cc65 returns in A and X
+        phy
+        plx
+        rts
+:       lda #0
+        tax
+        rts
+
+_RamBanks:                  ; how many the machine has (0: 256)
+        sec
+        jsr $FF99           ; MEMTOP
+        ldx #0
         rts
