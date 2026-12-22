@@ -1,5 +1,5 @@
-/* A test of Dragon Lore on a Commander X16 with 2 MB: the farm, all of it that
- * is out of doors. You turn and step from view to view as in the PC game, and
+/* A test of Dragon Lore on a Commander X16 with 2 MB: the farm and the cabin on
+ * it. You turn and step from view to view as in the PC game, and
  * the farmer walks a round of the middle of it, seen from wherever you stand.
  *
  * A view's picture is 1000 tiles of 16 colours, each with one of 12 palettes,
@@ -588,7 +588,7 @@ static void Draw(void)
     int16_t depth = High(dx, sine) + High(dz, cosine);
     uint8_t way = (legState[leg] + 4 - view.facing) & 7;
 
-    if(depth < 0)
+    if(depth < 0 || INDOORS(shown))      /* (the time is better spent reading views) */
         depth = 0;
     DrawActor(depth, High(dx, cosine) - High(dz, sine), way * FRAMES + frame);
 }

@@ -50,6 +50,9 @@ MAP_W, MAP_H, HEADER = 18, 23, 448
 MAX_ITEMS = 48
 RATE = 48828.125 * 29 / 128  # samples a second (sound.s has the 29)
 LOOP = 44                    # seconds of the farm's sounds, at least: enough for all of them to be heard
+DOORS = {2: 119, 3: 66}      # the views they lead to (VARIABLE.POR): into the cabin (locked, when the
+                             # game starts) and out. Door 1, the gate, leads to the road: another place
+INDOORS = (113, 128)         # the cabin's views. His round can't be seen from them, windows and all
 EXITS = (5, 4, 3, 7)         # cursors: left, right, forward, back
 
 # His round: the corners of an octagon about four of the places to stand, 45 degrees a turn. It keeps
@@ -393,7 +396,8 @@ def mask(o):
 
 
 def exits(kfg, n):
-    """The views to the left, right, ahead and behind (0: none, or not on this ground)."""
+    """The views to the left, right, ahead and behind (0: none, or not in this place). A door is a way
+    ahead where there is no other."""
     out = []
     for cursor in EXITS:
         to = 0
@@ -401,6 +405,10 @@ def exits(kfg, n):
             kind, p = cryo.hotspot_kind(h)
             if not to and h['cursor'] == cursor and kind == 'move' and p['location'] == 0:
                 to = p['view']
+        for h in kfg.navigation()[n - 1]['hotspots']:
+            kind, p = cryo.hotspot_kind(h)
+            if not to and h['cursor'] == cursor and kind == 'door':
+                to = DOORS.get(p['door'], 0)
         out.append(to)
     return out
 
@@ -500,7 +508,7 @@ def main():
         f.write(f'#define LOOP_END_BANK {sound_bank + loop + loop_size // BANK}\n#define LOOP_END {0xA000 + end}u\n')
         for i, n in enumerate(('stepFrame', 'stepBanks', 'stepPages', 'stepSize')):
             f.write(f'static const uint8_t {n}[] = {{' + ','.join(str(t[i]) for t in steps) + '};\n')
-        f.write(f'#define MAX_ITEMS {MAX_ITEMS}\n#define LEGS {len(ROUND)}\n#define START_X {ROUND[0][0]}\n#define START_Z {ROUND[0][1]}\n')
+        f.write(f'#define MAX_ITEMS {MAX_ITEMS}\n#define LEGS {len(ROUND)}\n#define INDOORS(v) ((v) >= {INDOORS[0]} && (v) <= {INDOORS[1]})\n#define START_X {ROUND[0][0]}\n#define START_Z {ROUND[0][1]}\n')
         for i, n in enumerate(('frameBank', 'framePage', 'frameX', 'frameY', 'frameW', 'frameH')):
             f.write(f'static const uint8_t {n}[] = {{{col(i)}}};\n')
         f.write(f'static const uint8_t sets[{SETS}][16] = {{' + ','.join('{' + ','.join(map(str, p)) + '}' for p in sets) + '};\n')

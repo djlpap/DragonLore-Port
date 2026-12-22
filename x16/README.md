@@ -1,13 +1,14 @@
 # Dragon Lore on the Commander X16: a test
 
 An experiment, kept on its own branch: can an 8 MHz 65C02 with a VERA draw Dragon Lore as the PC does?
-It has the farm (`CAB1.KFG`), all of it that is out of doors: 176 views, to turn and step between as in
-the game. The farmer walks a round of the middle of it, and you see him from wherever you stand: scaled by
+It has the farm (`CAB1.KFG`) with the cabin on it: all 192 views, to turn and step between as in the game.
+Step forward at the cabin's door to go in or out. The farmer walks a round of the middle of it, and you see him from wherever you stand: scaled by
 his distance, turned the right way, hidden by whatever is in front of him.
 
 You hear his footsteps, louder the nearer he is, over the farm's animals and background.
 
-There is no game here: no doors, objects or talking, and his round is made up for the test. It has been
+There is no game here: no objects or talking, the cabin isn't locked as it is when the game starts, its door
+opens without the game's short film, and his round is made up for the test. It has been
 run on a real machine (before it had sound) as well as in the emulator, x16emu; the figures below are the
 emulator's, and the real one's loading and speed agreed with them.
 
@@ -26,7 +27,7 @@ make KFG=/path/to/CAB1.KFG HNM=/path/to/FARM0001.HNM GAM=/path/to/TMP.GAM SOUNDS
 `AMBEX01`, `A_OIE1`, `A_OIES1`, `A_OIES2`, `COW01`, `A_COQ`, `A_DIND1`, `A_BIBG01` and `A_BIRD1` (`.VOC`).
 What is missing is silent, and `convert.py` says so; without `SOUNDS` there is no sound at all.
 
-`build/` then holds `FARM.PRG`, four `.BIN` files and the `VIEWS` directory (9 MB in all). They contain the
+`build/` then holds `FARM.PRG`, four `.BIN` files and the `VIEWS` directory (10 MB in all). They contain the
 game's artwork, so they are not in the repository.
 
 ## Running
@@ -109,6 +110,8 @@ if VERA is drawing the lines he is on.
 |---|---|
 | One that is in memory | 0.05 s, with no blink |
 | One that is not | about 0.45 s more, from an SD card by the KERNAL's routines (about 100 KB a second) |
+
+Indoors he is not drawn: no part of his round can be seen from there, through the windows either.
 
 His place on screen, his size and what hides him match the PC renderer. The source pixels picked when
 shrinking can be one off.
