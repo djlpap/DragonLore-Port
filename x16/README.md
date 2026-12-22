@@ -37,7 +37,7 @@ Put `FARM.PRG`, the `.BIN` files and `VIEWS` in one directory, on the SD card or
 x16emu -ram 2048 -fsroot . -prg FARM.PRG -run
 ```
 
-From an SD card it takes about 8 seconds to load.
+From an SD card it takes about 11 seconds to load.
 
 | Key | |
 |---|---|
@@ -68,7 +68,7 @@ The farmer is drawn into sprites, two sets of them, one shown while the other is
 
 The PC game mixes recorded sounds, and so does this: signed 8-bit samples at 11 kHz (half the PC's rate), all
 in RAM. The farm has no music. Its background and animals are thrown by the game's own dice when the files are
-made, and mixed into a loop of 24 seconds or more. His two footsteps are mixed in as he walks, at a volume
+made, and mixed into a loop of 47 seconds. His two footsteps are mixed in as he walks, at a volume
 from the game's sum.
 
 VERA interrupts when its audio buffer is under a quarter full, and `sound.s` adds 128 samples. That touches
@@ -81,12 +81,12 @@ none of VERA's other registers, so it can cut in while the farmer is drawn or a 
 |---|---|---|
 | His walk in 8 directions | 1432 KB | 730 KB |
 | A view, with its masks (the largest) | 96 KB | 64 KB |
-| Sound | none | up to 290 KB |
-| Views in memory at a time | 6 | 15 with all the sound, 20 without |
+| Sound | none | 535 KB |
+| Views in memory at a time | 6 | 12, or 19 without the background |
 
 The views fill whatever RAM is left. In the time left over between his steps the program reads the ones you could
-go to next, then the ones next to those. Six are enough to turn without waiting, so about 580 KB could
-still go to other characters or more of his animations.
+go to next, then the ones next to those. Six are enough to turn without waiting, so nearly 400 KB
+could still go to other characters or more of his animations.
 
 ## What it costs
 

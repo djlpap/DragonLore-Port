@@ -49,7 +49,7 @@ PALETTES, FIRST_PALETTE = 12, 4   # VERA's, for a view
 MAP_W, MAP_H, HEADER = 18, 23, 448
 MAX_ITEMS = 48
 RATE = 48828.125 * 29 / 128  # samples a second (sound.s has the 29)
-LOOP = 24                    # seconds of the farm's sounds, at least
+LOOP = 44                    # seconds of the farm's sounds, at least: enough for all of them to be heard
 EXITS = (5, 4, 3, 7)         # cursors: left, right, forward, back
 
 # His round: the corners of an octagon about four of the places to stand, 45 degrees a turn. It keeps
