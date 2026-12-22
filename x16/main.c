@@ -2,21 +2,24 @@
  * is out of doors. You turn and step from view to view as in the PC game, and
  * the farmer walks a round of the middle of it, seen from wherever you stand.
  *
- * A view's picture is a 320x200 bitmap, which takes half of VERA's memory, so
- * there is no second screen to draw on. The farmer is drawn into sprites
- * instead, two sets of them, one shown while the other is drawn:
+ * A view's picture is 1000 tiles of 16 colours, each with one of 12 palettes,
+ * and takes 36 KB of VERA's memory: there is room for two, so the next view is
+ * made ready out of sight. The farmer is drawn into sprites, two sets of them,
+ * one shown while the other is drawn:
  *
- *   1. his frame's tiles go from banked RAM to VRAM (Upload);
+ *   1. his frame's tiles go from banked RAM to VRAM (CopyFrame);
  *   2. VERA FX's affine helper scales them into the hidden sprites (ScaleColumn);
  *   3. FX's masked writes clear what stands behind scenery (MaskColumn);
- *   4. in the vertical blank the sprites are swapped.
+ *   4. in the vertical blank the sprites are swapped, and the picture if you moved.
  *
  * All his frames stay in RAM. Views come from the SD card, and the RAM left over
  * holds SLOTS of them: the one shown, and in the time left between the farmer's
- * steps, the ones you could go to next.
+ * steps, the ones you could go to next, then those next to them.
  *
- * VRAM: $00000 picture, $0FB40 the counter's digits, $10000 and $16000 the two
- * sprite sets, $1C000 the frame's map, $1C800 its tiles (up to 199). */
+ * VRAM: $00000 and $09000 the pictures' tiles, $08000 and $11000 their maps,
+ * $12000 and $17000 the two sprite sets, $1C000 the frame's map, $1C400 the
+ * counter's digits, $1C800 the frame's tiles (up to 199).
+ * Colours: 0-15 the counter's, 16-63 the farmer's, 64-255 the picture's. */
 
 #include <cbm.h>
 #include <stdint.h>
@@ -41,15 +44,17 @@
 #define DC_VSTART  0x9F2B        /* DCSEL 1 */
 #define DC_VSTOP   0x9F2C
 #define L0_CONFIG  0x9F2D
+#define L0_MAP     0x9F2E
 #define L0_TILE    0x9F2F
 
 #define FOCAL 220                /* the depth a frame is drawn 1:1 at */
 #define NEAR  110                /* nearer, he would not fit the sprites */
 #define FAR   2420
-#define FONT  0xFB40u            /* after an empty line: VERA shows the edge of it */
+#define FONT  0xC400u            /* $1C400 */
 #define MAP_MID  0xC0u           /* $1C000 */
 #define TILE_MID 0xC8u           /* $1C800 */
-#define SET_SIZE 0x6000u
+#define SETS_AT  0x2000u         /* $12000 */
+#define SET_SIZE 0x5000u
 #define BODY_SPRITES 16          /* most a set needs */
 #define HUD_SPRITES  5
 
@@ -58,9 +63,13 @@ void ScaleColumn(void);
 void MaskColumn(void);
 void ClearRows(void);
 void FxOff(void);
+void CopyFrame(void);
+void CopyMap(void);
+void CopyPalettes(void);
+void __fastcall__ CopySprites(uint8_t bytes);
 unsigned ReadChunk(void);
 unsigned RamBanks(void);
-extern uint8_t upBank, upPage, dstLo, dstMid, dstHi, srcBank, stride, width;
+extern uint8_t upBank, upPage, dstLo, dstMid, dstHi, srcBank, stride, width, setPage;
 extern uint16_t stepX;
 extern uint8_t *chunkTo;
 extern uint8_t upTiles, groups, rows, startXHi;
@@ -96,28 +105,32 @@ static struct {
     Item item[MAX_ITEMS];
 } view;
 
-#define RECORD ((uint8_t *)0xBB40)
-#define COLOURS ((uint8_t *)0xBA00)
-#define PICTURE_BANK 7           /* the bank of a view that these are in */
+#define RECORD ((uint8_t *)0xA600)
+#define RECORD_BANK 4            /* the bank of a view that it is in, and the map and colours */
+#define RECORD_EXITS 7           /* where in it exits[] is */
 
 static uint8_t slotView[SLOTS];  /* 0: empty */
 static uint16_t slotUsed[SLOTS];
 static uint16_t uses;
-static uint8_t current;          /* slot */
 static uint8_t shown;            /* view */
 static uint8_t loading;          /* view being read, 0 none */
 static uint8_t loadSlot, loadBank;
-static uint8_t blanked;
+static uint8_t picture;          /* which of VERA's two is shown */
+static uint8_t moved;            /* the other is to be */
+static uint8_t settled;          /* all the views worth reading ahead are here */
+static uint8_t want[SLOTS];      /* those, the ones next to this first */
+static uint8_t wants;
 static uint8_t lastWay = LEFT;
 
 /* ---- The farmer. */
 static int16_t actorX = START_X, actorZ = START_Z;
 static uint8_t leg, frame;
 
-static uint8_t sprites[BODY_SPRITES * 8];
+uint8_t sprites[BODY_SPRITES * 8];
 static uint8_t spriteCount, spritesShown;
 static uint8_t set;              /* the set being drawn */
 static uint16_t setEnd;
+static uint8_t top = 200, topShown = 200;    /* his first row */
 static uint8_t paused, flatOut, hud = 1;
 static uint8_t fps;
 
@@ -162,13 +175,45 @@ static uint8_t SlotOf(uint8_t v)
     return 0xFF;
 }
 
-static uint8_t IsExit(uint8_t v)
+static uint8_t Wanted(uint8_t v)
 {
     uint8_t i;
-    for(i = 0; i < 4; i++)
-        if(view.exits[i] == v)
+    for(i = 0; i < wants; i++)
+        if(want[i] == v)
             return 1;
     return 0;
+}
+
+static void Want(uint8_t v)
+{
+    if(v && wants < SLOTS - 1 && !Wanted(v))     /* (one is always free to replace) */
+        want[wants++] = v;
+}
+
+/* The views to have in memory: this one, those next to it with the way you last
+ * went first, and as far as they are here already, those next to them. */
+static void MakeWants(void)
+{
+    static const uint8_t order[4] = {AHEAD, LEFT, RIGHT, BEHIND};
+    static uint8_t exits[4];
+    uint8_t i, k, slot, close;
+
+    wants = 0;
+    Want(shown);
+    Want(view.exits[lastWay]);
+    for(i = 0; i < 4; i++)
+        Want(view.exits[order[i]]);
+    close = wants;
+    for(i = 1; i < close; i++) {
+        slot = SlotOf(want[i]);
+        if(slot == 0xFF)
+            continue;
+        POKE(BANK_REG, SLOT_BANK + slot * SLOT_BANKS + RECORD_BANK);
+        for(k = 0; k < 4; k++)
+            exits[k] = RECORD[RECORD_EXITS + k];
+        for(k = 0; k < 4; k++)
+            Want(exits[k]);
+    }
 }
 
 /* Open view `v`'s file, for the slot least lately shown that isn't wanted. */
@@ -179,7 +224,7 @@ static void StartLoad(uint8_t v)
     uint8_t best = 0xFF;
 
     for(i = 0; i < SLOTS; i++) {
-        if(slotView[i] && (i == current || IsExit(slotView[i])))
+        if(slotView[i] && Wanted(slotView[i]))
             continue;
         if(best == 0xFF || !slotView[i] || (slotView[best] && slotUsed[i] < slotUsed[best]))
             best = i;
@@ -222,7 +267,7 @@ static void LoadMore(void)
         ++loadBank;
     }
     if(end || !n) {
-        if(loadBank >= SLOT_BANK + loadSlot * SLOT_BANKS + PICTURE_BANK) {
+        if(loadBank >= SLOT_BANK + loadSlot * SLOT_BANKS + RECORD_BANK) {
             slotView[loadSlot] = loading;    /* (else the file is not there) */
             slotUsed[loadSlot] = uses;
         }
@@ -230,27 +275,27 @@ static void LoadMore(void)
     }
 }
 
-/* Between the farmer's steps: get on with the views next to this one. */
+/* Between the farmer's steps: get on with the views round about. */
 static void Prefetch(void)
 {
-    uint8_t i, v;
-    static const uint8_t order[4] = {AHEAD, LEFT, RIGHT, BEHIND};
+    uint8_t i;
 
     if(loading) {
         LoadMore();
         return;
     }
-    for(i = 0; i < 5; i++) {     /* first, on the way you last went */
-        v = view.exits[i ? order[i - 1] : lastWay];
-        if(v && SlotOf(v) == 0xFF) {
-            StartLoad(v);
+    if(settled)
+        return;
+    MakeWants();
+    for(i = 1; i < wants; i++)
+        if(SlotOf(want[i]) == 0xFF) {
+            StartLoad(want[i]);
             return;
         }
-    }
+    settled = 1;
 }
 
-/* Put view `v` on the screen. The picture is dark while it is copied (4 frames):
- * every view has its own 160 colours. Draw and Swap light it again. */
+/* Make view `v` ready in VERA's other picture. The next Swap shows it. */
 static void GoTo(uint8_t v)
 {
     uint8_t i, first;
@@ -269,32 +314,31 @@ static void GoTo(uint8_t v)
         if(slot == 0xFF)
             return;
     }
-    current = slot;
     shown = v;
     slotUsed[slot] = ++uses;
 
-    waitvsync();
-    POKE(VERA_CTRL, 0);
-    POKE(DC_VIDEO, PEEK(DC_VIDEO) & 0x8F);
-    blanked = 1;
     first = SLOT_BANK + slot * SLOT_BANKS;
-    VramAt(0, 0);
-    for(i = 0; i < 4; i++) {     /* 1000 x 64 bytes */
-        upBank = first + i * 2;
-        upPage = 0;
-        upTiles = i < 3 ? 0 : 232;
-        Upload();
-    }
-    POKE(BANK_REG, first + PICTURE_BANK);
-    VramAt(1, 0xFA00 + 96 * 2);
-    for(k = 0; k < 320; k++)
-        POKE(VERA_DATA0, COLOURS[k]);
+    VramAt(0, picture ? 0 : 0x9000);
+    upBank = first;              /* 500 x 64 bytes */
+    upPage = 0;
+    upTiles = 0;
+    Upload();
+    upBank += 2;
+    upTiles = 244;
+    Upload();
+    srcBank = first + RECORD_BANK;
+    srcPtr = (uint8_t *)0xA000;
+    VramAt(!picture, picture ? 0x8000 : 0x1000);
+    CopyMap();
     for(k = 0; k < sizeof view; k++)
         to[k] = RECORD[k];
     for(i = 0; i < view.items; i++)
         view.item[i].bank += first;
-    if(loading && !IsExit(loading))
-        StopLoad();              /* it is not next to this one */
+    moved = srcBank;
+    settled = 0;
+    MakeWants();
+    if(loading && !Wanted(loading))
+        StopLoad();
 }
 
 /* A sprite's size for `n` pixels (8, 16, 32 or 64), as VERA's 0-3. */
@@ -414,9 +458,10 @@ static void DrawActor(uint16_t depth, int16_t lateral, uint8_t f)
     int16_t x, y, w, h;
     uint8_t skip = 0;
     uint8_t part;
-    uint16_t at = set ? SET_SIZE : 0;
+    uint16_t at = set ? SETS_AT + SET_SIZE : SETS_AT;
 
     spriteCount = 0;
+    top = 200;
     if(depth < NEAR || depth > FAR)
         return;
     scale = ((uint32_t)FOCAL << 16) / depth + 1;
@@ -428,10 +473,11 @@ static void DrawActor(uint16_t depth, int16_t lateral, uint8_t f)
         return;
     if(y + h > 200)
         h = 200 - y;
+    top = (uint8_t)y;
     if(x + w > 320)
         w = 320 - x;
 
-    stepX = (uint16_t)(((uint32_t)depth * 512) / FOCAL);
+    stepX = depth * 2 + depth * 18 / 55;         /* depth * 512 / FOCAL, in 16 bits */
     stepY = stepX >> 1;
     startXHi = 0;
     if(x < 0) {                  /* he starts off the screen */
@@ -450,19 +496,9 @@ static void DrawActor(uint16_t depth, int16_t lateral, uint8_t f)
     }
 
     PHASE(0)
-    upBank = frameBank[f];       /* the frame's map, then its tiles */
+    upBank = frameBank[f];
     upPage = framePage[f];
-    VramAt(1, MAP_MID << 8);
-    upTiles = 12;                /* 32 x 24 bytes */
-    Upload();
-    upPage += 3;
-    if(upPage >= 32) {
-        upPage -= 32;
-        ++upBank;
-    }
-    VramAt(1, TILE_MID << 8);
-    upTiles = frameTiles[f];
-    Upload();
+    CopyFrame();
     PHASE(1)
 
     setEnd = at + SET_SIZE;
@@ -503,6 +539,12 @@ static void Walk(void)
 
 static int16_t High(int16_t a, int16_t b)    /* the PC game's imul: the high word */
 {
+    if(!b)
+        return 0;
+    if(b == 16384)               /* (looking along an axis: much the quickest) */
+        return a >> 2;
+    if(b == -16384)
+        return -a >> 2;
     return (int16_t)(((int32_t)a * b) >> 16);
 }
 
@@ -521,32 +563,61 @@ static void Draw(void)
     DrawActor(depth, High(dx, cosine) - High(dz, sine), way * FRAMES + frame);
 }
 
-/* Show the set just drawn. The caller waited for the vertical blank. */
+static uint16_t Line(void)       /* the one VERA is drawing: 0-524, the blank from 480 */
+{
+    uint8_t low = PEEK(SCANLINE);
+    return PEEK(VERA_IEN) & 0x40 ? low | 0x100 : low;
+}
+
+/* When a step is ready after its frame began (he is near): it can still be shown
+ * if VERA has not come to him yet, and else once it has gone past the picture. */
+static void WaitForBeam(void)
+{
+    uint8_t first = top < topShown ? top : topShown;
+    uint16_t line = Line();
+
+    if(moved) {
+        if(line < 480)
+            waitvsync();
+        return;
+    }
+    if(line >= 440 || line + 12 < 40 + first * 2)
+        return;
+    while(Line() < 440)
+        ;
+}
+
+/* Show the set just drawn. The caller waited for a time to. */
 static void Swap(void)
 {
     uint8_t i;
     uint8_t n = spriteCount * 8;
 
+    if(moved) {                  /* the new picture first: it has to be in time */
+        srcBank = moved;
+        VramAt(1, 0xFA00 + 64 * 2);
+        CopyPalettes();
+        picture ^= 1;
+        POKE(L0_MAP, picture ? 0x11000 >> 9 : 0x08000 >> 9);
+        POKE(L0_TILE, picture ? 0x9000 >> 11 << 2 : 0);
+        moved = 0;
+    }
     VramAt(1, 0xFC00);
-    for(i = 0; i < n; i++)
-        POKE(VERA_DATA0, sprites[i]);
+    CopySprites(n);
     for(i = spriteCount; i < spritesShown; i++) {
         POKE(VERA_L, i * 8 + 6);
         POKE(VERA_DATA0, 0);
     }
     spritesShown = spriteCount;
+    topShown = top;
     set ^= 1;
-    if(blanked) {
-        blanked = 0;
-        POKE(DC_VIDEO, (PEEK(DC_VIDEO) & 0x0F) | 0x50);
-    }
 }
 
 static void HudSprite(uint8_t n, uint8_t glyph, uint8_t x)
 {
     VramAt(1, 0xFC00 + (BODY_SPRITES + n) * 8);
     POKE(VERA_DATA0, (uint8_t)((FONT >> 5) + glyph));
-    POKE(VERA_DATA0, (FONT + glyph * 32u) >> 13);
+    POKE(VERA_DATA0, 0x08 | (FONT + glyph * 32u) >> 13);
     POKE(VERA_DATA0, x);
     POKE(VERA_DATA0, 0);
     POKE(VERA_DATA0, 4);
@@ -562,6 +633,27 @@ static void Hud(void)
     HudSprite(2, 10, 22);
     HudSprite(3, 11, 29);
     HudSprite(4, 12, 36);
+}
+
+/* For CopyFrame: the colours of a byte's two pixels, for each of the 8 sets. */
+static void MakeTables(void)
+{
+    static uint8_t space[4096 + 255];
+    uint8_t *to = (uint8_t *)(((uint16_t)space + 255) & 0xFF00);
+    const uint8_t *from = sets[0];
+    uint8_t n;
+    uint8_t i;
+
+    setPage = (uint16_t)to >> 8;
+    for(n = 0; n < 8; n++) {
+        i = 0;
+        do {
+            to[i] = from[i >> 4];
+            to[i + 256] = from[i & 15];
+        } while(++i);
+        to += 512;
+        from += 16;
+    }
 }
 
 static uint8_t SetUp(void)
@@ -599,22 +691,38 @@ static uint8_t SetUp(void)
     for(i = 0; i < 128; i++)
         for(k = 0; k < 8; k++)
             POKE(VERA_DATA0, 0);
-    VramAt(1, MAP_MID << 8);
-    for(i = 0; i < 128; i++)     /* the map's last rows stay empty */
-        for(k = 0; k < 8; k++)
+    VramAt(1, MAP_MID << 8);     /* the frame's map, and at $1C800 its empty tile */
+    for(i = 0; i < 136; i++) {
+        for(k = 0; k < 16; k++)
             POKE(VERA_DATA0, 0);
-    Load("font.bin", 2, FONT - 320);
+    }
+    /* VERA shows the edge of the row after the last: tile 1000, empty */
+    for(i = 0; i < 2; i++) {
+        VramAt(i, i ? 0x0D00 : 0x7D00);
+        for(k = 0; k < 32; k++)
+            POKE(VERA_DATA0, 0);
+        VramAt(i, (i ? 0x1000 : 0x8000) + 25 * 128);
+        for(k = 0; k < 64; k++) {
+            POKE(VERA_DATA0, 1000 & 0xFF);
+            POKE(VERA_DATA0, 1000 >> 8);
+        }
+    }
+    Load("font.bin", 3, FONT);
     Load("pal.bin", 3, 0xFA00);
+    MakeTables();
     POKE(VERA_CTRL, 0);
     POKE(DC_HSCALE, 64);
     POKE(DC_VSCALE, 64);
-    POKE(L0_CONFIG, 0x07);       /* 320-wide bitmap, 8 bpp */
-    POKE(L0_TILE, 0);
+    POKE(L0_CONFIG, 0x12);       /* 64 x 32 tiles of 4 bpp */
     POKE(VERA_CTRL, 2);          /* 200 of the 240 lines, in the middle */
     POKE(DC_VSTART, 40 / 2);
     POKE(DC_VSTOP, 440 / 2);
     POKE(VERA_CTRL, 0);
     GoTo(START_VIEW);
+    Draw();
+    waitvsync();
+    Swap();
+    POKE(DC_VIDEO, (PEEK(DC_VIDEO) & 0x0F) | 0x50);
     return 1;
 }
 
@@ -632,9 +740,7 @@ static uint8_t TimeLeft(clock_t next)
         return 0;
     if(frames > 1)
         return 1;
-    line = PEEK(SCANLINE);
-    if(PEEK(VERA_IEN) & 0x40)
-        line |= 0x100;
+    line = Line();
     return line >= 480 || line < 330;
 }
 
@@ -684,6 +790,7 @@ int main(void)
                 Prefetch();
             while((int32_t)(clock() - next) < 0)
                 ;
+            WaitForBeam();
         } else {
             waitvsync();
             next = clock();

@@ -5,6 +5,8 @@
         .export _dstLo, _dstMid, _dstHi, _groups, _rows
         .export _startX, _startXHi, _stepX, _stepY, _startY
         .export _srcPtr, _srcBank, _stride, _width, _ReadChunk, _RamBanks, _chunkTo
+        .import _sprites
+        .export _CopySprites, _CopyFrame, _CopyMap, _CopyPalettes, _setPage
 
 RAM_BANK = $00
 ADDR_L   = $9F20
@@ -32,6 +34,9 @@ _rows:     .res 1
 _groups:   .res 1           ; pixels a row / 4
 _upTiles:  .res 1
 jump:      .res 2
+number:    .res 1
+left:      .res 1
+page:      .res 1
 
         .bss
 _stepX:    .res 2           ; source pixels a screen pixel, 1/512ths
@@ -44,6 +49,8 @@ _srcBank:  .res 1
 _stride:   .res 1           ; bytes a row of the mask
 _width:    .res 1           ; and of the sprites it goes on
 _chunkTo:  .res 2
+_setPage:  .res 1           ; the page of the sets' tables: 8 x (left pixel, right pixel)
+counts:    .res 8
 
         .code
 
@@ -101,6 +108,172 @@ pages:
         .repeat 32, P
         .word .ident(.concat("page", .string(P)))
         .endrepeat
+
+; ---------------------------------------------------------------------------
+; Copy the frame at upBank, page $A0 + upPage, to MAP_ADDR and TILE_ADDR, making
+; 8 bits a pixel of its 4 by the tables of each tile's set. 10 cycles a pixel:
+; the code for a tile is unrolled, and the pages it reads are written into it.
+MAP_W  = 18
+MAP_H  = 23
+HEADER = 448
+
+_CopyFrame:
+        stz CTRL
+        lda _upBank
+        sta RAM_BANK
+        stz _srcPtr
+        clc
+        lda _upPage
+        adc #$A0
+        sta _srcPtr+1
+        sta page
+        stz ADDR_L          ; the map: 18 of its 32 columns, the rest are always empty
+        lda #>MAP_ADDR
+        sta ADDR_M
+        lda #$10 | ^MAP_ADDR
+        sta ADDR_H
+        lda #MAP_H
+        sta left
+mapRow: ldy #0
+        .repeat MAP_W
+        lda (_srcPtr),y
+        sta DATA0
+        iny
+        .endrepeat
+        clc
+        lda _srcPtr
+        adc #MAP_W
+        sta _srcPtr
+        bcc :+
+        inc _srcPtr+1
+        clc
+:       lda ADDR_L
+        adc #32 - MAP_W
+        sta ADDR_L
+        bcc :+
+        inc ADDR_M
+:       dec left
+        beq :+
+        jmp mapRow
+:       ldy #7              ; how many tiles of each set
+:       lda (_srcPtr),y
+        sta counts,y
+        dey
+        bpl :-
+
+        lda #<(TILE_ADDR + 64)      ; tile 0 is there already
+        sta ADDR_L
+        lda #>(TILE_ADDR + 64)
+        sta ADDR_M
+        inc page
+        jsr SetPage
+        ldy #<HEADER
+        stz number
+nextSet:
+        ldx number
+        lda counts,x
+        bne :+
+        jmp noTiles
+:       sta left
+        txa
+        asl
+        clc
+        adc _setPage
+        .repeat 32, K
+        sta tile + K * 15 + 5
+        .endrepeat
+        inc a
+        .repeat 32, K
+        sta tile + K * 15 + 11
+        .endrepeat
+tile:
+        .repeat 32, K
+        ldx $A000 + K,y     ; + 0
+        lda $FF00,x         ; + 3
+        sta DATA0
+        lda $FF00,x         ; + 9
+        sta DATA0
+        .endrepeat
+        tya
+        clc
+        adc #32
+        tay
+        bne :+
+        inc page
+        jsr SetPage
+:       dec left
+        beq noTiles
+        jmp tile
+noTiles:
+        inc number
+        lda number
+        cmp #8
+        beq :+
+        jmp nextSet
+:       rts
+
+SetPage:                    ; tiles come from `page`, or the next bank's first
+        lda page
+        cmp #$C0
+        bne :+
+        inc RAM_BANK
+        lda #$A0
+        sta page
+:
+        .repeat 32, K
+        sta tile + K * 15 + 2
+        .endrepeat
+        rts
+
+; ---------------------------------------------------------------------------
+; A picture's tile map, 25 rows of 40, to where ADDR0 points: tiles 0-999 in
+; order, and at srcPtr in srcBank their high bytes.
+_CopyMap:
+        lda _srcBank
+        sta RAM_BANK
+        stz number
+        lda #25
+        sta left
+picRow: ldx #40
+        ldy #0
+:       lda number
+        sta DATA0
+        lda (_srcPtr),y
+        sta DATA0
+        inc number
+        iny
+        dex
+        bne :-
+        clc
+        lda _srcPtr
+        adc #40
+        sta _srcPtr
+        bcc :+
+        inc _srcPtr+1
+        clc
+:       lda ADDR_L          ; 64 columns wide
+        adc #(64 - 40) * 2
+        sta ADDR_L
+        bcc :+
+        inc ADDR_M
+:       dec left
+        bne picRow
+        rts
+
+; The picture's 12 palettes, from $A400 of srcBank to where ADDR0 points.
+_CopyPalettes:
+        lda _srcBank
+        sta RAM_BANK
+        ldy #0
+:       lda $A400,y
+        sta DATA0
+        iny
+        bne :-
+:       lda $A500,y
+        sta DATA0
+        iny
+        bpl :-
+        rts
 
 ; ---------------------------------------------------------------------------
 SetDest:                    ; ADDR0, 4 bytes a write; leaves DCSEL 0
@@ -290,3 +463,19 @@ _RamBanks:                  ; how many the machine has (0: 256)
         jsr $FF99           ; MEMTOP
         ldx #0
         rts
+
+_CopySprites:               ; A bytes of sprites[] to where ADDR0 points
+        sta left
+        ldx #0
+:       cpx left
+        bcs :+
+        .repeat 8, K
+        lda _sprites + K,x
+        sta DATA0
+        .endrepeat
+        txa
+        clc
+        adc #8
+        tax
+        bra :-
+:       rts

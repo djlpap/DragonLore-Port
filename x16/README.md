@@ -8,18 +8,18 @@ his distance, turned the right way, hidden by whatever is in front of him.
 There is no game here: no doors, objects, talking or sound, and his round is made up for the test. It has
 only been run in the emulator (x16emu), not on a real machine.
 
-It needs **2 MB of RAM** and VERA firmware 0.3.1 or later (for VERA FX). The first version, one view that
-fitted a 512 KB machine, is in this branch's history.
+It needs **2 MB of RAM** and VERA firmware 0.3.1 or later (for VERA FX). Earlier versions are in this
+branch's history: one view that fitted a 512 KB machine, and the farm at 256 colours.
 
 ## Building
 
-You need [cc65](https://github.com/cc65/cc65), Python 3, and your own copy of the game:
+You need [cc65](https://github.com/cc65/cc65), Python 3 with numpy, and your own copy of the game:
 
 ```bash
 make KFG=/path/to/CAB1.KFG HNM=/path/to/FARM0001.HNM GAM=/path/to/TMP.GAM
 ```
 
-`build/` then holds `FARM.PRG`, three `.BIN` files and the `VIEWS` directory (15 MB in all). They contain the
+`build/` then holds `FARM.PRG`, three `.BIN` files and the `VIEWS` directory (9 MB in all). They contain the
 game's artwork, so they are not in the repository.
 
 ## Running
@@ -30,7 +30,7 @@ Put `FARM.PRG`, the `.BIN` files and `VIEWS` in one directory, on the SD card or
 x16emu -ram 2048 -fsroot . -prg FARM.PRG -run
 ```
 
-From an SD card it takes about 15 seconds to load.
+From an SD card it takes about 8 seconds to load.
 
 | Key | |
 |---|---|
@@ -43,38 +43,54 @@ From an SD card it takes about 15 seconds to load.
 
 ## How it works
 
-A 320x200 picture takes half of VERA's 128 KB, so there is no room for a second screen. The farmer is drawn
-into sprites, two sets of them, one shown while the other is drawn:
+A 320x200 picture at 8 bits a pixel takes half of VERA's 128 KB. Here it is 1000 tiles of 8x8 at 4 bits, each
+choosing one of 12 palettes of 15 colours, which takes 36 KB and is hard to tell from the original. VERA holds
+two, so the next view is made ready out of sight.
 
-1. his frame's 8x8 tiles are copied from banked RAM to VRAM;
+The farmer is drawn into sprites, two sets of them, one shown while the other is drawn:
+
+1. his frame's tiles are copied from banked RAM to VRAM. They have 4 bits a pixel too, each tile using one of 8
+   picks of 15 from his 47 colours, and become 8 bits on the way: FX's affine helper can't change palettes
+   from tile to tile;
 2. VERA FX's affine helper steps through them at the scale wanted, four pixels a write;
 3. where scenery stands in front of him, masked FX writes clear his pixels, so the picture shows through;
-4. in the vertical blank the sprites are swapped.
+4. in the vertical blank the sprites are swapped, and the picture with its palettes if you moved.
 
-The RAM holds his walk in all 8 directions (1.4 MB) and six views at 96 KB. In the time left over between his
-steps the program reads the views you could go to next, so they are usually there when you turn.
+## Memory
+
+| | 8 bits a pixel | Now |
+|---|---|---|
+| His walk in 8 directions | 1432 KB | 730 KB |
+| A view, with its masks (the largest) | 96 KB | 64 KB |
+| Views in memory at a time | 6 | 20 |
+
+The views fill whatever RAM is left. In the time left over between his steps the program reads the ones you could
+go to next, then the ones next to those. Six are enough to turn without waiting, so about 900 KB could
+go to other characters or more of his animations.
 
 ## What it costs
 
-A step of the farmer, in cycles, over 48 places on his round and views of him, 8 of them close up:
+A step of the farmer, in cycles:
 
-| | On average | At the worst |
+| | On average (48 places) | The worst found (200 close up) |
 |---|---|---|
-| Placing him | 30,000 | 30,000 |
-| Copying the frame's tiles | 91,000 | 83,000 |
-| Scaling | 26,000 | 111,000 |
-| Hiding | 15,000 | 32,000 |
-| Showing | 2,000 | 3,000 |
-| **All** (rounded separately) | **174,000** | **270,000** |
+| Placing him | 24,000 | 18,000 |
+| Copying the frame's tiles | 117,000 | 116,000 |
+| Scaling | 26,000 | 133,000 |
+| Hiding | 14,000 | 20,000 |
+| Showing (7,000 with a new view) | 7,000 | 7,000 |
+| **All** (rounded separately) | **197,000** | **308,000** |
 
-The game's 25 steps a second leave 320,000 cycles each, so it keeps the PC's speed, from any view.
+The game's 25 steps a second leave 320,000 cycles each. VERA's frames are 133,000, so steps take two or three of
+them by turns, and close up one is sometimes ready after its frame began. It is still shown whole: the swap waits
+if VERA is drawing the lines he is on.
 
 | Changing view | |
 |---|---|
-| One that is in memory | under 0.1 s, dark for most of it: each view has its own 160 colours |
-| One that is not | 0.7 s more, from an SD card by the KERNAL's routines (about 100 KB a second) |
+| One that is in memory | 0.05 s, with no blink |
+| One that is not | about 0.45 s more, from an SD card by the KERNAL's routines (about 100 KB a second) |
 
 His place on screen, his size and what hides him match the PC renderer. The source pixels picked when
-shrinking can be one off, and colours have 12 bits instead of 18.
+shrinking can be one off.
 
 `test.h` is what measures: build with `FLAGS=-DTEST` and a `cases.h` naming the views and moments.
