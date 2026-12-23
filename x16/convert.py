@@ -79,7 +79,7 @@ FRAME_TILES = 198            # most a frame may have
 MAX_ITEMS = 32
 MAX_CUES = 5                 # of the dog's sounds
 DOG_HEADER = 1024
-MAX_PATCHES = 3              # of the cow and her rope in a view
+MAX_PATCHES = 6              # of the obstacles in a view
 MAX_THINGS = 5               # objects lying in a view
 MAX_OBJECTS = 16
 VERSION = 9                  # of SCENE.BIN: main.c has it too
@@ -87,7 +87,7 @@ MAX_FRAMES, MAX_HEADS = 90, 45
 RATE = 48828.125 * 29 / 128  # samples a second (sound.s has the 29)
 LOOP = 44                    # seconds of a place's sounds, at least: enough for all of them to be heard
 # The places: their number in the game and its file. He is in the first.
-PLACES = {54: 'CAB1', 55: 'CAB2', 66: 'NICH', 65: 'RDOG', 51: 'PAT1', 47: 'DOL1'}
+PLACES = {54: 'CAB1', 55: 'CAB2', 66: 'NICH', 65: 'RDOG', 51: 'PAT1', 47: 'DOL1', 48: 'DOL2', 50: 'DOL4'}
 FARM, KENNEL, ROAD = 54, 66, 65
 # What is needed for all that is to be done in them (else the cabin is open, and the rest stays shut):
 BOWL, BONE = 21, 20          # what the farmer wants, and the dog
@@ -110,7 +110,7 @@ FIGURE = 20, 4               # where the picture of you is on the screen
 # The menu's words: main.c has them in this order. Then the places'.
 MENU = ('Game 1', 'Game 2', 'Game 3', 'Game 4', 'Save', 'Load', 'Back', 'Quit', 'Empty', 'Not saved')
 DEAD_WORDS = ('You are dead',)      # after the places'
-PLACE_NAMES = ('The farm', 'The cabin', 'The kennel', 'The farm road', 'The pasture', 'The stones')
+PLACE_NAMES = ('The farm', 'The cabin', 'The kennel', 'The farm road', 'The pasture', 'The stones', 'The stone avenue', 'The stone circle')
 # Fighting. Who can be hit in which of the places, by his type; his animations: which are kept, one frame of so many
 # (2-4 he strikes, 5 taunts, 6 dies, 7 lies there, 8 is hurt, 13 parries, 1 walks; the dog walks, taunts and stands with DOG.BIN's).
 FOES = {FARM: TYPE, KENNEL: 12, ROAD: 12}
@@ -126,9 +126,9 @@ STAND = 15                   # his animation as he waits
 PACE = 4                     # so many frames of his walk are enough: a step to one side, now and then
 PACE_X, PACE_Z = (440, 800), (220, 800)      # and how far from you that may bring him: main.c's Idle has it too
 CURSORS = ('BASE', 'PARLER', 'PREND', 'TDROIT', 'GAUCHE', 'BACK', 'SACOCHE', 'USE')     # main.c has them in this order
-USE, RIGHT = 7, 8            # the last is GAUCHE, mirrored
+USE, RIGHT, TALK = 7, 8, 1   # RIGHT is GAUCHE, mirrored
 SPOTS = {3: 3, 4: RIGHT, 5: 4, 7: 5}  # a hotspot's cursor in the game: in main.c
-MAX_SPOTS = 6
+MAX_SPOTS = 10
 FRAME = 7808                 # bytes of a film's frame
 FARMER = 1                   # his number in the dialogue
 LINES = 10                   # of his, that a script has him say
@@ -1131,9 +1131,12 @@ def whole(d):
 def obstacles(kfg, here, n, pal):
     """[(which obstacle of the game's, for which of its frames (1 << it), a whole picture, how much its colours count)]"""
     out = []
-    for k, frames in sorted(kfg.block_sprites(n - 1).items()):
-        if not 0 < k <= len(blocks_of[here - 1]):
+    sprites = kfg.block_sprites(n - 1)
+    kinds = [cryo.hotspot_kind(h) for h in kfg.navigation()[n - 1]['hotspots']]
+    for k in dict.fromkeys(p['entry'] for kind, p in kinds if kind == 'block'):      # in the order the game draws them
+        if k not in sprites or not 0 < k <= len(blocks_of[here - 1]):
             continue
+        frames = sprites[k]
         number = sum(map(len, blocks_of[:here - 1])) + k - 1
         if (here, k) == COW:     # one is all that is ever shown of her there
             frames = frames[:1]
@@ -1146,7 +1149,9 @@ def obstacles(kfg, here, n, pal):
             differs = (tied > 0) & ((loose == 0) | (np.abs(rgb[tied] - rgb[loose]).max(2) > 24))
             out += [(number, 1 << 1 | 1 << 2, loose, 1), (number, 1 << 2, np.where(differs, tied, 0), 1)]
         else:
-            out += [(number, 1 << i, a, 1) for i, a in enumerate(shown, 1)]
+            # (where there are many a small one would get the scenery's colours, and a large one that isn't there would spoil those)
+            many = len(blocks_of[here - 1]) > 2
+            out += [(number, 1 << i, a, min(5, max(1, 6000 / max(1, (a > 0).sum()))) if many else 1) for i, a in enumerate(shown, 1)]
     if led and here in LED_IN:
         out.append((A_LED_ONE, 1 << 1, led[0], .5))
     return [t for t in out if t[2].any()]
@@ -1373,6 +1378,24 @@ def corners(x, y, w, h):
     return x // 2, min(y, 199), min(x + max(w, 1) - 1, 319) // 2, min(y + max(h, 1) - 1, 199)
 
 
+def rectangles(a, most):
+    """What picture `a` has something in, as one rectangle of tiles or, if that leaves out enough that is empty, two."""
+    full = (a.reshape(H // 8, 8, W // 8, 8) > 0).any((1, 3))
+
+    def around(t, r, c):
+        rows, cols = np.flatnonzero(t.any(1)), np.flatnonzero(t.any(0))
+        return int(r + rows[0]), int(r + rows[-1] + 1), int(c + cols[0]), int(c + cols[-1] + 1)
+
+    def size(boxes):
+        return sum((r1 - r0) * (c1 - c0) for r0, r1, c0, c1 in boxes)
+    one = [around(full, 0, 0)]
+    r0, r1, c0, c1 = one[0]
+    two = [[around(full[:r], 0, 0), around(full[r:], r, 0)] for r in range(r0 + 1, r1) if full[:r].any() and full[r:].any()]
+    two += [[around(full[:, :c], 0, 0), around(full[:, c:], 0, c)] for c in range(c0 + 1, c1) if full[:, c0:c].any() and full[:, c:].any()]
+    best = min(two, key=size, default=one) if most > 1 else one
+    return best if size(best) < size(one) - 32 else one
+
+
 def view_file(view):
     here, n = view >> 8, view & 255
     kfg = places[here]
@@ -1431,11 +1454,10 @@ def view_file(view):
     assert len(things) <= MAX_THINGS
     patches = []
     for (number, when, a, _), tiles in zip(there, drawn[len(pictures):]):
-        rows, cols = np.flatnonzero(a.any(1)), np.flatnonzero(a.any(0))
-        r0, r1, c0, c1 = rows[0] // 8, rows[-1] // 8 + 1, cols[0] // 8, cols[-1] // 8 + 1
-        masks += bytes(-len(masks) % 32)     # (these may go on in the next bank: fx.s's Stamp)
-        patches.append(struct.pack('<BBBBBBBH', number, when, c0, r0, c1 - c0, r1 - r0, PICTURE + len(masks) // BANK, 0xA000 + len(masks) % BANK))
-        masks += tiles.reshape(25, 40, 32)[r0:r1, c0:c1].tobytes()
+        for r0, r1, c0, c1 in rectangles(a, 2 if len(there) <= MAX_PATCHES // 2 else 1):
+            masks += bytes(-len(masks) % 32)     # (these may go on in the next bank: fx.s's Stamp)
+            patches.append(struct.pack('<BBBBBBBH', number, when, c0, r0, c1 - c0, r1 - r0, PICTURE + len(masks) // BANK, 0xA000 + len(masks) % BANK))
+            masks += tiles.reshape(25, 40, 32)[r0:r1, c0:c1].tobytes()
     assert len(patches) <= MAX_PATCHES
     four, found = exits(places, doors, here, n), ways(places, doors, here, n)
     uses = []                    # what has a script
@@ -1443,7 +1465,7 @@ def view_file(view):
         kind, p = cryo.hotspot_kind(h)
         table, code = {'video': (vids_of, A_VID), 'block': (blocks_of, A_BLOCK)}.get(kind, (None, 0))
         if table and 0 < p['entry'] <= len(table[here - 1]) and table[here - 1][p['entry'] - 1][1]:
-            uses.append(struct.pack('<BBBBBBH', USE, *corners(h['x'], h['y'], h['w'], h['h']), 0, code | door_number(table, here, p['entry'])))
+            uses.append(struct.pack('<BBBBBBH', TALK if h['cursor'] == 1 else USE, *corners(h['x'], h['y'], h['w'], h['h']), 0, code | door_number(table, here, p['entry'])))
     assert len(uses) + len(found) <= MAX_SPOTS
     spots = b''.join(uses) + b''.join(struct.pack('<BBBBBBH', SPOTS[c], *corners(*box), film, to) for c, box, to, film in found)
     record = struct.pack('<hhhB4H4BB', x, z, height, facing, *(w[0] for w in four), *(w[1] for w in four), len(uses) + len(found)) \

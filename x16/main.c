@@ -77,8 +77,8 @@
 #define MAX_CUES    5            /* of the dog's sounds */
 #define MAX_THINGS  5            /* objects lying in a view */
 #define MAX_OBJECTS 16
-#define MAX_PATCHES 3            /* of the cow and her rope there */
-#define MAX_SPOTS   6            /* ways out of a view, and where the rope can be used */
+#define MAX_PATCHES 6            /* of the obstacles there */
+#define MAX_SPOTS   10           /* ways out of a view, and what has a script */
 #define CURSORS     8
 #define LOOP_BANKS  12           /* 8.9 seconds of the place's sounds, */
 #define VOICE_BANKS 8            /* and in FILM_BANKS a film's, or 5.9 of what he says */
@@ -2495,7 +2495,7 @@ static uint8_t PlaceWord(uint8_t place)
     return i;
 }
 
-enum { SAVE_WORD = 4, LOAD_WORD, BACK_WORD, QUIT_WORD, EMPTY_WORD, FAILED_WORD, PLACE_WORDS, DEAD_WORD = PLACE_WORDS + 6 };      /* of MENU.BIN, 1 KB each */
+enum { SAVE_WORD = 4, LOAD_WORD, BACK_WORD, QUIT_WORD, EMPTY_WORD, FAILED_WORD, PLACE_WORDS, DEAD_WORD = PLACE_WORDS + 8 };      /* of MENU.BIN, 1 KB each */
 #define ROWS_AT 28
 
 static void Word(uint8_t n, uint8_t word, uint16_t x, uint8_t y, uint8_t bright)
@@ -2977,7 +2977,7 @@ int main(void)
                 chosen = overWhich;
                 hand = key = 'g';
             }
-            if(over == SOMEWHERE && view.spot[overWhich].cursor == ROPED) {
+            if(over == SOMEWHERE && (KIND(view.spot[overWhich].to) == A_VID || KIND(view.spot[overWhich].to) == A_BLOCK)) {
                 if(canTalk == 3) {
                     useSpot = overWhich;
                     key = 'g';

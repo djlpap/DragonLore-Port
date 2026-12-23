@@ -643,7 +643,7 @@ static void Look(void)           /* (the cursor: `look`) */
             for(i = 0; i < view.spots; i++) {
                 Spot *s = &view.spot[i];
                 if(x >= s->left && x <= s->right && y >= s->top && y <= s->bottom &&
-                   s->cursor != CLOSED && !(s->to & 0x8000u && IN_WAY)) {
+                   s->cursor != CLOSED && !(s->to & 0x8000u && IN_WAY) && (held || KIND(s->to) != A_BLOCK)) {
                     over = SOMEWHERE;
                     n = s->cursor;
                     break;

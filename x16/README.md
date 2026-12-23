@@ -2,8 +2,8 @@
 
 An experiment, kept on its own branch: can an 8 MHz 65C02 with a VERA draw Dragon Lore as the PC does?
 It has the farm (`CAB1.KFG`) with the cabin on it, and the places round it: out of the gate to the fork in the road
-(`CAB2`), from there to the dog's kennel (`NICH`) and past it the pasture (`PAT1`), or to the farm road (`RDOG`), and beyond that the standing stones (`DOL1`). They
-are 696 views, to turn and step between as in the game, with its films of the doors and roads between. The farmer stands
+(`CAB2`), from there to the dog's kennel (`NICH`) and past it the pasture (`PAT1`), or to the farm road (`RDOG`), and beyond that the standing stones (`DOL1`), the avenue
+of them (`DOL2`) and the stone circle at its end (`DOL4`). They are 800 views, to turn and step between as in the game, with its films of the doors and roads between. The farmer stands
 where he does there, at his work beside the cabin's door, and you see him from wherever you stand: scaled by his distance, hidden by whatever is in front of him.
 
 You hear him, louder the nearer he is, over each place's own animals, background and music.
@@ -132,8 +132,8 @@ hardly any new program.
 They change one state of the world: every door, obstacle and object of the whole game, 35 characters, 42 numbers, and how wise or
 violent you have been. It is 1 KB, is what a saved game has, and is there already for places that aren't.
 
-Run on a PC beside `script.cpp`, 103,000 made-up situations over all scripts but 17 came out the same, but for one that the game doesn't get into: a thing
-lying in its place again while you still hold it. Those 17 are for things that aren't here yet: the Spell Book, the map, the trial and the end.
+Run on a PC beside `script.cpp`, 103,000 made-up situations over all scripts but 16 came out the same, but for one that the game doesn't get into: a thing
+lying in its place again while you still hold it. Those are for things that aren't here yet: the Spell Book, the map, the trial and the end.
 
 It takes two RAM banks: `RULES.BIN` with `WORLD.BIN` behind it, the state as the game begins, and `COND.BIN`, the scripts, 6.5 KB.
 
@@ -193,6 +193,12 @@ ready, if she is there. The rope round the tree is a second lot over her. Led al
 it in its own palettes: 4.4 KB of its file. Whoever is behind her then is hidden by a mask, as by a tree. All of it changes only with the
 view, so it costs nothing in between.
 
+## The stone circle
+
+It is where the game's trial will be. In it stand those who would speak for you now: up to ten, by how wise or violent you have been and what you
+have done to them and for them. The script of the way in puts them there (`Witnesses()` in `rules.c`), so if you change, others are there the next time.
+They are parts of the picture, as the cow is, and as in the PC game they have nothing to say yet.
+
 ## The mouse
 
 The KERNAL reads it (`MOUSE_CONFIG`, `MOUSE_GET`), and in every frame's interrupt `sound.s` puts the cursor where it is, so that
@@ -215,7 +221,7 @@ With his growl and his steps he takes 362 KB. That goes where the farmer's head 
 views in memory; it is read while you walk up, his standing first. On the farm the head comes back.
 
 He stays at the barn. The one on the farm road goes away when you use the whistle there: click your head with it in the satchel, as in
-the PC game, or press G when `USE` shows. That opens the way to the standing stones (`DOL1`), which is as far as this goes.
+the PC game, or press G when `USE` shows. That opens the way to the standing stones.
 
 In the PC game he also takes a step or two to the side while you stand at the gate, and waits when you come near him on
 his way to the barn. Here he does neither: from the side and that near he is too large for the sprites. So the gate lets
