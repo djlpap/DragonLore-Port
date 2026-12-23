@@ -226,6 +226,10 @@ They go where the farmer's sprites were: four pictures' room, so two or three ar
 interrupt shows them as they fall due. The view behind the door is put in VERA's other picture first, and is there
 as soon as the film ends.
 
+The one when you die (`MORT01`, 25.7 seconds, 3 MB) is much longer than the others. Its sound takes 35 banks, those of
+whoever killed you, who is read again for the next fight. The background's 9 seconds in RAM run out on the way, and the
+film's sound goes on without it.
+
 ## Talking
 
 The view turns grey by its palettes alone. His head is on VERA's other layer, 539 tiles with three palettes,

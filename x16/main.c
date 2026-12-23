@@ -84,6 +84,8 @@
 #define LOOP_BANKS  12           /* 8.9 seconds of the place's sounds, */
 #define VOICE_BANKS 8            /* and in FILM_BANKS a film's, or 5.9 of what he says */
 #define FILM_BANKS  12
+#define LONG_BANKS  35           /* the sound of the one when you die goes where he was who killed you */
+#define DEATH_FILM  177
 
 typedef struct {                 /* how to draw someone's frames */
     uint8_t sets[8][16];
@@ -564,6 +566,7 @@ static void StartLoad(uint16_t v)
 /* ---- What is heard in the films, a file each, in FILM_BANKS from voiceBank. */
 static uint8_t filmReading, filmHeard;       /* the film whose sound is being read, or is there */
 static uint16_t filmBlocks;                  /* 128s of it */
+static uint8_t filmFrom;                     /* the first of its banks */
 
 static void StopLoad(void)
 {
@@ -583,6 +586,7 @@ static void StartFilmSound(uint8_t n)
     cbm_k_setnam(name);
     cbm_k_open();
     filmReading = n;
+    filmFrom = n == DEATH_FILM ? scene.foeBank : scene.voiceBank;
     filmHeard = 0;
     filmBlocks = 0;
 }
@@ -596,14 +600,14 @@ static void MoreFilmSound(void)
     end = cbm_k_readst();
     n = 0;
     if(!end) {
-        POKE(BANK_REG, scene.voiceBank + (uint8_t)(filmBlocks >> 6));
+        POKE(BANK_REG, filmFrom + (uint8_t)(filmBlocks >> 6));
         chunkTo = (uint8_t *)(0xA000 + ((filmBlocks & 63) << 7));
         n = ReadChunk();
         end = cbm_k_readst();
     }
     cbm_k_clrch();
     filmBlocks += n >> 7;
-    if(end || !n || filmBlocks >= FILM_BANKS * 64) {
+    if(end || !n || filmBlocks >= (filmReading == DEATH_FILM ? LONG_BANKS : FILM_BANKS) * 64) {
         filmHeard = filmReading;             /* (if there was no file: silence) */
         cbm_k_close(2);
         filmReading = 0;
@@ -1721,7 +1725,8 @@ static uint8_t filmNext;         /* another to follow it */
 static void Film(uint8_t n)      /* space ends it */
 {
     static char name[] = "film000.bin";
-    uint8_t count, i, k, r;
+    uint8_t k, r;
+    uint16_t count, i;
     uint8_t second = 0;
     uint16_t at;
 
@@ -1750,7 +1755,7 @@ again:
         filmNext = 0;
         goto again;
     }
-    count = PEEK(0xA400 + 384);
+    count = *(uint16_t *)(0xA400 + 384);
 
     NoFarmer();
     for(i = 0; i < 4; i++) {
@@ -1768,15 +1773,15 @@ again:
 
     filmShown = filmLoaded = 0;
     for(i = 0; i < count; i++) {
-        while(filmOn && i > filmShown + 2)   /* 3 ahead of the one on the screen */
+        while(filmOn && (uint8_t)((uint8_t)i - filmShown) > 2)  /* 3 ahead of the one on the screen */
             ;
-        at = FILM_AT + (i & 3) * 0x2000u;
+        at = FILM_AT + ((uint8_t)i & 3) * 0x2000u;
         VramAt(1, at);
         filmLeft = FRAME;
         if(!StreamFrame())
             break;
         VramAt(1, at + FRAME_TILES);
-        filmTo = FILM_MAPS + (i & 3) * 0x400u;
+        filmTo = FILM_MAPS + ((uint8_t)i & 3) * 0x400u;
         FilmMap();
         filmLoaded = i + 1;
         if(i == 2) {             /* enough in hand: begin */
@@ -1797,7 +1802,7 @@ again:
             filmOn = 1;
             if(sound && filmBlocks) {
                 tablePage = 0xBF;
-                stepBank = scene.voiceBank;
+                stepBank = filmFrom;
                 stepPage = 0xA0;
                 stepBlocks = filmBlocks;
                 StepSound();
@@ -1806,7 +1811,7 @@ again:
         if(Skip())
             break;
     }
-    while(filmOn && i == count && filmDue <= count)
+    while(filmOn && i == count && (uint8_t)((uint8_t)count - filmDue) < 128)
         ;
     cbm_k_clrch();
     cbm_k_close(2);
@@ -2340,7 +2345,6 @@ static struct {
 } file;
 
 static uint8_t dead;             /* the menu is there because of that */
-#define DEATH_FILM 177
 
 static void Fresh(Game *g)       /* you, as you begin */
 {
@@ -2755,7 +2759,10 @@ static uint8_t Died(void)
     NewGame();
     Arm();
     GoTo(shown);
+    foeOpen = 0;                 /* (its sound goes there) */
+    packPlace = 255;
     Film(DEATH_FILM);
+    filmHeard = 0;
     if(moved) {                  /* there was none */
         waitvsync();
         ShowPicture();

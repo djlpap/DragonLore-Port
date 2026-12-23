@@ -62,6 +62,7 @@ read:        .res 2         ; how many 128s of it have been read from the card
 played:      .res 2         ; and played (both go round)
 _stepBank:   .res 1
 _stepPage:   .res 1
+alone:      .res 1         ; it is played without the loop
 _stepBlocks: .res 2         ; how many 128s it has
 _tableBank:  .res 1
 _tablePage:  .res 1         ; the volume
@@ -404,11 +405,14 @@ screen: jsr Mouse
         lda #4              ; 15 a second
         sta _filmWait
         inc _filmDue
-:       lda _filmShown
-        cmp _filmDue
-        bcs notMine
+:       lda _filmDue        ; (they go round after 255)
+        sec
+        sbc _filmShown
+        beq notMine
+        bmi notMine
+        lda _filmShown
         cmp _filmLoaded
-        bcs notMine         ; late: when it comes, then
+        beq notMine         ; late: when it comes, then
         and #3
         tax
         ldy _filmLayer
@@ -432,7 +436,16 @@ Feed:   ldy #0
         bne :+
         lda played+1
         cmp read+1
+        bne :+
+        lda blocks          ; the loop has run out: a long film goes on without it
+        ora blocks+1
         beq silence
+        lda RAM_BANK
+        pha
+        lda stepNow
+        sta RAM_BANK
+        inc alone
+        bra stepOnly
 :       lda RAM_BANK
         pha
         lda blocks
@@ -448,6 +461,15 @@ Feed:   ldy #0
         .endrepeat
         bpl :-
         bra next
+
+stepOnly:
+        lda (step),y
+        tax
+        lda table,x
+        sta AUDIO_DATA
+        iny
+        bpl stepOnly
+        bra stepped
 
 both:   lda bankNow
         sta loopOf+1
@@ -467,6 +489,7 @@ put:    sta AUDIO_DATA
         iny
         bpl stepOf
 
+stepped:
         lda blocks
         bne :+
         dec blocks+1
@@ -488,7 +511,11 @@ put:    sta AUDIO_DATA
         lda _ringFrom
         sta stepNow
 
-next:   inc played
+next:   lda alone
+        beq :+
+        stz alone
+        bra fed
+:       inc played
         bne :+
         inc played+1
 :       lda loop
@@ -509,7 +536,8 @@ next:   inc played
         bcc :+
         lda _loopBank
         sta bankNow
-:       pla
+:
+fed:    pla
         sta RAM_BANK
         rts
 

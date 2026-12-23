@@ -138,7 +138,7 @@ DOG_WALK = 40                # frames of each of his animations, 25 a second. Fe
 DOG_KEEP = (4, 4, 4, 2, 2, 2)    # one of so many: walking away 0, 1 .. 4 eighths of a turn from towards you; standing
 DOG_ORDER = (5, 4, 3, 2, 1, 0)   # in the file: he can be drawn as soon as what he does is there
 DOG_PLACES = {2: (0, 1), 3: (0,)}    # and his paths there (from 0) that are used
-LOOP_BANKS, FILM_BANKS = 12, 12   # what is in RAM of a loop, and a film's sound: 8.9 seconds
+LOOP_BANKS, FILM_BANKS, LONG_BANKS = 12, 12, 35   # what is in RAM of a loop, and a film's sound: 8.9 seconds
 EXITS = (5, 4, 3, 7)         # cursors: left, right, forward, back
 
 
@@ -650,7 +650,6 @@ def film(hnm, rate):
         total = total[k] + (total[np.minimum(k + 1, H)] - total[k]) * (edge % 1)[:, None, None]
         small.append((total[1:] - total[:-1]) * 96.875 / H)
     count = len(small)
-    assert count < 250
     small = np.array(small, np.float32)
     tiles = lambda a: a.reshape(-1, 12, 8, 20, 8, a.shape[-1]).swapaxes(2, 3).reshape(-1, 64, a.shape[-1])
     v = np.round(small / 17).astype(int)
@@ -671,7 +670,7 @@ def film(hnm, rate):
     group = np.stack([distances(colours, p).min(1)[number].sum(1) for p in palettes], 1).argmin(1).reshape(count, 240)
     palettes = np.array(palettes)
     out = bytearray(vera([c for p in palettes for c in [(0, 0, 0)] + [tuple(map(int, v)) for v in np.round(255 * (p / 255) ** (1 / .6))]]))
-    out = (out + bytes([count])).ljust(512, b'\0')
+    out = (out + struct.pack('<H', count)).ljust(512, b'\0')
     for f in range(count):
         seen, own = bright(tiles(small[f:f + 1])), palettes[group[f]]
         px = np.stack([(((seen - own[:, i, None]) * EYE) ** 2).sum(2) for i in range(15)], 2).argmin(2) + 1
@@ -680,10 +679,10 @@ def film(hnm, rate):
     return bytes(out)
 
 
-def film_sound(gld, sounds):
+def film_sound(gld, sounds, banks):
     """What its .GLD plays: on each track a sound cuts off the last."""
     each = RATE / gld['rate']
-    out = np.zeros(min(-(-int(gld['frames'] * each) // 512) * 512, FILM_BANKS * BANK))
+    out = np.zeros(min(-(-int(gld['frames'] * each) // 512) * 512, banks * BANK))
     for track in gld['tracks']:
         for i, (frame, sound, volume) in enumerate(track):
             voc = sounds.get(sound)
@@ -699,8 +698,8 @@ def film_sound(gld, sounds):
 
 def make_film(job):
     """(FILM*.BIN, FILM*.SND)"""
-    hnm, gld, sounds = job
-    return film(hnm, gld['rate'] if gld else 15), film_sound(gld, sounds) if gld else b''
+    hnm, gld, sounds, banks = job
+    return film(hnm, gld['rate'] if gld else 15), film_sound(gld, sounds, banks) if gld else b''
 
 
 def lip_frames(pls, table):
@@ -1515,7 +1514,7 @@ def main():
         if film_file:
             gld = cryo.read_gld(gld) if gld else None
             used = {c[1] for t in gld['tracks'] for c in t} if gld else ()
-            jobs[n] = film_file, gld, {i: game.read('SD\\' + gld['names'][i - 1]) for i in used}
+            jobs[n] = film_file, gld, {i: game.read('SD\\' + gld['names'][i - 1]) for i in used}, LONG_BANKS if n == DEATH_FILM else FILM_BANKS
     sizes = []
     workers = min(os.cpu_count() or 1, 61)
     with concurrent.futures.ProcessPoolExecutor(min(workers, 4)) as pool:        # (each takes a lot of memory)
@@ -1537,6 +1536,8 @@ def main():
     code_bank = film_bank + 1                # (FIGHT.BIN)
     arms_bank = code_bank + 1
     foe_bank = arms_bank + arms_banks
+    if DEATH_FILM in jobs:
+        foe_banks = max(foe_banks, LONG_BANKS)       # what is heard in it goes there
     object_bank = foe_bank + foe_banks
     details = game.read('VARIABLE.OBJ') or bytes(9999)
     guard = [d[0x15] if d[0x12] else d[0x1A] if d[0x17] else 0 for o in objects for d in [details[2 + 11 * 142 + 41 * (o - 1):][:41]]]
