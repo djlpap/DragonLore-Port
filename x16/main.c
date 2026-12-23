@@ -699,7 +699,11 @@ static void Film(uint8_t n)      /* 0 in, 1 out. Space ends it */
     cbm_k_chkin(2);
     POKE(BANK_REG, FILM_BANK);
     chunkTo = (uint8_t *)0xA400;             /* where CopyPalettes finds them */
-    if(cbm_k_readst() || ReadChunk() != 512) {
+    do {                         /* (a card gives 512 bytes at once, the emulator's folder 256) */
+        at = cbm_k_readst() ? 0 : ReadChunk();
+        chunkTo += at;
+    } while(at && (uint16_t)chunkTo < 0xA600);
+    if((uint16_t)chunkTo != 0xA600) {
         cbm_k_clrch();                       /* (no film) */
         cbm_k_close(2);
         return;
