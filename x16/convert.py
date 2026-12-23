@@ -4,7 +4,8 @@
     convert.py CAB1.KFG FARM0001.HNM TMP.GAM OUTDIR [SOUNDS]
 
 Writes OUTDIR/PAL.BIN, FONT.BIN, ANIM.BIN, SOUND.BIN, VIEWS/*.BIN and scene.h. SOUNDS is a directory with
-FARM.SND, AMBI.BIN and the .VOC files AMBI.BIN names for the farm; what is missing stays silent. They hold game data (your own
+FARM.SND, AMBI.BIN and the .VOC files AMBI.BIN names for the farm; what is missing stays silent. The
+doors' films go there too: CABAANI1 and CABAANI4, .HNM and .GLD, and the .VOC files the .GLD name. They hold game data (your own
 copy's), so they stay out of the repository. Needs numpy.
 
 Both the pictures and the character are cut into 8x8 tiles of 4 bits a pixel, 0 and 15 colours, each
@@ -16,7 +17,9 @@ ANIM.BIN   for RAM banks 1 up: his walk in 8 directions. A frame starts on a pag
            that order. The sets are picks of his own 47 colours: the program makes 8 bits a pixel of
            them again as it copies them to VERA (FX's affine helper can't change palettes by the tile).
 SOUND.BIN  signed samples, 11063 a second, for the RAM banks after those: in the first bank every value at
-           32 volumes, then his two steps, and from a new bank the farm's sounds, mixed into one loop.
+           32 volumes, then his two steps and what is heard in the doors' films, and from a new bank the farm's sounds, mixed into one loop.
+DOORIN.BIN, DOOROUT.BIN  the doors' films, 160x96: a sector with VERA's 12 palettes and at 384 the number of
+           frames, then FRAME bytes for each: 240 tiles and two of them to a byte their palettes.
 VIEWS      one file a view, V001.BIN up, for a run of RAM banks. The picture with its overlays drawn in:
            1000 tiles; in the fifth bank the high bytes of its tile map (VERA's 12 palettes from the
            fourth), at $A400 those palettes, at $A600 the view's record (view_file() below), and from
@@ -34,7 +37,7 @@ import numpy as np   # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'tools'))
-import actors, ambience, combat, cryo, world   # noqa: E402
+import actors, ambience, combat, cryo, hnm4, world   # noqa: E402
 
 START = 81                   # the view it opens on (1-based)
 TYPE = 8                     # the farmer
@@ -52,6 +55,8 @@ RATE = 48828.125 * 29 / 128  # samples a second (sound.s has the 29)
 LOOP = 44                    # seconds of the farm's sounds, at least: enough for all of them to be heard
 DOORS = {2: 119, 3: 66}      # the views they lead to (VARIABLE.POR): into the cabin (locked, when the
                              # game starts) and out. Door 1, the gate, leads to the road: another place
+FILMS = (('DOORIN.BIN', 'CABAANI4'), ('DOOROUT.BIN', 'CABAANI1'))
+FRAME = 7808                 # bytes of a film's frame
 INDOORS = (113, 128)         # the cabin's views. His round can't be seen from them, windows and all
 EXITS = (5, 4, 3, 7)         # cursors: left, right, forward, back
 
@@ -293,12 +298,77 @@ def background(sounds, gam_file):
     return out
 
 
+def film(name):
+    """A film as the X16 has it: 160 x 96, one set of palettes for all of it. VERA shows it with
+    pixels 4 wide and 400 / 96.875 high."""
+    small = []
+    for pal, px in hnm4.Hnm4(open(name, 'rb').read()).frames():
+        rgb = np.zeros((256, 3))
+        for i, c in pal.items():
+            rgb[i] = c
+        a = rgb[np.frombuffer(px, np.uint8).reshape(H, W)]
+        a = (a[:, 0::2] + a[:, 1::2]) / 2
+        total = np.vstack([np.zeros((1, W // 2, 3)), a.cumsum(0)])
+        edge = np.arange(97) * H / 96.875
+        k = edge.astype(int)
+        total = total[k] + (total[np.minimum(k + 1, H)] - total[k]) * (edge % 1)[:, None, None]
+        small.append((total[1:] - total[:-1]) * 96.875 / H)
+    small = np.array(small)
+    tiles = lambda a: a.reshape(len(small), 12, 8, 20, 8, -1).swapaxes(2, 3).reshape(len(small) * 240, 64, -1)
+    seen = bright(tiles(small))
+    v = np.round(small / 17).astype(int)
+    names, number = np.unique(tiles(v[..., 0] << 8 | v[..., 1] << 4 | v[..., 2])[..., 0], return_inverse=True)
+    number = number.reshape(-1, 64)
+    colours = bright(np.stack([names >> 8, names >> 4 & 15, names & 15], 1) * 17.)
+    hist = np.zeros((len(number), len(names)))
+    np.add.at(hist, (np.arange(len(number))[:, None], number), 1)
+
+    def choose(w, rng):
+        u = w > 0
+        if not u.any():
+            return np.zeros((15, 3))
+        return bright(snap(255 * (cluster(colours[u], w[u], 15, rng) / 255) ** (1 / .6)))
+
+    group, palettes = share(hist, colours, PALETTES, choose)
+    own = np.array(palettes)[group]
+    px = np.stack([(((seen - own[:, i, None]) * EYE) ** 2).sum(2) for i in range(15)], 2).argmin(2) + 1
+    out = bytearray(vera([c for p in palettes for c in [(0, 0, 0)] + [tuple(map(int, v)) for v in np.round(255 * (p / 255) ** (1 / .6))]]))
+    out = (out + bytes([len(small)])).ljust(512, b'\0')
+    px, group = nibbles(px).reshape(len(small), -1), (group + FIRST_PALETTE).reshape(len(small), -1)
+    for f in range(len(small)):
+        out += (px[f].tobytes() + (group[f, 0::2] << 4 | group[f, 1::2]).astype(np.uint8).tobytes()).ljust(FRAME, b'\0')
+    return bytes(out)
+
+
+def film_sound(sounds, name):
+    """What its .GLD plays: on each track a sound cuts off the last."""
+    path = lambda n: os.path.join(sounds or '', n)
+    if not sounds or not os.path.exists(path(name + '.GLD')):
+        return b''
+    gld = cryo.read_gld(open(path(name + '.GLD'), 'rb').read())
+    each = RATE / gld['rate']
+    out = np.zeros(int(gld['frames'] * each) // 256 * 256)
+    for track in gld['tracks']:
+        for i, (frame, sound, volume) in enumerate(track):
+            voc = path(gld['names'][sound - 1])
+            if not os.path.exists(voc):
+                print('missing, so silent:', gld['names'][sound - 1])
+                continue
+            at = int(frame * each)
+            end = int(track[i + 1][0] * each) if i + 1 < len(track) else len(out)
+            a = samples(open(voc, 'rb').read())[:end - at] * volume / 127
+            out[at:at + len(a)] += a
+    out[-256:] *= np.linspace(1, 0, 256)     # it stops with the film
+    return signed(out)
+
+
 def signed(a):
     return np.clip(np.round(a), -127, 127).astype(np.int8).tobytes()
 
 
 def pack_sound(sounds, gam_file):
-    """(SOUND.BIN's data, his steps: [(frame, bank from its first, page, blocks of 128)], the loop's bank and length)."""
+    """(SOUND.BIN's data, his steps: [(frame, bank from its first, page, blocks of 128)], the films'
+    [(bank, page, blocks)], the loop's bank and length)."""
     data = bytearray(b''.join(signed(np.arange(256).astype(np.uint8).astype(np.int8).astype(float) * v / 127)
                               for v in range(3, 128, 4)))
     steps = []
@@ -316,10 +386,15 @@ def pack_sound(sounds, gam_file):
             data += a
     else:
         print('no FARM.SND: his steps are silent')
+    films = []
+    for _, name in FILMS:
+        a = film_sound(sounds, name)
+        films.append((len(data) // BANK, 0xA0 + len(data) % BANK // 256, len(a) // 128))
+        data += a
     data += bytes(-len(data) % BANK)
     loop = signed(background(sounds, gam_file))
     first = len(data) // BANK
-    return bytes(data) + loop, steps or [(255, 0, 0xA0, 0)], first, len(loop)
+    return bytes(data) + loop, steps or [(255, 0, 0xA0, 0)], films, first, len(loop)
 
 
 def character(hnm_file, gam_file):
@@ -482,8 +557,14 @@ def main():
     frames, count, speed, colours = character(hnm_file, gam_file)
     anim, at, sets = pack_character(frames, colours)
     save('ANIM.BIN', anim)
-    sound, steps, loop, loop_size = pack_sound(sounds, gam_file)
+    sound, steps, films, loop, loop_size = pack_sound(sounds, gam_file)
     save('SOUND.BIN', sound)
+    for file, name in FILMS:
+        name = os.path.join(sounds or '', name + '.HNM')
+        if sounds and os.path.exists(name):
+            save(file, film(name))
+        else:
+            print('no', os.path.basename(name) + ':', 'that way through the door is a cut')
     save('PAL.BIN', vera(colours[:64]))
     save('FONT.BIN', font())
     views = reachable(kfg_file)
@@ -493,7 +574,7 @@ def main():
             save(f'VIEWS/V{n:03}.BIN', data)
             sizes.append(len(data))
     sound_bank = 1 + -(-len(anim) // BANK)
-    first = sound_bank + -(-len(sound) // BANK)
+    first = sound_bank + -(-len(sound) // BANK) + 1      # (one for a film's first sector)
     banks = -(-max(sizes) // BANK)
     slots = (256 - first) // banks
     assert slots >= 6, 'a view, its four neighbours and one to replace must fit'
@@ -506,6 +587,9 @@ def main():
         end = loop_size % BANK
         f.write(f'#define SOUND_BANK {sound_bank}\n#define LOOP_BANK {sound_bank + loop}\n#define STEPS {len(steps)}\n')
         f.write(f'#define LOOP_END_BANK {sound_bank + loop + loop_size // BANK}\n#define LOOP_END {0xA000 + end}u\n')
+        f.write(f'#define FILM_BANK {first - 1}\n')
+        for i, n in enumerate(('uint8_t filmBanks', 'uint8_t filmPages', 'uint16_t filmSize')):
+            f.write(f'static const {n}[] = {{' + ','.join(str(t[i]) for t in films) + '};\n')
         for i, n in enumerate(('stepFrame', 'stepBanks', 'stepPages', 'stepSize')):
             f.write(f'static const uint8_t {n}[] = {{' + ','.join(str(t[i]) for t in steps) + '};\n')
         f.write(f'#define MAX_ITEMS {MAX_ITEMS}\n#define LEGS {len(ROUND)}\n#define INDOORS(v) ((v) >= {INDOORS[0]} && (v) <= {INDOORS[1]})\n#define START_X {ROUND[0][0]}\n#define START_Z {ROUND[0][1]}\n')

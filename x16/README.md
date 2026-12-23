@@ -2,13 +2,13 @@
 
 An experiment, kept on its own branch: can an 8 MHz 65C02 with a VERA draw Dragon Lore as the PC does?
 It has the farm (`CAB1.KFG`) with the cabin on it: all 192 views, to turn and step between as in the game.
-Step forward at the cabin's door to go in or out. The farmer walks a round of the middle of it, and you see him from wherever you stand: scaled by
-his distance, turned the right way, hidden by whatever is in front of him.
+Step forward at the cabin's door to go in or out, with the game's film of it. The farmer walks a round of the
+middle of the farm, and you see him from wherever you stand: scaled by his distance, turned the right way, hidden by whatever is in front of him.
 
 You hear his footsteps, louder the nearer he is, over the farm's animals and background.
 
-There is no game here: no objects or talking, the cabin isn't locked as it is when the game starts, its door
-opens without the game's short film, and his round is made up for the test. It has been
+There is no game here: no objects or talking, the cabin isn't locked as it is when the game starts,
+and his round is made up for the test. It has been
 run on a real machine (before it had sound) as well as in the emulator, x16emu; the figures below are the
 emulator's, and the real one's loading and speed agreed with them.
 
@@ -25,9 +25,11 @@ make KFG=/path/to/CAB1.KFG HNM=/path/to/FARM0001.HNM GAM=/path/to/TMP.GAM SOUNDS
 
 `SOUNDS` is a directory with `AMBI.BIN` and, from the game's `SD`, `FARM.SND` and the farm's background:
 `AMBEX01`, `A_OIE1`, `A_OIES1`, `A_OIES2`, `COW01`, `A_COQ`, `A_DIND1`, `A_BIBG01` and `A_BIRD1` (`.VOC`).
+For the door's films it takes `CABAANI1` and `CABAANI4`, `.HNM` and `.GLD`, from `A4`, and their sounds from `SD`:
+`DOOR04`, `FTLT03`, `FTLT13`, `FTRT03` and `FTRT13` (`.VOC`). Without a film the door is a cut.
 What is missing is silent, and `convert.py` says so; without `SOUNDS` there is no sound at all.
 
-`build/` then holds `FARM.PRG`, four `.BIN` files and the `VIEWS` directory (10 MB in all). They contain the
+`build/` then holds `FARM.PRG`, up to six `.BIN` files and the `VIEWS` directory (10 MB in all). They contain the
 game's artwork, so they are not in the repository.
 
 ## Running
@@ -44,7 +46,7 @@ From an SD card it takes about 11 seconds to load.
 |---|---|
 | left, right | turn |
 | up, down | step forward, step back (where the game lets you) |
-| space | the farmer stops, or goes on |
+| space | the farmer stops, or goes on; ends a film |
 | F | as fast as it goes, instead of the game's 25 steps a second |
 | S | sound off, or on |
 | H | hide the counter |
@@ -76,17 +78,28 @@ VERA interrupts when its audio buffer is under a quarter full, and `sound.s` add
 none of VERA's other registers, so it can cut in while the farmer is drawn or a view is read. It takes about
 16,000 cycles a step, 5% of the time.
 
+## The films
+
+The PC's are 320x200, 51 pictures at 15 a second, and nearly all of the picture changes each time. Here they are
+160x96, stretched to the same size on the screen: 240 tiles of 16 colours, with 12 palettes for the whole film.
+A picture is 7.6 KB. The KERNAL reads the card straight into VERA's memory at about 145 KB a second, quicker than
+into RAM, so all 51 are shown on time, with 13% to spare and the background still playing.
+
+They go where the farmer's sprites were: four pictures' room, so two or three are always in hand. The frame's
+interrupt shows them as they fall due. The view behind the door is put in VERA's other picture first, and is there
+as soon as the film ends.
+
 ## Memory
 
 | | 8 bits a pixel | Now |
 |---|---|---|
 | His walk in 8 directions | 1432 KB | 730 KB |
 | A view, with its masks (the largest) | 96 KB | 64 KB |
-| Sound | none | 535 KB |
-| Views in memory at a time | 6 | 12, or 19 without the background |
+| Sound | none | 607 KB |
+| Views in memory at a time | 6 | 10, or 19 without the sound |
 
 The views fill whatever RAM is left. In the time left over between his steps the program reads the ones you could
-go to next, then the ones next to those. Six are enough to turn without waiting, so nearly 400 KB
+go to next, then the ones next to those. Six are enough to turn without waiting, so about 250 KB
 could still go to other characters or more of his animations.
 
 ## What it costs

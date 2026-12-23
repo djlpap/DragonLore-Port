@@ -5,9 +5,12 @@
 ; fewer than 1024 bytes are left (a tenth of a second); each time 128 more go in, a
 ; short enough job not to upset the swapping of the pictures.
 ;
+; While a film plays, the frame's interrupt shows its pictures as they fall due.
+;
 ; It touches none of VERA's address or FX registers, so it can cut in anywhere.
 
-        .export _SoundOn, _SoundOff, _StepSound
+        .export _SoundOn, _SoundOff, _StepSound, _HookIrq, _UnhookIrq
+        .export _filmOn, _filmWait, _filmDue, _filmShown, _filmLoaded, _filmMaps, _filmTiles
         .export _loopBank, _loopEnd, _stepBank, _stepPage, _stepBlocks, _tableBank, _tablePage
 
 RAM_BANK   = $00
@@ -17,6 +20,8 @@ VERA_ISR   = $9F27
 AUDIO_CTRL = $9F3B
 AUDIO_RATE = $9F3C
 AUDIO_DATA = $9F3D
+L0_MAP     = $9F2E
+L0_TILE    = $9F2F
 AFLOW      = $08
 RATE       = 29             ; x 48828 / 128: 11063 a second. convert.py has it too
 
@@ -29,30 +34,26 @@ _loopBank:   .res 1         ; its first bank; it ends with a bank's end or at lo
 _loopEnd:    .res 3         ; the bank and address (low, high) after its last block
 _stepBank:   .res 1
 _stepPage:   .res 1
-_stepBlocks: .res 1         ; how many 128s it has
+_stepBlocks: .res 2         ; how many 128s it has
 _tableBank:  .res 1
 _tablePage:  .res 1         ; the volume
 bankNow:     .res 1         ; the loop's
 stepNow:     .res 1         ; the step's
-blocks:      .res 1         ; left of it
+blocks:      .res 2         ; left of it
 tableNow:    .res 1         ; which volume table[] is
 oldVector:   .res 2
+_filmOn:     .res 1
+_filmWait:   .res 1         ; screen frames till the next picture is due
+_filmDue:    .res 1         ; how many should have been shown,
+_filmShown:  .res 1         ; have been
+_filmLoaded: .res 1         ; and are in VRAM, in turn in 4 places:
+_filmMaps:   .res 4         ; L0_MAP for each
+_filmTiles:  .res 4         ; and L0_TILE
 table:       .res 256       ; every sample at the step's volume
 
         .code
 
-_SoundOn:                   ; start the loop
-        lda _loopBank
-        sta bankNow
-        stz loop
-        lda #$A0
-        sta loop+1
-        stz blocks
-        lda #$FF
-        sta tableNow
-        stz AUDIO_RATE
-        lda #$8F            ; empty, 8-bit mono, full volume
-        sta AUDIO_CTRL
+_HookIrq:
         php
         sei
         lda IRQ_VECTOR
@@ -63,21 +64,12 @@ _SoundOn:                   ; start the loop
         sta IRQ_VECTOR
         lda #>Handler
         sta IRQ_VECTOR+1
-        lda #RATE
-        sta AUDIO_RATE
-        lda #AFLOW
-        tsb VERA_IEN
         plp
         rts
 
-_SoundOff:
+_UnhookIrq:
         php
         sei
-        lda #AFLOW
-        trb VERA_IEN
-        stz AUDIO_RATE
-        lda #$80
-        sta AUDIO_CTRL
         lda oldVector
         sta IRQ_VECTOR
         lda oldVector+1
@@ -85,8 +77,39 @@ _SoundOff:
         plp
         rts
 
+_SoundOn:                   ; start the loop
+        lda _loopBank
+        sta bankNow
+        stz loop
+        lda #$A0
+        sta loop+1
+        stz blocks
+        stz blocks+1
+        lda #$FF
+        sta tableNow
+        stz AUDIO_RATE
+        lda #$8F            ; empty, 8-bit mono, full volume
+        sta AUDIO_CTRL
+        lda #RATE
+        sta AUDIO_RATE
+        lda #AFLOW
+        tsb VERA_IEN
+        rts
+
+_SoundOff:
+        lda #AFLOW
+        trb VERA_IEN
+        stz AUDIO_RATE
+        lda #$80
+        sta AUDIO_CTRL
+        rts
+
 _StepSound:                 ; his step, in place of the last one
+        php
+        sei
         stz blocks          ; (that one stops here, while the table changes)
+        stz blocks+1
+        plp
         lda _tablePage
         cmp tableNow
         beq :+
@@ -104,23 +127,50 @@ from:   lda $A000,y
         sta step+1
         lda _stepBank
         sta stepNow
+        php
+        sei
         lda _stepBlocks
-        sta blocks          ; last: from here the handler plays it
+        sta blocks
+        lda _stepBlocks+1
+        sta blocks+1        ; from here the handler plays it
+        plp
         rts
 
 Handler:                    ; the KERNAL has saved A, X and Y
         lda VERA_ISR
         and VERA_IEN
         and #AFLOW
-        beq notMine
+        beq :+
         jsr Feed
         lda VERA_ISR
-        and #1              ; the frame's interrupt too?
-        bne notMine
+        lsr
+        bcs screen          ; the frame's interrupt too
         ply
         plx
         pla
         rti
+:       lda VERA_ISR
+        lsr
+        bcc notMine
+screen: lda _filmOn
+        beq notMine
+        dec _filmWait
+        bne :+
+        lda #4              ; 15 a second
+        sta _filmWait
+        inc _filmDue
+:       lda _filmShown
+        cmp _filmDue
+        bcs notMine
+        cmp _filmLoaded
+        bcs notMine         ; late: when it comes, then
+        and #3
+        tax
+        lda _filmMaps,x
+        sta L0_MAP
+        lda _filmTiles,x
+        sta L0_TILE
+        inc _filmShown
 notMine:
         jmp (oldVector)
 
@@ -128,6 +178,7 @@ Feed:   lda RAM_BANK
         pha
         ldy #0
         lda blocks
+        ora blocks+1
         bne both
 
         lda bankNow
@@ -158,7 +209,10 @@ put:    sta AUDIO_DATA
         iny
         bpl stepOf
 
-        dec blocks
+        lda blocks
+        bne :+
+        dec blocks+1
+:       dec blocks
         lda step
         eor #$80
         sta step

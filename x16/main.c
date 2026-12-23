@@ -16,6 +16,9 @@
  * holds SLOTS of them: the one shown, and in the time left between the farmer's
  * steps, the ones you could go to next, then those next to them.
  *
+ * Through the cabin's door there is a film, 160 x 96 at 15 pictures a second,
+ * straight from the card to VRAM where the sprites were.
+ *
  * The sound is in RAM too, and goes to VERA in the background (sound.s).
  *
  * VRAM: $00000 and $09000 the pictures' tiles, $08000 and $11000 their maps,
@@ -75,7 +78,15 @@ unsigned RamBanks(void);
 void SoundOn(void);
 void SoundOff(void);
 void StepSound(void);
-extern uint8_t loopBank, loopEnd[3], stepBank, stepPage, stepBlocks, tableBank, tablePage;
+void HookIrq(void);
+void UnhookIrq(void);
+uint8_t StreamFrame(void);
+uint8_t KeyWaiting(void);
+void FilmMap(void);
+extern uint8_t loopBank, loopEnd[3], stepBank, stepPage, tableBank, tablePage;
+extern uint8_t filmOn, filmWait, filmMaps[4], filmTiles[4];
+extern volatile uint8_t filmDue, filmShown, filmLoaded;
+extern uint16_t filmLeft, filmTo, stepBlocks;
 extern uint8_t upBank, upPage, dstLo, dstMid, dstHi, srcBank, stride, width, setPage;
 extern uint16_t stepX;
 extern uint8_t *chunkTo;
@@ -617,21 +628,25 @@ static void WaitForBeam(void)
         ;
 }
 
+static void ShowPicture(void)
+{
+    srcBank = moved;
+    VramAt(1, 0xFA00 + 64 * 2);
+    CopyPalettes();
+    picture ^= 1;
+    POKE(L0_MAP, picture ? 0x11000 >> 9 : 0x08000 >> 9);
+    POKE(L0_TILE, picture ? 0x9000 >> 11 << 2 : 0);
+    moved = 0;
+}
+
 /* Show the set just drawn. The caller waited for a time to. */
 static void Swap(void)
 {
     uint8_t i;
     uint8_t n = spriteCount * 8;
 
-    if(moved) {                  /* the new picture first: it has to be in time */
-        srcBank = moved;
-        VramAt(1, 0xFA00 + 64 * 2);
-        CopyPalettes();
-        picture ^= 1;
-        POKE(L0_MAP, picture ? 0x11000 >> 9 : 0x08000 >> 9);
-        POKE(L0_TILE, picture ? 0x9000 >> 11 << 2 : 0);
-        moved = 0;
-    }
+    if(moved)                    /* the new picture first: it has to be in time */
+        ShowPicture();
     VramAt(1, 0xFC00);
     CopySprites(n);
     for(i = spriteCount; i < spritesShown; i++) {
@@ -663,6 +678,113 @@ static void Hud(void)
     HudSprite(2, 10, 22);
     HudSprite(3, 11, 29);
     HudSprite(4, 12, 36);
+}
+
+/* ---- The door's films, in place of the picture. GoTo has made ready what is behind the door. */
+#define FILM_AT   0x2000u        /* $12000: 4 frames, 8 KB apart */
+#define FILM_MAPS 0xA000u        /* $1A000: their maps, 1 KB apart */
+#define FRAME     7808u
+#define FRAME_TILES 7680u
+
+static void Film(uint8_t n)      /* 0 in, 1 out. Space ends it */
+{
+    static char *const names[2] = {"doorin.bin", "doorout.bin"};
+    uint8_t count, i, k, r;
+    uint16_t at;
+
+    StopLoad();
+    cbm_k_setlfs(2, 8, 2);
+    cbm_k_setnam(names[n]);
+    cbm_k_open();
+    cbm_k_chkin(2);
+    POKE(BANK_REG, FILM_BANK);
+    chunkTo = (uint8_t *)0xA400;             /* where CopyPalettes finds them */
+    if(cbm_k_readst() || ReadChunk() != 512) {
+        cbm_k_clrch();                       /* (no film) */
+        cbm_k_close(2);
+        return;
+    }
+    count = PEEK(0xA400 + 384);
+
+    waitvsync();                 /* the farmer's sprites make way */
+    for(i = 0; i < spritesShown; i++) {
+        VramAt(1, 0xFC00 + i * 8 + 6);
+        POKE(VERA_DATA0, 0);
+    }
+    spriteCount = spritesShown = 0;
+    top = topShown = 200;
+    for(i = 0; i < 4; i++) {
+        at = FILM_MAPS + i * 0x400u;
+        filmMaps[i] = (0x10000 + at) >> 9;
+        filmTiles[i] = (0x10000 + FILM_AT + i * 0x2000u) >> 11 << 2;
+        for(r = 0; r < 13; r++) {
+            VramAt(1, at + r * 64);
+            for(k = 0; k < 20; k++) {
+                POKE(VERA_DATA0, (r < 12 ? r : 11) * 20 + k);
+                POKE(VERA_DATA0, 0);
+            }
+        }
+    }
+
+    filmShown = filmLoaded = 0;
+    for(i = 0; i < count; i++) {
+        while(filmOn && i > filmShown + 2)   /* 3 ahead of the one on the screen */
+            ;
+        at = FILM_AT + (i & 3) * 0x2000u;
+        VramAt(1, at);
+        filmLeft = FRAME;
+        if(!StreamFrame())
+            break;
+        VramAt(1, at + FRAME_TILES);
+        filmTo = FILM_MAPS + (i & 3) * 0x400u;
+        FilmMap();
+        filmLoaded = i + 1;
+        if(i == 2) {             /* enough in hand: begin */
+            waitvsync();
+            srcBank = FILM_BANK;
+            VramAt(1, 0xFA00 + 64 * 2);
+            CopyPalettes();
+            POKE(L0_CONFIG, 0x02);           /* 32 x 32 tiles of 4 bpp */
+            POKE(L0_MAP, filmMaps[0]);
+            POKE(L0_TILE, filmTiles[0]);
+            POKE(DC_HSCALE, 32);
+            POKE(DC_VSCALE, 31);
+            for(k = 0; k < HUD_SPRITES; k++) {
+                VramAt(1, 0xFC00 + (BODY_SPRITES + k) * 8 + 6);
+                POKE(VERA_DATA0, 0);
+            }
+            filmShown = filmDue = 1;
+            filmWait = 4;
+            filmOn = 1;
+            if(sound && filmSize[n]) {
+                tablePage = 0xBF;
+                stepBank = SOUND_BANK + filmBanks[n];
+                stepPage = filmPages[n];
+                stepBlocks = filmSize[n];
+                StepSound();
+            }
+        }
+        if(KeyWaiting()) {
+            cbm_k_clrch();
+            k = cbm_k_getin();
+            if(k == ' ')
+                break;
+            cbm_k_chkin(2);
+        }
+    }
+    while(filmOn && i == count && filmDue <= count)
+        ;
+    cbm_k_clrch();
+    cbm_k_close(2);
+    waitvsync();
+    filmOn = 0;
+    ShowPicture();
+    POKE(L0_CONFIG, 0x12);
+    POKE(DC_HSCALE, 64);
+    POKE(DC_VSCALE, 64);
+    Hud();
+    stepBlocks = 0;
+    StepSound();
 }
 
 /* For CopyFrame: the colours of a byte's two pixels, for each of the 8 sets. */
@@ -793,6 +915,7 @@ int main(void)
 #ifdef TEST
     Test();
 #endif
+    HookIrq();
     SoundOn();
     next = second = clock();
     for(;;) {
@@ -810,7 +933,13 @@ int main(void)
         if(key == 0x11) way = BEHIND;
         if(way != 0xFF && view.exits[way]) {
             lastWay = way;
+            key = INDOORS(shown);
             GoTo(view.exits[way]);
+            if(moved && way == AHEAD && key != INDOORS(shown)) {
+                Film(key);
+                next = second = clock();
+                drawn = 0;
+            }
         }
 
         if(!paused) {
@@ -853,6 +982,7 @@ int main(void)
     StopLoad();
     if(sound)
         SoundOff();
+    UnhookIrq();
     POKE(VERA_CTRL, 0x80);       /* VERA as at power-on, then the machine */
     __asm__("jmp ($FFFC)");
     return 0;

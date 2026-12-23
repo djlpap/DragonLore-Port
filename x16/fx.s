@@ -6,6 +6,7 @@
         .export _startX, _startXHi, _stepX, _stepY, _startY
         .export _srcPtr, _srcBank, _stride, _width, _ReadChunk, _RamBanks, _chunkTo
         .import _sprites
+        .export _StreamFrame, _KeyWaiting, _FilmMap, _filmLeft, _filmTo
         .export _CopySprites, _CopyFrame, _CopyMap, _CopyPalettes, _setPage
 
 RAM_BANK = $00
@@ -51,6 +52,10 @@ _width:    .res 1           ; and of the sprites it goes on
 _chunkTo:  .res 2
 _setPage:  .res 1           ; the page of the sets' tables: 8 x (left pixel, right pixel)
 counts:    .res 8
+_filmLeft: .res 2
+_filmTo:   .res 2           ; the map, in $1xxxx
+row:       .res 1
+twos:      .res 120
 
         .code
 
@@ -479,3 +484,105 @@ _CopySprites:               ; A bytes of sprites[] to where ADDR0 points
         tax
         bra :-
 :       rts
+
+; ---------------------------------------------------------------------------
+; A film's frame, filmLeft bytes from the open file straight to where ADDR0 points:
+; MACPTR can put them all in one place, VERA's port. A: 0 if they didn't all come.
+_StreamFrame:
+@more:  ldx _filmLeft
+        lda _filmLeft+1
+        beq @last           ; ask for exactly what's left
+        ldx #255
+        cmp #2
+        bcc @last
+        ldx #0              ; to the end of the sector
+@last:  txa
+        ldx #<DATA0
+        ldy #>DATA0
+        sec
+        jsr $FF44           ; MACPTR
+        bcs @bad
+        stx number
+        sty left
+        txa
+        ora left
+        beq @bad
+        sec
+        lda _filmLeft
+        sbc number
+        sta _filmLeft
+        lda _filmLeft+1
+        sbc left
+        sta _filmLeft+1
+        ora _filmLeft
+        bne @more
+        lda #1
+        ldx #0
+        rts
+@bad:   lda #0
+        tax
+        rts
+
+; Its tiles' palettes, two to a byte where ADDR0 points, into the high bytes of the map
+; at filmTo: 12 rows of 20, and a 13th that mirrors the last.
+_FilmMap:
+        ldx #0
+:       lda DATA0
+        sta twos,x
+        inx
+        cpx #120
+        bne :-
+        lda _filmTo
+        inc
+        sta ADDR_L
+        lda _filmTo+1
+        sta ADDR_M
+        lda #$21            ; every other byte
+        sta ADDR_H
+        ldx #0
+        lda #12
+        sta row
+@row:   ldy #10
+@two:   lda twos,x
+        and #$F0
+        sta DATA0
+        lda twos,x
+        asl
+        asl
+        asl
+        asl
+        sta DATA0
+        inx
+        dey
+        bne @two
+        clc
+        lda ADDR_L          ; past the 12 columns out of sight
+        adc #24
+        sta ADDR_L
+        bcc :+
+        inc ADDR_M
+:       dec row
+        bne @row
+        ldx #110
+        ldy #10
+@end:   lda twos,x
+        and #$F0
+        ora #8              ; upside down
+        sta DATA0
+        lda twos,x
+        asl
+        asl
+        asl
+        asl
+        ora #8
+        sta DATA0
+        inx
+        dey
+        bne @end
+        rts
+
+_KeyWaiting:
+        jsr $FEBD           ; KBDBUF_PEEK: how many, in X
+        txa
+        ldx #0
+        rts
