@@ -1,5 +1,5 @@
-/* A test of Dragon Lore on a Commander X16 with 2 MB: the farm and the cabin on
- * it. You turn and step from view to view as in the PC game, and
+/* A test of Dragon Lore on a Commander X16 with 2 MB: the farm with the cabin on
+ * it, and the places round about. You turn and step from view to view as in the PC game, and
  * the farmer walks a round of the middle of it, seen from wherever you stand.
  *
  * A view's picture is 1000 tiles of 16 colours, each with one of 12 palettes,
@@ -16,14 +16,14 @@
  * holds as many as fit: the one shown, and in the time left between the farmer's
  * steps, the ones you could go to next, then those next to them.
  *
- * Through the cabin's door there is a film, 160 x 96 at 15 pictures a second,
- * straight from the card to VRAM where the sprites were.
+ * Through doors and from place to place there is a film, 160 x 96 at 15 pictures a
+ * second, straight from the card to VRAM where the sprites were.
  *
  * Near the farmer you can talk to him, in the words and by the script of the game.
  * The view turns grey, and his head is on layer 1: two pictures of it, in the hidden
  * picture's place and in the sprites', 15 a second. His voice comes from the card.
  *
- * The sound is in RAM too, and goes to VERA in the background (sound.s).
+ * What is heard in a place comes from the card as it plays, and goes to VERA in the background (sound.s).
  *
  * VRAM: $00000 and $09000 the pictures' tiles, $08000 and $11000 their maps,
  * $12000 and $17000 the two sprite sets, $1C000 the frame's map, $1C400 the
@@ -57,13 +57,15 @@
 #define L0_TILE    0x9F2F
 
 /* ---- What convert.py's SCENE.BIN says of all the other files. scene() there has the same. */
-#define VERSION     1
+#define VERSION     2
 #define MAX_FRAMES  136
 #define MAX_HEADS   45
 #define MAX_LINES   16
-#define MAX_SLOTS   20
+#define MAX_SLOTS   24
 #define MAX_ITEMS   48
-#define VOICE_BANKS 4
+#define LOOP_BANKS  12           /* 8.9 seconds of the place's sounds, */
+#define VOICE_BANKS 8            /* and in FILM_BANKS a film's, or 5.9 of what he says */
+#define FILM_BANKS  12
 
 static struct {
     char magic[2];               /* "DL" */
@@ -72,15 +74,12 @@ static struct {
     uint8_t speed, height;
     uint8_t startView;
     uint8_t slotBank, slotBanks, slots;
-    uint8_t soundBank, loopBank, loopEndBank;
-    uint16_t loopEnd;
+    uint8_t soundBank, loopBank;
     uint8_t filmBank, headBank, voiceBank, headTileBank;
     uint16_t headTiles;          /* in a frame of his head */
     uint8_t indoorsFirst, indoorsLast;
     uint8_t legs, steps, talks;
     uint8_t stepFrame[4], stepBanks[4], stepPages[4], stepSize[4];
-    uint8_t filmBanks[2], filmPages[2];
-    uint16_t filmSize[2];
     uint8_t legState[8];
     int16_t legX[8], legZ[8];
     int16_t startX, startZ;
@@ -93,6 +92,8 @@ static struct {
     uint8_t frameW[MAX_FRAMES], frameH[MAX_FRAMES];
 } scene;
 
+/* A view is its place x 256 + its number there. */
+#define PLACE(v) ((uint8_t)((v) >> 8))
 #define INDOORS(v) ((v) >= scene.indoorsFirst && (v) <= scene.indoorsLast)
 uint8_t headFirst[25], headCount[25];        /* (for fx.s) */
 
@@ -134,7 +135,10 @@ void HeadFrame(void);
 uint16_t StepLeft(void);
 extern uint8_t ringFrom, ringEnd, filmLayer, headMap, headMapHi, headTileBank;
 extern uint16_t headTiles;
-extern uint8_t loopBank, loopEnd[3], stepBank, stepPage, tableBank, tablePage;
+void LoopReset(void);
+void __fastcall__ LoopAdd(uint8_t blocks);
+uint16_t LoopFill(void);
+extern uint8_t loopBank, stepBank, stepPage, tableBank, tablePage;
 extern uint8_t filmOn, filmWait, filmMaps[4], filmTiles[4];
 extern volatile uint8_t filmDue, filmShown, filmLoaded;
 extern uint16_t filmLeft, filmTo, stepBlocks;
@@ -169,7 +173,8 @@ enum { LEFT, RIGHT, AHEAD, BEHIND };
 static struct {
     int16_t x, z, height;
     uint8_t facing;
-    uint8_t exits[4];
+    uint16_t exits[4];
+    uint8_t films[4];            /* on the way there; 0: none */
     uint8_t items;
     Item item[MAX_ITEMS];
 } view;
@@ -178,16 +183,16 @@ static struct {
 #define RECORD_BANK 4            /* the bank of a view that it is in, and the map and colours */
 #define RECORD_EXITS 7           /* where in it exits[] is */
 
-static uint8_t slotView[MAX_SLOTS];  /* 0: empty */
+static uint16_t slotView[MAX_SLOTS];  /* 0: empty */
 static uint16_t slotUsed[MAX_SLOTS];
 static uint16_t uses;
-static uint8_t shown;            /* view */
-static uint8_t loading;          /* view being read, 0 none */
+static uint16_t shown;           /* view */
+static uint16_t loading;         /* view being read, 0 none */
 static uint8_t loadSlot, loadBank;
 static uint8_t picture;          /* which of VERA's two is shown */
 static uint8_t moved;            /* the other is to be */
 static uint8_t settled;          /* all the views worth reading ahead are here */
-static uint8_t want[MAX_SLOTS];      /* those, the ones next to this first */
+static uint16_t want[MAX_SLOTS];      /* those, the ones next to this first */
 static uint8_t wants;
 static uint8_t lastWay = LEFT;
 
@@ -237,7 +242,7 @@ static void VramAt(uint8_t bank, uint16_t addr)
 }
 
 /* ---- Views: which are in memory, and reading more. */
-static uint8_t SlotOf(uint8_t v)
+static uint8_t SlotOf(uint16_t v)
 {
     uint8_t i;
     for(i = 0; i < scene.slots; i++)
@@ -246,7 +251,7 @@ static uint8_t SlotOf(uint8_t v)
     return 0xFF;
 }
 
-static uint8_t Wanted(uint8_t v)
+static uint8_t Wanted(uint16_t v)
 {
     uint8_t i;
     for(i = 0; i < wants; i++)
@@ -255,7 +260,7 @@ static uint8_t Wanted(uint8_t v)
     return 0;
 }
 
-static void Want(uint8_t v)
+static void Want(uint16_t v)
 {
     if(v && wants < scene.slots - 1 && !Wanted(v))     /* (one is always free to replace) */
         want[wants++] = v;
@@ -266,7 +271,7 @@ static void Want(uint8_t v)
 static void MakeWants(void)
 {
     static const uint8_t order[4] = {AHEAD, LEFT, RIGHT, BEHIND};
-    static uint8_t exits[4];
+    static uint16_t exits[4];
     uint8_t i, k, slot, close;
 
     wants = 0;
@@ -281,16 +286,24 @@ static void MakeWants(void)
             continue;
         POKE(BANK_REG, scene.slotBank + slot * scene.slotBanks + RECORD_BANK);
         for(k = 0; k < 4; k++)
-            exits[k] = RECORD[RECORD_EXITS + k];
+            exits[k] = ((uint16_t *)(RECORD + RECORD_EXITS))[k];
         for(k = 0; k < 4; k++)
             Want(exits[k]);
     }
 }
 
-/* Open view `v`'s file, for the slot least lately shown that isn't wanted. */
-static void StartLoad(uint8_t v)
+static void Digits(char *to, uint8_t n)
 {
-    static char name[] = "views/v000.bin";
+    to[0] = '0' + n / 100;
+    to[1] = '0' + n / 10 % 10;
+    to[2] = '0' + n % 10;
+}
+
+/* Open view `v`'s file, for the slot least lately shown that isn't wanted. */
+static void StartLoad(uint16_t v)
+{
+    static char name[] = "place0/v000.bin";
+    uint8_t n = (uint8_t)v;
     uint8_t i;
     uint8_t best = 0xFF;
 
@@ -304,21 +317,132 @@ static void StartLoad(uint8_t v)
     loadSlot = best;
     loadBank = scene.slotBank + best * scene.slotBanks;
     chunkTo = (uint8_t *)0xA000;
-    name[7] = '0' + v / 100;
-    name[8] = '0' + v / 10 % 10;
-    name[9] = '0' + v % 10;
+    name[5] = '0' + PLACE(v);
+    Digits(name + 8, n);
     cbm_k_setlfs(2, 8, 2);
     cbm_k_setnam(name);
     cbm_k_open();
     loading = v;
 }
 
+/* ---- What is heard in the films, a file each, in FILM_BANKS from voiceBank. */
+static uint8_t filmReading, filmHeard;       /* the film whose sound is being read, or is there */
+static uint16_t filmBlocks;                  /* 128s of it */
+
 static void StopLoad(void)
 {
-    if(loading) {
+    if(loading || filmReading) {
         cbm_k_close(2);
-        loading = 0;
+        loading = filmReading = 0;
     }
+}
+
+static void StartFilmSound(uint8_t n)
+{
+    static char name[] = "film000.snd";
+
+    StopLoad();
+    Digits(name + 4, n);
+    cbm_k_setlfs(2, 8, 2);
+    cbm_k_setnam(name);
+    cbm_k_open();
+    filmReading = n;
+    filmHeard = 0;
+    filmBlocks = 0;
+}
+
+static void MoreFilmSound(void)
+{
+    uint16_t n;
+    uint8_t end;
+
+    cbm_k_chkin(2);
+    end = cbm_k_readst();
+    n = 0;
+    if(!end) {
+        POKE(BANK_REG, scene.voiceBank + (uint8_t)(filmBlocks >> 6));
+        chunkTo = (uint8_t *)(0xA000 + ((filmBlocks & 63) << 7));
+        n = ReadChunk();
+        end = cbm_k_readst();
+    }
+    cbm_k_clrch();
+    filmBlocks += n >> 7;
+    if(end || !n || filmBlocks >= FILM_BANKS * 64) {
+        filmHeard = filmReading;             /* (if there was no file: silence) */
+        cbm_k_close(2);
+        filmReading = 0;
+    }
+}
+
+/* ---- What is heard in a place: a loop of about a minute, a little ahead of what plays. */
+#define LOOP_FULL (LOOP_BANKS * 64 - 5)
+
+static uint8_t loopOpen;         /* 0: not, 1: just opened, 2: read from, 3: there is no file */
+static uint8_t loopTo;           /* where the next goes: a 512th of */
+static uint8_t loopToBank;       /* this bank */
+
+static void OpenLoop(void)
+{
+    static char name[] = "loop0.bin";
+
+    name[4] = '0' + PLACE(shown);
+    cbm_k_setlfs(3, 8, 3);
+    cbm_k_setnam(name);
+    cbm_k_open();
+    loopOpen = 1;
+}
+
+/* Read 512 bytes more of it, if there is room. */
+static void MoreLoop(void)
+{
+    uint8_t *keep = chunkTo;
+    uint16_t n;
+    uint8_t end;
+
+    if(LoopFill() > LOOP_FULL)
+        return;
+    if(!loopOpen)
+        OpenLoop();
+    POKE(BANK_REG, scene.loopBank + loopToBank);
+    chunkTo = (uint8_t *)(0xA000 + ((uint16_t)loopTo << 7));
+    if(loopOpen == 3) {
+        for(n = 0; n < 128; n++)
+            chunkTo[n] = 0;
+    } else {
+        cbm_k_chkin(3);
+        end = cbm_k_readst();
+        n = end ? 0 : ReadChunk();
+        if(!end)
+            end = cbm_k_readst();
+        cbm_k_clrch();
+        if(end || !n) {
+            cbm_k_close(3);
+            loopOpen = n || loopOpen == 2 ? 0 : 3;
+        } else {
+            loopOpen = 2;
+        }
+    }
+    chunkTo = keep;
+    loopTo += n >> 7;
+    if(loopTo >= 64) {
+        loopTo = 0;
+        if(++loopToBank == LOOP_BANKS)
+            loopToBank = 0;
+    }
+    LoopAdd(n >> 7);
+}
+
+/* You are in another place: another loop. */
+static void NewLoop(void)
+{
+    uint8_t i;
+
+    if(loopOpen == 1 || loopOpen == 2)
+        cbm_k_close(3);
+    loopOpen = loopTo = loopToBank = 0;
+    LoopReset();
+    for(i = 0; i < 24; i++)      /* a second */
+        MoreLoop();
 }
 
 /* Read a little more of the view being loaded: 512 bytes at most. */
@@ -350,9 +474,23 @@ static void LoadMore(void)
 static void Prefetch(void)
 {
     uint8_t i;
+    uint8_t film;
 
+    if(LoopFill() <= LOOP_FULL) {
+        MoreLoop();
+        return;
+    }
     if(loading) {
         LoadMore();
+        return;
+    }
+    if(filmReading) {
+        MoreFilmSound();
+        return;
+    }
+    film = view.films[AHEAD];
+    if(film && filmHeard != film && SlotOf(view.exits[AHEAD]) != 0xFF) {
+        StartFilmSound(film);
         return;
     }
     if(settled)
@@ -367,7 +505,7 @@ static void Prefetch(void)
 }
 
 /* Make view `v` ready in VERA's other picture. The next Swap shows it. */
-static void GoTo(uint8_t v)
+static void GoTo(uint16_t v)
 {
     uint8_t i, first;
     uint8_t *to = (uint8_t *)&view;
@@ -408,7 +546,7 @@ static void GoTo(uint8_t v)
     moved = srcBank;
     settled = 0;
     MakeWants();
-    if(loading && !Wanted(loading))
+    if((loading && !Wanted(loading)) || (filmReading && filmReading != view.films[AHEAD]))
         StopLoad();
 }
 
@@ -615,6 +753,8 @@ static void Steps(void)
     int16_t dx, dz;
     uint16_t away;
 
+    if(PLACE(shown))
+        return;
     for(i = 0; i < scene.steps; i++) {
         if(scene.stepFrame[i] != frame)
             continue;
@@ -652,7 +792,7 @@ static void Draw(void)
     int16_t depth = High(dx, sine) + High(dz, cosine);
     uint8_t way = (scene.legState[leg] + 4 - view.facing) & 7;
 
-    if(depth < 0 || INDOORS(shown))      /* (the time is better spent reading views) */
+    if(depth < 0 || PLACE(shown) || INDOORS(shown))      /* (the time is better spent reading views) */
         depth = 0;
     DrawActor(depth, High(dx, cosine) - High(dz, sine), way * scene.frames + frame);
 }
@@ -737,7 +877,7 @@ static void Hud(void)
         HudSprite(5 + i, 13 + i, 54 + i * 7, canTalk);
 }
 
-/* ---- The door's films, in place of the picture. GoTo has made ready what is behind the door. */
+/* ---- The films, in place of the picture. GoTo has made ready what comes after. */
 #define FILM_AT   0x2000u        /* $12000: 4 frames, 8 KB apart */
 #define FILM_MAPS 0xA000u        /* $1A000: their maps, 1 KB apart */
 #define FRAME     7808u
@@ -787,15 +927,24 @@ static uint8_t Skip(void)        /* the space bar, while channel 2 is being read
     return k == ' ' || k == 0x0D;
 }
 
-static void Film(uint8_t n)      /* 0 in, 1 out. Space ends it */
+static void Film(uint8_t n)      /* space ends it */
 {
-    static char *const names[2] = {"doorin.bin", "doorout.bin"};
+    static char name[] = "film000.bin";
     uint8_t count, i, k, r;
     uint16_t at;
 
+    if(filmHeard != n) {
+        if(filmReading != n)
+            StartFilmSound(n);
+        while(filmReading)
+            MoreFilmSound();
+    }
     StopLoad();
+    while(LoopFill() <= LOOP_FULL)           /* there is no time to while it runs */
+        MoreLoop();
+    Digits(name + 4, n);
     cbm_k_setlfs(2, 8, 2);
-    cbm_k_setnam(names[n]);
+    cbm_k_setnam(name);
     cbm_k_open();
     if(!FirstSector(0xA400)) {               /* where CopyPalettes finds them */
         cbm_k_clrch();                       /* (no film) */
@@ -846,11 +995,11 @@ static void Film(uint8_t n)      /* 0 in, 1 out. Space ends it */
             filmShown = filmDue = 1;
             filmWait = 4;
             filmOn = 1;
-            if(sound && scene.filmSize[n]) {
+            if(sound && filmBlocks) {
                 tablePage = 0xBF;
-                stepBank = scene.soundBank + scene.filmBanks[n];
-                stepPage = scene.filmPages[n];
-                stepBlocks = scene.filmSize[n];
+                stepBank = scene.voiceBank;
+                stepPage = 0xA0;
+                stepBlocks = filmBlocks;
                 StepSound();
             }
         }
@@ -884,6 +1033,11 @@ static void MoreVoice(void)
 {
     uint16_t n;
 
+    if(LoopFill() < LOOP_FULL / 2) {         /* (the two take turns) */
+        cbm_k_clrch();
+        MoreLoop();
+        cbm_k_chkin(2);
+    }
     if(voiceRead >= voiceSize || voiceRead + StepLeft() > voiceSize + VOICE_BANKS * 64 - 6)
         return;
     POKE(BANK_REG, scene.voiceBank + (uint8_t)((voiceRead >> 6) & (VOICE_BANKS - 1)));
@@ -1007,6 +1161,7 @@ static void Say(uint8_t line, uint8_t first)
         voiceSize = 0;
     stepBlocks = 0;
     StepSound();
+    filmHeard = 0;               /* (its place is taken) */
     for(i = 0; i < 16; i++)      /* the first 8 KB of what he says */
         MoreVoice();
 
@@ -1176,9 +1331,6 @@ static uint8_t SetUp(void)
     }
     tableBank = scene.soundBank;
     loopBank = scene.loopBank;
-    loopEnd[0] = scene.loopEndBank;
-    loopEnd[1] = scene.loopEnd & 0xFF;
-    loopEnd[2] = scene.loopEnd >> 8;
     printf("and the farm...\n");
     StartLoad(scene.startView);
     while(loading)
@@ -1251,13 +1403,14 @@ int main(void)
     clock_t next, now, second;
     uint8_t drawn = 0;
     uint8_t part = 0;
-    uint8_t key, way;
+    uint8_t key, way, film, place;
 
     if(!SetUp())
         return 1;
 #ifdef TEST
     Test();
 #endif
+    NewLoop();
     HookIrq();
     SoundOn();
     next = second = clock();
@@ -1281,15 +1434,21 @@ int main(void)
         if(key == 0x11) way = BEHIND;
         if(way != 0xFF && view.exits[way]) {
             lastWay = way;
-            key = INDOORS(shown);
+            film = view.films[way];
+            place = PLACE(shown);
             GoTo(view.exits[way]);
-            if(moved && way == AHEAD && key != INDOORS(shown)) {
-                Film(key);
+            if(moved && film)
+                Film(film);
+            if(place != PLACE(shown))
+                NewLoop();
+            if(film || place != PLACE(shown)) {
                 next = second = clock();
                 drawn = 0;
             }
         }
 
+        if(LoopFill() < 128)     /* a second and a half: there was no time to spare */
+            MoreLoop();
         if(!paused) {
             Walk();
             if(sound)
@@ -1332,6 +1491,7 @@ int main(void)
         }
     }
     StopLoad();
+    cbm_k_close(3);
     if(sound)
         SoundOff();
     UnhookIrq();

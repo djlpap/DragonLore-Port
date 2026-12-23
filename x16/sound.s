@@ -1,7 +1,8 @@
 ; sound.s - keeping VERA's audio FIFO fed, in the background.
 ;
-; Two sounds: the farm's own, a loop, and the farmer's step at a volume. They are
-; signed 8-bit samples in banked RAM (convert.py's SOUND.BIN). VERA interrupts when
+; Two sounds: the place's own, a loop, and the farmer's step at a volume. They are
+; signed 8-bit samples in banked RAM; the loop goes round and round LOOP_BANKS that
+; main.c keeps filling from the card (LoopAdd says how much; without it, silence). VERA interrupts when
 ; fewer than 1024 bytes are left (a tenth of a second); each time 128 more go in, a
 ; short enough job not to upset the swapping of the pictures.
 ;
@@ -13,8 +14,9 @@
 
         .export _SoundOn, _SoundOff, _StepSound, _HookIrq, _UnhookIrq, _StepLeft
         .export _ringFrom, _ringEnd, _filmLayer
+        .export _LoopReset, _LoopAdd, _LoopFill
         .export _filmOn, _filmWait, _filmDue, _filmShown, _filmLoaded, _filmMaps, _filmTiles
-        .export _loopBank, _loopEnd, _stepBank, _stepPage, _stepBlocks, _tableBank, _tablePage
+        .export _loopBank, _stepBank, _stepPage, _stepBlocks, _tableBank, _tablePage
 
 RAM_BANK   = $00
 IRQ_VECTOR = $0314
@@ -26,6 +28,7 @@ AUDIO_DATA = $9F3D
 L0_MAP     = $9F2E
 L0_TILE    = $9F2F
 AFLOW      = $08
+LOOP_BANKS = 12             ; as main.c and convert.py have it
 RATE       = 29             ; x 48828 / 128: 11063 a second. convert.py has it too
 
         .zeropage
@@ -33,8 +36,9 @@ loop:      .res 2
 step:      .res 2
 
         .bss
-_loopBank:   .res 1         ; its first bank; it ends with a bank's end or at loopEnd
-_loopEnd:    .res 3         ; the bank and address (low, high) after its last block
+_loopBank:   .res 1         ; its first bank
+read:        .res 2         ; how many 128s of it have been read from the card
+played:      .res 2         ; and played (both go round)
 _stepBank:   .res 1
 _stepPage:   .res 1
 _stepBlocks: .res 2         ; how many 128s it has
@@ -83,12 +87,47 @@ _UnhookIrq:
         plp
         rts
 
-_SoundOn:                   ; start the loop
+_LoopReset:                 ; nothing is read yet
+        php
+        sei
         lda _loopBank
         sta bankNow
         stz loop
         lda #$A0
         sta loop+1
+        stz read
+        stz read+1
+        stz played
+        stz played+1
+        plp
+        rts
+
+_LoopAdd:                   ; A more 128s are there
+        php
+        sei
+        clc
+        adc read
+        sta read
+        bcc :+
+        inc read+1
+:       plp
+        rts
+
+_LoopFill:                  ; how many are still to play
+        php
+        sei
+        sec
+        lda read
+        sbc played
+        tay
+        lda read+1
+        sbc played+1
+        tax
+        tya
+        plp
+        rts
+
+_SoundOn:
         stz blocks
         stz blocks+1
         lda #$FF
@@ -189,9 +228,21 @@ screen: lda _filmOn
 notMine:
         jmp (oldVector)
 
-Feed:   lda RAM_BANK
+silence:
+        stz AUDIO_DATA
+        iny
+        bpl silence
+        rts
+
+Feed:   ldy #0
+        lda played
+        cmp read
+        bne :+
+        lda played+1
+        cmp read+1
+        beq silence
+:       lda RAM_BANK
         pha
-        ldy #0
         lda blocks
         ora blocks+1
         bne both
@@ -245,31 +296,27 @@ put:    sta AUDIO_DATA
         lda _ringFrom
         sta stepNow
 
-next:   lda loop
+next:   inc played
+        bne :+
+        inc played+1
+:       lda loop
         eor #$80
         sta loop
         bne :+
         inc loop+1
-:       lda loop+1
+        lda loop+1
         cmp #$C0
         bcc :+
         lda #$A0
         sta loop+1
         inc bankNow
-:       lda bankNow         ; at its end?
-        cmp _loopEnd
-        bne :+
-        lda loop+1
-        cmp _loopEnd+2
-        bne :+
-        lda loop
-        cmp _loopEnd+1
-        bne :+
+        lda bankNow
+        sec
+        sbc _loopBank
+        cmp #LOOP_BANKS
+        bcc :+
         lda _loopBank
         sta bankNow
-        stz loop
-        lda #$A0
-        sta loop+1
 :       pla
         sta RAM_BANK
         rts

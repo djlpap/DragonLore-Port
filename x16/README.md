@@ -1,15 +1,16 @@
 # Dragon Lore on the Commander X16: a test
 
 An experiment, kept on its own branch: can an 8 MHz 65C02 with a VERA draw Dragon Lore as the PC does?
-It has the farm (`CAB1.KFG`) with the cabin on it: all 192 views, to turn and step between as in the game.
-Step forward at the cabin's door to go in or out, with the game's film of it. The farmer walks a round of the
+It has the farm (`CAB1.KFG`) with the cabin on it, and the places round it: out of the gate to the fork in the road
+(`CAB2`), from there to the dog's kennel (`NICH`) and past it the pasture (`PAT1`), or to the farm road (`RDOG`). They
+are 552 views, to turn and step between as in the game, with its films of the doors and roads between. The farmer walks a round of the
 middle of the farm, and you see him from wherever you stand: scaled by his distance, turned the right way, hidden by whatever is in front of him.
 
-You hear his footsteps, louder the nearer he is, over the farm's animals and background.
+You hear his footsteps, louder the nearer he is, over each place's own animals, background and music.
 
 When `TALK` shows, press T to talk to him: his head, voice and words as in the game, before the view in grey.
 
-There is no game here: no objects, the cabin isn't locked as it is when the game starts,
+There is no game here yet: no objects, no dog and no cow, the cabin isn't locked as it is when the game starts,
 and his round is made up for the test. What he says goes by what you have done for him, in the game; here
 each time you talk is the next thing, as if you had done it. It has been
 run on a real machine (before it had sound) as well as in the emulator, x16emu; the figures below are the
@@ -21,7 +22,7 @@ branch's history: one view that fitted a 512 KB machine, and the farm at 256 col
 ## Making it
 
 You need your own copy of the game, and Python 3 with numpy (`python3 -m pip install numpy`). One command makes
-everything from the first CD, in under a minute on most computers:
+everything from the first CD, in about two minutes on a computer with four cores:
 
 ```bash
 python3 convert.py /path/to/the/CD
@@ -36,12 +37,12 @@ py convert.py D:\
 It takes the CD's drive or folder, an image of it (`.iso` or `.bin`), the file `DRAGON1` that is on it, or a folder
 of files you took out of that. A second argument says where the result goes, `build` if there is none.
 
-`build` then has the program, `FARM.PRG`, with its `.BIN` files and the `VIEWS` directory, 12 MB in all. `FARM.PRG`
+`build` then has the program, `FARM.PRG`, with its `.BIN` and `.SND` files and a `PLACE` directory for each place, 32 MB in all. `FARM.PRG`
 has nothing of the game in it and can be passed on, as can the rest of this repository. **The other files are made of
 the game's pictures, sounds and words: keep them to yourself.** Whoever wants them can make them from their own CD.
 
 If some of the game's files are missing `convert.py` names them and leaves out what needs them: sounds are silent, a
-door without its film is a cut, and the farmer doesn't talk unless all he needs is there.
+door without its film is a cut, a place that isn't there can't be gone to, and the farmer doesn't talk unless all he needs is there.
 
 To change the program you also need [cc65](https://github.com/cc65/cc65): `make` builds `FARM.PRG`, and
 `make GAME=/path/to/the/CD` all of it.
@@ -84,9 +85,9 @@ The farmer is drawn into sprites, two sets of them, one shown while the other is
 
 ## Sound
 
-The PC game mixes recorded sounds, and so does this: signed 8-bit samples at 11 kHz (half the PC's rate), all
-in RAM. The farm has no music. Its background and animals are thrown by the game's own dice when the files are
-made, and mixed into a loop of 47 seconds. His two footsteps are mixed in as he walks, at a volume
+The PC game mixes recorded sounds, and so does this: signed 8-bit samples at 11 kHz (half the PC's rate). Each place's music, background and animals are thrown by the game's own dice when the files are
+made, and mixed into a loop of about 47 seconds. That is read from the card as it plays, up to 8.9 seconds ahead,
+and nothing else is read while it runs low. His two footsteps, which are in RAM, are mixed in as he walks, at a volume
 from the game's sum.
 
 VERA interrupts when its audio buffer is under a quarter full, and `sound.s` adds 128 samples. That touches
@@ -95,10 +96,12 @@ none of VERA's other registers, so it can cut in while the farmer is drawn or a 
 
 ## The films
 
-The PC's are 320x200, 51 pictures at 15 a second, and nearly all of the picture changes each time. Here they are
+The PC's are 320x200, 51 to 121 pictures at 15 to 20 a second, and nearly all of the picture changes each time. Here they are
 160x96, stretched to the same size on the screen: 240 tiles of 16 colours, with 12 palettes for the whole film.
 A picture is 7.6 KB. The KERNAL reads the card straight into VERA's memory at about 145 KB a second, quicker than
-into RAM, so all 51 are shown on time, with 13% to spare and the background still playing.
+into RAM, so all are shown on time at 15 a second, with 13% to spare. The card has no time for sound as well: a film's own
+is read beforehand, while you stand at the door, and the background plays on from RAM. If you go straight through
+the film starts up to 1.4 seconds late, else after a quarter of a second.
 
 They go where the farmer's sprites were: four pictures' room, so two or three are always in hand. The frame's
 interrupt shows them as they fall due. The view behind the door is put in VERA's other picture first, and is there
@@ -112,7 +115,7 @@ in the hidden picture's place and one where his sprites were. The game's lines u
 4840 different tiles: they stay in RAM. A picture takes 57% of its time at most.
 
 The words are 5 sprites, drawn by the converter in the game's letters. The voice comes from the card as it is
-played, through 32 KB of RAM: it can be 3 seconds ahead.
+played, through 64 KB of RAM: it can be 5.9 seconds ahead.
 
 ## Memory
 
@@ -120,9 +123,9 @@ played, through 32 KB of RAM: it can be 3 seconds ahead.
 |---|---|---|
 | His walk in 8 directions | 1432 KB | 730 KB |
 | A view, with its masks (the largest) | 96 KB | 64 KB |
-| Sound | none | 607 KB |
-| His head, and his voice's 32 KB | none | 216 KB |
-| Views in memory at a time | 6 | 7, or 16 without the sound |
+| Sound: his steps, and what is ahead of the card | none | 216 KB |
+| His head | none | 184 KB |
+| Views in memory at a time | 6 | 14 |
 
 The views fill whatever RAM is left. In the time left over between his steps the program reads the ones you could
 go to next, then the ones next to those. Six are enough to turn without waiting, so that is
