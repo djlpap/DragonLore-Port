@@ -25,6 +25,8 @@
  *
  * What lies in a view is drawn over its picture's tiles. You can take it, and look in your satchel.
  *
+ * What is seldom needed (the start, the satchel, the menu for saved games) is not in memory all the time: OverIn().
+ *
  * All of it goes with the mouse, whose cursor shows what a click would do, or with keys.
  *
  * What is heard in a place comes from the card as it plays, and goes to VERA in the background (sound.s).
@@ -39,6 +41,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
 
@@ -63,7 +66,7 @@
 #define L0_TILE    0x9F2F
 
 /* ---- What convert.py's SCENE.BIN says of all the other files. scene() there has the same. */
-#define VERSION     6
+#define VERSION     7
 #define MAX_FRAMES  90
 #define MAX_HEADS   45
 #define MAX_LINES   16
@@ -104,6 +107,8 @@ static struct {
     uint8_t bowl;                /* the object the farmer wants (255: the doors are all open, and he says all he can) */
     uint8_t rope, gifts[2];      /* what the cow is led with, what he gives you for her */
     uint8_t ledBank;             /* the mask of the cow led along */
+    uint8_t whistle;             /* the object the dog on the road goes away for (255: there is no way on there) */
+    uint8_t wear[MAX_OBJECTS];   /* which of your places a thing is worn at: HAND and so on. 255: none */
     uint8_t cursorFirst[CURSORS], cursorCount[CURSORS];      /* their pictures, 5 a bank */
     uint8_t steps, talks;
     uint8_t stepFrame[4], stepBanks[4], stepPages[4], stepSize[4];
@@ -125,9 +130,13 @@ typedef struct {                 /* the start of dog.bin */
 /* A view is its place x 256 + its number there. */
 #define PLACE(v) ((uint8_t)((v) >> 8))
 #define KENNEL 2                 /* where he can be fed */
-#define DOGS(v) (scene.dogSlots != 255 && (PLACE(v) == KENNEL || PLACE(v) == KENNEL + 1))
+#define ROAD   3                 /* where the other is, till you use the whistle */
+#define DOGS(v) (scene.dogSlots != 255 && (PLACE(v) == KENNEL || (PLACE(v) == ROAD && !whistled)))
 #define SHUT 0x8000u             /* in an exit: till he is, */
-#define LOCKED 0x4000u           /* and till the farmer has his bowl */
+#define LOCKED 0x4000u           /* till the farmer has his bowl, */
+#define BARRED 0x2000u           /* and till the road is free */
+#define VIEW(v) ((v) & 0x1FFF)
+#define WHISTLE_FILM 218
 #define DOG_FILM 254
 #define BOWL_FILM 206
 #define PASTURE 4                /* where he wants his cow */
@@ -264,10 +273,35 @@ static struct {
 #define RECORD_BANK 4            /* the bank of a view that it is in, and the map and colours */
 #define RECORD_EXITS 7           /* where in it exits[] is */
 
+/* ---- What a saved game is of. */
+typedef struct {
+    char magic[2];               /* "DS" */
+    uint8_t version, objects;    /* SAVE_VERSION, scene.objects */
+    uint16_t at;                 /* view */
+    uint8_t talked;              /* which of the farmer's talks is next: see Talk() */
+    uint8_t cow;                 /* where she is: ON_ROAD and so on */
+    uint8_t dogFed;              /* 1: and on his way, 2: and there */
+    uint8_t whistled;            /* the other is gone */
+    uint8_t taken[MAX_OBJECTS];  /* an object by its number in OBJECTS.BIN; else it is where it lay */
+    uint8_t satchel[20], held;   /* object + 1, 0: none */
+    uint8_t worn[5];             /* the same */
+} Game;
+#define SAVE_VERSION 1
+static Game game;
+#define shown    game.at
+#define talked   game.talked
+#define cow      game.cow
+#define dogFed   game.dogFed
+#define whistled game.whistled
+#define taken    game.taken
+#define satchel  game.satchel
+#define held     game.held
+#define worn     game.worn
+enum { HAND, ARM, HEAD_ON, LEGS, BODY_ON };  /* what you wear, as the PC game has it */
+
 static uint16_t slotView[MAX_SLOTS];  /* 0: empty */
 static uint16_t slotUsed[MAX_SLOTS];
 static uint16_t uses;
-static uint16_t shown;           /* view */
 static uint16_t loading;         /* view being read, 0 none */
 static uint8_t loadSlot, loadBank;
 static uint8_t picture;          /* which of VERA's two is shown */
@@ -290,11 +324,9 @@ static uint16_t setEnd;
 static uint8_t top = 200, topShown = 200;    /* his first row */
 static uint8_t paused, flatOut, hud = 1, sound = 1;
 static uint8_t fps;
-static uint8_t canTalk;          /* 1: he is near enough to talk, 2: he or the dog to be given what you hold, 3: the rope to be used */
-static uint8_t talked;           /* which of his talks is next: see Talk() */
+static uint8_t canTalk;          /* 1: he is near enough to talk, 2: he or the dog to be given what you hold, 3: the rope to be used, 4: the whistle */
 #define bowlGiven (talked > 2)
-static uint8_t cow;              /* where she is: */
-enum { ON_ROAD, LED, LOOSE, TIED };          /* led along by you, in the pasture, tied to the post there */
+enum { ON_ROAD, LED, LOOSE, TIED };          /* where the cow is: led along by you, in the pasture, tied to the post there */
 static uint8_t bodyLeft, bodyTop, bodyRight, bodyBottom;     /* where he is on the screen (/ 2, and not) */
 
 /* ---- The mouse. */
@@ -306,7 +338,6 @@ static uint8_t inSatchel;
 
 /* ---- The dog. */
 static int16_t dogX, dogZ;
-static uint8_t dogFed;           /* 1: and on his way, 2: and there */
 static uint8_t dogFrame;         /* 0-39 */
 #define DOG_FRAMES 40
 
@@ -319,8 +350,6 @@ static uint8_t *guestTo;
 static uint8_t firstSlot;        /* the first that is the views' */
 
 /* ---- Objects, by their number in OBJECTS.BIN. */
-static uint8_t taken[MAX_OBJECTS];           /* else it is where it lay */
-static uint8_t satchel[20], held;            /* object + 1, 0: none */
 static uint8_t chosen;           /* the thing of this view to take, 0xFF none */
 static uint8_t pickNew;          /* to be shown */
 
@@ -376,9 +405,9 @@ static uint8_t Wanted(uint16_t v)
 
 static void Want(uint16_t v)
 {
-    if((v & SHUT && !dogFed) || (v & LOCKED && !bowlGiven))
+    if((v & SHUT && !dogFed) || (v & LOCKED && !bowlGiven) || (v & BARRED && !whistled))
         return;
-    v &= ~(SHUT | LOCKED);
+    v = VIEW(v);
     if(v && wants < scene.slots - firstSlot - 1 && !Wanted(v))     /* (one is always free to replace) */
         want[wants++] = v;
 }
@@ -588,7 +617,7 @@ static void LoadMore(void)
     }
 }
 
-static void MakeTables(const uint8_t *from);
+static void Tables(void);
 
 static void CloseGuest(void)
 {
@@ -602,7 +631,7 @@ static void NewGuest(void)
     uint8_t i;
     uint8_t who = PLACE(shown) ? guest : HEAD;
 
-    if(DOGS(shown) && (PLACE(shown) != KENNEL || dogFed != 2))       /* (the kennel's: till he is gone) */
+    if(DOGS(shown))
         who = DOG;
     if(who == guest)
         return;
@@ -619,7 +648,7 @@ static void NewGuest(void)
         settled = 0;
     } else {
         firstSlot = 0;
-        MakeTables(scene.farmer.sets[0]);
+        Tables();
         if(!scene.talks) {
             guestBanks = 255;
             return;
@@ -650,7 +679,7 @@ static void MoreGuest(void)
             POKE(BANK_REG, scene.headBank);
             for(i = 0; i < sizeof dog; i++)
                 ((uint8_t *)&dog)[i] = ((uint8_t *)0xA000)[i];
-            MakeTables(dog.cast.sets[0]);
+            Tables();
         }
     }
     if(end || !n) {
@@ -683,12 +712,14 @@ static void Prefetch(void)
         return;
     }
     film = view.films[AHEAD];
-    if(film && SlotOf(view.exits[AHEAD] & ~(SHUT | LOCKED)) == 0xFF)
+    if(film && SlotOf(VIEW(view.exits[AHEAD])) == 0xFF)
         film = 0;
     if(canTalk == 2 && held == scene.bone + 1)
         film = DOG_FILM;
     if(canTalk == 3)
         film = view.spot[0].film;
+    if(canTalk == 4)
+        film = WHISTLE_FILM;
     if(film && filmHeard != film) {
         StartFilmSound(film);
         return;
@@ -1086,6 +1117,9 @@ static void WalkDog(void)
     if(PLACE(shown) != KENNEL || !dogFed) {
         dogX = to[0];
         dogZ = to[1];
+    } else if(dogFed == 2) {     /* (you may have been where the other is) */
+        dogX = to[4];
+        dogZ = to[5];
     } else if(dogFed == 1) {
         dogZ += scene.dogSpeed;
         if(dogZ >= to[5]) {
@@ -1399,7 +1433,9 @@ static uint16_t Open(uint16_t v)
         return 0;
     if(v & SHUT && dogFed != 2 && !(dogFed && dogZ > scene.dogPoints[0][1][1] + 1000))   /* he is out of the way? */
         return 0;
-    return v & ~(SHUT | LOCKED);
+    if(v & BARRED && !whistled)
+        return 0;
+    return VIEW(v);
 }
 
 /* What the mouse is on, in the order of the PC game: `over`, and which; and its cursor. */
@@ -1417,7 +1453,7 @@ static void Look(void)
     if(ON_BAG && scene.objects) {
         over = THE_BAG;
         n = BAG;
-    } else if(canTalk && canTalk != 3 && x >= bodyLeft && x <= bodyRight && y >= bodyTop && y <= bodyBottom && x >= 16 && x < 144) {
+    } else if(canTalk && canTalk != 3 && spriteCount && x >= bodyLeft && x <= bodyRight && y >= bodyTop && y <= bodyBottom && x >= 16 && x < 144) {
         /* (at the sides you turn, whoever is there) */
         over = SOMEONE;
         n = TALK;
@@ -1474,6 +1510,7 @@ static void Hud(void)
 {
     static const uint8_t words[16] = {13, 14, 15, 16, 13, 14, 15, 16, 19, 20, 21, 17, 22, 12, 17, 9};
     uint8_t i;
+    uint8_t word = canTalk == 4 ? 3 : canTalk;
 
     HudSprite(0, fps / 10, 4, 4, hud);
     HudSprite(1, fps % 10, 11, 4, hud);
@@ -1481,7 +1518,7 @@ static void Hud(void)
     HudSprite(3, 11, 29, 4, hud);
     HudSprite(4, 12, 36, 4, hud);
     for(i = 0; i < 4; i++)
-        HudSprite(5 + i, words[canTalk * 4 + i], 54 + i * 7, 4, canTalk && canTalk + i != 6);
+        HudSprite(5 + i, words[word * 4 + i], 54 + i * 7, 4, word && word + i != 6);
 }
 
 static void AllHud(void)         /* after they were all hidden */
@@ -1718,6 +1755,26 @@ static void MakeGrey(void)
     }
 }
 
+/* What is on the screen makes way, but for the picture, which turns grey; and it all comes back. */
+static void Grey(void)
+{
+    StopLoad();
+    MakeGrey();
+    NoFarmer();
+    srcBank = scene.filmBank;
+    VramAt(1, 0xFA00 + 64 * 2);
+    CopyPalettes();
+    HideSprites(CURSOR, HUD + HUD_SPRITES);
+    canTalk = 0;
+}
+
+static void UnGrey(void)
+{
+    srcBank = scene.slotBank + SlotOf(shown) * scene.slotBanks + RECORD_BANK;
+    VramAt(1, 0xFA00 + 64 * 2);
+    CopyPalettes();
+}
+
 /* The two heads' maps: the tiles' numbers, and the empty one around. */
 static void HeadMaps(void)
 {
@@ -1876,14 +1933,7 @@ static void Talk(uint8_t n)
 {
     uint8_t i, first;
 
-    StopLoad();
-    MakeGrey();
-    NoFarmer();
-    srcBank = scene.filmBank;
-    VramAt(1, 0xFA00 + 64 * 2);
-    CopyPalettes();
-    HideSprites(CURSOR, HUD + HUD_SPRITES);
-    canTalk = 0;
+    Grey();
     filmMaps[0] = filmMaps[2] = picture ? 0x08000 >> 9 : 0x11000 >> 9;       /* the hidden picture's */
     filmTiles[0] = filmTiles[2] = picture ? 0 : 0x9000 >> 11 << 2;
     filmMaps[1] = filmMaps[3] = (0x10000 + HEAD_MAP) >> 9;
@@ -1900,17 +1950,55 @@ static void Talk(uint8_t n)
 
     waitvsync();
     POKE(DC_VIDEO, PEEK(DC_VIDEO) & ~0x20);
-    srcBank = scene.slotBank + SlotOf(shown) * scene.slotBanks + RECORD_BANK;
-    VramAt(1, 0xFA00 + 64 * 2);
-    CopyPalettes();
+    UnGrey();
     LowColours(0xA080);
     LastRow(!picture);           /* (his head was there) */
     AllHud();
 }
 
+/* ---- What is seldom needed is kept behind what is in FILM_BANK, and copied to where it runs when it is: OVER, which
+ * otherwise has CopyFrame's tables. (It can't run in its bank, as it needs others.) farm.cfg puts it there. */
+#define OVER      ((uint8_t *)0x0900)
+#define OVER_SIZE 4096
+#define OVER_AT   0xB000u
+
+static void OverIn(void)         /* Tables() after it */
+{
+    POKE(BANK_REG, scene.filmBank);
+    memcpy(OVER, (void *)OVER_AT, OVER_SIZE);
+}
+
+/* For CopyFrame: the colours of a byte's two pixels, for each of the 8 sets of whoever is drawn. */
+static void Tables(void)
+{
+    const uint8_t *from = guest == DOG && guestBanks ? dog.cast.sets[0] : scene.farmer.sets[0];
+    uint8_t *to = OVER;
+    uint8_t n;
+    uint8_t i;
+
+    setPage = (uint16_t)OVER >> 8;
+    for(n = 0; n < 8; n++) {
+        i = 0;
+        do {
+            to[i] = from[i >> 4];
+            to[i + 256] = from[i & 15];
+        } while(++i);
+        to += 512;
+        from += 16;
+    }
+}
+
 /* ---- The satchel: the view in grey, you, and 20 places. As in the PC game you take a thing in your hand from
- * its place, or put what you hold there. */
+ * its place, or put what you hold there, or on you: then you wear it. */
 #define SATCHEL_SPRITES 40       /* what you hold, the frame, the name (4), the places, you (6) */
+#define YOU 20                   /* `at`, from here on: a place of yours */
+#define HOLD_WHISTLE (held == scene.whistle + 1 && PLACE(shown) == ROAD && !whistled)
+
+#pragma code-name(push, "OVER")
+#pragma rodata-name(push, "OVER")
+
+static const uint8_t yours[5][5] = {         /* x, y, w, h, which */
+    {52, 12, 30, 31, HEAD_ON}, {48, 44, 40, 44, BODY_ON}, {48, 90, 42, 53, LEGS}, {89, 43, 28, 50, HAND}, {12, 43, 35, 54, ARM}};
 
 static void Place(uint8_t i)
 {
@@ -1922,30 +2010,95 @@ static void Place(uint8_t i)
 
 static void Frame(uint8_t i)     /* place i is the one chosen */
 {
-    uint16_t x = 108 + (i & 3) * 50;
-    uint8_t y = (i >> 2) * 40;
+    uint16_t x;
+    uint8_t y, there;
 
+    if(i < YOU) {
+        x = 108 + (i & 3) * 50;
+        y = (i >> 2) * 40;
+        there = satchel[i];
+    } else {
+        i -= YOU;
+        x = (yours[i][0] + yours[i][2] / 2 - 32) & 0x3FF;
+        y = yours[i][1] + yours[i][3] / 2 - 20;
+        there = worn[yours[i][4]];
+    }
     if(held)
         ObjectTo(1, LARGE_AT, held - 1, 0, 32);
-    Sprite(SATCHEL_SPRITES, EIGHT | BLOCK(1, LARGE_AT), x + 6, y + 10, WIDE, held && !pointing);
+    Sprite(SATCHEL_SPRITES, EIGHT | BLOCK(1, LARGE_AT), (x + 6) & 0x3FF, y + 10, WIDE, held && !pointing);
     Sprite(SATCHEL_SPRITES + 1, BLOCK(1, BOX_AT), x, y, 0xF0, 1);
-    Name(SATCHEL_SPRITES + 2, 4, 184, held ? held : satchel[i]);
+    Name(SATCHEL_SPRITES + 2, 4, 184, held ? held : there);
 }
 
-static void Satchel(void)        /* (its corner, or the right button, closes it too) */
+/* You, in the hidden picture's place, with what you wear, in the PC game's order. */
+static void Dress(void)
+{
+    static const uint8_t order[5] = {LEGS, BODY_ON, HAND, HEAD_ON, ARM};
+    static char name[] = "worn00.bin";
+    static uint8_t i, n, r, c, x, y;
+    static uint16_t to;
+    static uint8_t *p;
+
+    Load("figure.bin", 2, picture ? 0 : 0x9000);
+    filmHeard = 0;               /* (its place is used for them) */
+    for(i = 0; i < 5; i++) {
+        n = worn[order[i]];
+        if(n)
+            --n;
+        else if(order[i] == HAND)
+            n = scene.objects;   /* a bare one */
+        else
+            continue;
+        name[4] = '0' + n / 10;
+        name[5] = '0' + n % 10;
+        POKE(BANK_REG, scene.voiceBank);
+        p = (uint8_t *)0xA000;
+        p[3] = 0;
+        Load(name, 0, 0xA000);
+        POKE(BANK_REG, scene.voiceBank);
+        n = p[2];
+        r = p[3];
+        y = p[1];
+        for(p += 4; r; --r, ++y) {
+            x = PEEK(0xA000);
+            for(c = n; c; --c, ++x) {
+                if(c == n || !(x & 63)) {    /* the next sprite */
+                    to = picture ? 0 : 0x9000;
+                    to += (uint16_t)((y >> 6) * 2 + (x >> 6)) << 12;
+                    to += (uint16_t)(y & 63) << 6 | (x & 63);
+                    VramAt(0, to);
+                }
+                if(*p)
+                    POKE(VERA_DATA0, *p);
+                else
+                    PEEK(VERA_DATA0);
+                ++p;
+            }
+        }
+    }
+}
+
+/* What you hold goes to place `k` of yours, or what is there comes to your hand. 0: it can't. */
+static uint8_t Wear(uint8_t k)
+{
+    uint8_t was = worn[k];
+
+    if(held ? scene.wear[held - 1] != k || (was && k != HAND) : !was)
+        return 0;
+    worn[k] = held;
+    held = was;
+    Dress();
+    return 1;
+}
+
+static uint8_t Satchel(void)     /* (its corner, or the right button, closes it too.) 1: you use the whistle */
 {
     static uint8_t at;
     uint8_t i, k, key, was;
+    uint8_t use = 0;
 
-    StopLoad();
-    MakeGrey();
-    NoFarmer();
-    srcBank = scene.filmBank;
-    VramAt(1, 0xFA00 + 64 * 2);
-    CopyPalettes();
-    HideSprites(CURSOR, HUD + HUD_SPRITES);
-    canTalk = 0;
-    Load("figure.bin", 2, picture ? 0 : 0x9000);     /* in the hidden picture's place */
+    Grey();
+    Dress();
     VramAt(1, BOX_AT);           /* 48 x 38 of it */
     for(i = 0; i < 64; i++)
         for(k = 0; k < 32; k++)
@@ -1975,33 +2128,234 @@ static void Satchel(void)        /* (its corner, or the right button, closes it 
         if(key == 'i' || key == 'q' || key == 0x1B || key == 0x03)
             break;
         i = at;
-        if(key == 0x9D && (at & 3))      --at;
-        if(key == 0x1D && (at & 3) != 3) ++at;
-        if(key == 0x91 && at > 3)        at -= 4;
-        if(key == 0x11 && at < 16)       at += 4;
-        if(pointing && mouseX >= 108 && mouseX < 308) {
-            at = (uint8_t)(mouseX - 108) / 50 + mouseY / 40 * 4;
-            if(mouseHit)
-                key = 'g';
+        if(at >= YOU) {          /* the arrow keys */
+            if(key == 0x1D)              at = 0;
+            if(key == 0x91 && at > YOU)  --at;
+            if(key == 0x11 && at < YOU + 4) ++at;
+        } else {
+            if(key == 0x9D)              at = at & 3 ? at - 1 : YOU;
+            if(key == 0x1D && (at & 3) != 3) ++at;
+            if(key == 0x91 && at > 3)    at -= 4;
+            if(key == 0x11 && at < 16)   at += 4;
         }
+        if(pointing) {
+            k = 0xFF;
+            if(mouseX >= 120) {
+                k = (mouseX - 120) / 50;
+                if(k > 3)
+                    k = 3;
+                k += mouseY / 40 * 4;
+                if(k > 19)
+                    k = 19;
+            } else {
+                for(was = 0; was < 5; was++)
+                    if((uint8_t)(mouseX - yours[was][0]) <= yours[was][2] && (uint8_t)(mouseY - yours[was][1]) <= yours[was][3]) {
+                        k = YOU + was;
+                        break;
+                    }
+            }
+            if(k != 0xFF) {
+                at = k;
+                if(mouseHit)
+                    key = 'g';
+            }
+        }
+        k = 0;
+        if(key == 'e' && held && scene.wear[held - 1] != 255)
+            k = Wear(scene.wear[held - 1]);
         if(key == 'g' || key == 0x0D || key == ' ') {
-            i = held;
-            held = satchel[at];
-            satchel[at] = i;
-            Place(at);
-            Held();
-            i = 0xFF;
+            if(at == YOU && HOLD_WHISTLE) {  /* as you use any thing on yourself */
+                use = 1;
+                break;
+            }
+            if(at >= YOU) {
+                k = Wear(yours[at - YOU][4]);
+            } else {
+                k = held;
+                held = satchel[at];
+                satchel[at] = k;
+                Place(at);
+                k = 1;
+            }
         }
-        if(i != at)
+        if(k)
+            Held();
+        if(k || i != at)
             Frame(at);
     }
     inSatchel = 0;
     waitvsync();
     HideSprites(SATCHEL_SPRITES, SATCHEL_SPRITES + 32);
-    srcBank = scene.slotBank + SlotOf(shown) * scene.slotBanks + RECORD_BANK;
-    VramAt(1, 0xFA00 + 64 * 2);
-    CopyPalettes();
+    UnGrey();
+    return use;
+}
+
+#pragma rodata-name(pop)
+#pragma code-name(pop)
+
+/* ---- Saved games: SAVE1.BIN to SAVE4.BIN on the card, each what `game` was, and the menu for them. */
+static struct {
+    uint16_t at;                 /* (the KERNAL puts it there) */
+    Game game;
+} file;
+
+static uint8_t ReadGame(uint8_t i)           /* into `file`. 0: there is none */
+{
+    static char name[] = "save1.bin";
+
+    name[4] = '1' + i;
+    file.game.magic[0] = 0;
+    Load(name, 0, (uint16_t)&file);
+    return file.game.magic[0] == 'd' && file.game.magic[1] == 's' && file.game.version == SAVE_VERSION &&
+           file.game.objects == scene.objects;
+}
+
+static uint8_t WriteGame(uint8_t i)          /* 0: it isn't there when read again */
+{
+    static char name[] = "@:save1.bin";      /* (@: in place of the one before) */
+
+    name[6] = '1' + i;
+    game.magic[0] = 'd';
+    game.magic[1] = 's';
+    game.version = SAVE_VERSION;
+    game.objects = scene.objects;
+    cbm_k_setlfs(1, 8, 1);
+    cbm_k_setnam(name);
+    cbm_k_save((uint16_t)&game, (uint16_t)(&game + 1));
+    return ReadGame(i) && !memcmp(&file.game, &game, sizeof game);
+}
+
+enum { SAVE_WORD = 4, LOAD_WORD, BACK_WORD, QUIT_WORD, EMPTY_WORD, FAILED_WORD, PLACE_WORDS };      /* of MENU.BIN, 1 KB each */
+#define ROWS_AT 28
+
+static void Word(uint8_t n, uint8_t word, uint16_t x, uint8_t y, uint8_t bright)
+{
+    Sprite(SATCHEL_SPRITES + n, BLOCK(1, SETS_AT) + word * 32, x, y, 0x70 | !bright, 1);
+}
+
+static void Where(uint8_t i, uint8_t word)   /* what is said of game i */
+{
+    Word(8 + i * 2, word, 80, ROWS_AT + i * 32, 0);
+    Sprite(SATCHEL_SPRITES + 9 + i * 2, BLOCK(1, SETS_AT) + word * 32 + 16, 144, ROWS_AT + i * 32, 0x71, 1);
+}
+
+#pragma code-name(push, "OVER")
+#pragma rodata-name(push, "OVER")
+
+/* What you choose: 0 to go on, 1 to stop, 2 the game in `file`. */
+static uint8_t Menu(void)
+{
+    static uint8_t at = 8;       /* a row's save and load, and so on; then back, quit */
+    uint8_t i, k, key, result;
+    uint8_t hand = held;
+
+    Grey();
+    Load("menu.bin", 3, SETS_AT);
+    VramAt(1, 0xFA00 + 17 * 2);  /* colours 17-19, which nobody needs now: the words that aren't chosen */
+    for(i = 0; i < 3; i++) {
+        POKE(VERA_DATA0, i == 2 ? 0xBB : 0);
+        POKE(VERA_DATA0, i == 2 ? 0x0B : 0);
+    }
+    for(i = 0; i < 4; i++) {
+        Word(16 + i, i, 16, ROWS_AT + i * 32, 0);
+        Where(i, ReadGame(i) ? PLACE_WORDS + PLACE(file.game.at) : EMPTY_WORD);
+    }
+    k = 0xFF;
+    held = 0;                    /* (what you hold would be in the way) */
+    Held();
+    for(;;) {
+        if(k != at)
+            for(i = 0; i < 10; i++)
+                Word(i < 8 ? i : i + 12, i < 8 ? SAVE_WORD + (i & 1) : BACK_WORD + (i & 1), i & 1 ? 268 : 216,
+                     ROWS_AT + (i >> 1) * 32, i == at);
+        k = at;
+        waitvsync();
+        MoreLoop();
+        key = cbm_k_getin();
+        if(key)
+            KeysNow();
+        Mouse();
+        Cursor(PLAIN);
+        result = 0;
+        if(mouseHit == 2 || key == 0x1B || key == 'm')
+            break;
+        if(key == 0x9D || key == 0x1D) at ^= 1;
+        if(key == 0x91 && at > 1)      at -= 2;
+        if(key == 0x11 && at < 8)      at += 2;
+        if(pointing && mouseX >= 208 && mouseY >= ROWS_AT - 8) {
+            i = (uint8_t)(mouseY - (ROWS_AT - 8)) >> 5;
+            if(i < 5) {
+                at = i * 2 + (mouseX >= 260);
+                if(mouseHit)
+                    key = 0x0D;
+            }
+        }
+        if(key != 0x0D && key != ' ')
+            continue;
+        i = at >> 1;
+        if(i == 4) {
+            result = at & 1;
+            break;
+        }
+        if(at & 1) {
+            result = 2;
+            if(ReadGame(i))
+                break;
+        } else {
+            held = hand;
+            Where(i, WriteGame(i) ? PLACE_WORDS + PLACE(shown) : FAILED_WORD);
+            held = 0;
+        }
+    }
+    held = hand;
+    waitvsync();
+    HideSprites(SATCHEL_SPRITES, SATCHEL_SPRITES + 22);
+    Load("pal.bin", 3, 0xFA00);
+    UnGrey();
+    return result;
+}
+#pragma rodata-name(pop)
+#pragma code-name(pop)
+
+static void Trade(void)          /* the game in `file` for this one */
+{
+    uint8_t i, k;
+
+    for(i = 0; i < sizeof game; i++) {
+        k = ((uint8_t *)&game)[i];
+        ((uint8_t *)&game)[i] = ((uint8_t *)&file.game)[i];
+        ((uint8_t *)&file.game)[i] = k;
+    }
+}
+
+/* The menu. 1: you want to stop. */
+static uint8_t Saved(void)
+{
+    uint8_t i;
+
+    OverIn();
+    i = Menu();
+    Tables();
+    if(i == 2) {
+        Trade();
+        for(i = 0; i < scene.slots; i++)     /* (a view may be where a dog has to be) */
+            slotView[i] = 0;
+        GoTo(shown);
+        if(!moved) {             /* it isn't there */
+            Trade();
+            GoTo(shown);
+        }
+        if(dogFed == 1)
+            dogFed = 2;          /* he has arrived */
+        actor = scene.homes[scene.bowl != 255 && bowlGiven];
+        frame = dogFrame = 0;
+        lastWay = LEFT;
+        NewLoop();
+        NewGuest();
+        i = 0;
+    }
     AllHud();
+    return i;
 }
 
 static void Keep(uint8_t object)
@@ -2064,10 +2418,23 @@ static void Speak(void)
 
 /* The rope is for the cow, and with her in the pasture for the post there. What else you hold is for the dog, if it is
  * his bone. Else nothing comes of it. The farmer gets his bowl, and takes you to the cabin, which he opens. */
+static void Whistle(void)        /* wherever you are on the road; it is gone then too, and so is he */
+{
+    held = 0;
+    whistled = 1;
+    canTalk = 0;
+    GoTo(shown);
+    Film(WHISTLE_FILM);
+}
+
 static void Give(void)
 {
     uint8_t film;
 
+    if(canTalk == 4) {
+        Whistle();
+        return;
+    }
     if(canTalk == 3) {
         film = view.spot[0].film;
         if(cow == LOOSE)
@@ -2098,8 +2465,8 @@ static void Give(void)
     Film(DOG_FILM);
 }
 
-/* Someone on the screen, and near enough: 1 to talk to, 2 to be given what you hold. 3: something here for the rope. (scene.bowl + 1 is 256 if there
- * is none.) */
+/* Someone on the screen, and near enough: 1 to talk to, 2 to be given what you hold. 3: something here for the rope,
+ * 4: it is the whistle. (scene.bowl + 1 is 256 if there is none.) */
 static uint8_t Near(void)
 {
     int16_t dx, dz;
@@ -2107,6 +2474,8 @@ static uint8_t Near(void)
 
     if(held == scene.rope + 1 && view.spot[0].cursor == ROPED && view.spot[0].to >> cow & 1)
         return 3;
+    if(HOLD_WHISTLE)
+        return 4;
     if(!spriteCount)
         return 0;
     if(dogs ? !held || dogFed || PLACE(shown) != KENNEL : !scene.talks || guest != HEAD || guestBanks != 255)
@@ -2117,26 +2486,8 @@ static uint8_t Near(void)
         1 + (dogs || (held == scene.bowl + 1 && !bowlGiven)) : 0;
 }
 
-/* For CopyFrame: the colours of a byte's two pixels, for each of the 8 sets. */
-static void MakeTables(const uint8_t *from)
-{
-    static uint8_t space[4096 + 255];
-    uint8_t *to = (uint8_t *)(((uint16_t)space + 255) & 0xFF00);
-    uint8_t n;
-    uint8_t i;
-
-    setPage = (uint16_t)to >> 8;
-    for(n = 0; n < 8; n++) {
-        i = 0;
-        do {
-            to[i] = from[i >> 4];
-            to[i + 256] = from[i & 15];
-        } while(++i);
-        to += 512;
-        from += 16;
-    }
-}
-
+#pragma code-name(push, "OVER")
+#pragma rodata-name(push, "OVER")
 static uint8_t SetUp(void)
 {
     uint8_t v[4];
@@ -2164,6 +2515,8 @@ static uint8_t SetUp(void)
         headFirst[i] = scene.headFirst[i];
         headCount[i] = scene.headCount[i];
     }
+    POKE(BANK_REG, scene.filmBank);          /* this, for OverIn() */
+    memcpy((void *)OVER_AT, OVER, OVER_SIZE);
     printf("\nloading the farmer...\n");
     POKE(BANK_REG, 1);
     Load("anim.bin", 0, 0xA000);
@@ -2209,7 +2562,6 @@ static uint8_t SetUp(void)
     }
     Load("font.bin", 3, FONT);
     Load("pal.bin", 3, 0xFA00);
-    MakeTables(scene.farmer.sets[0]);
     guest = HEAD;
     guestBanks = 255;
     POKE(VERA_CTRL, 0);
@@ -2224,13 +2576,10 @@ static uint8_t SetUp(void)
     VramAt(1, 0xFC06);           /* the KERNAL's: empty, behind all, and on, or it puts it in front */
     POKE(VERA_DATA0, 0x04);
     MouseOn();
-    GoTo(scene.startView);
-    Draw();
-    waitvsync();
-    Swap();
-    POKE(DC_VIDEO, (PEEK(DC_VIDEO) & 0x0F) | 0x50);
     return 1;
 }
+#pragma rodata-name(pop)
+#pragma code-name(pop)
 
 #ifdef TEST
 #include "test.h"
@@ -2261,6 +2610,12 @@ int main(void)
 
     if(!SetUp())
         return 1;
+    Tables();
+    GoTo(scene.startView);
+    Draw();
+    waitvsync();
+    Swap();
+    POKE(DC_VIDEO, (PEEK(DC_VIDEO) & 0x0F) | 0x50);
 #ifdef TEST
     Test();
 #endif
@@ -2274,7 +2629,9 @@ int main(void)
         if(key)
             KeysNow();
         to = hand = 0;
-        if(mouseHit == 2 || (mouseHit && over == THE_BAG)) {
+        if(mouseHit == 2 && ON_BAG) {
+            key = 'm';
+        } else if(mouseHit == 2 || (mouseHit && over == THE_BAG)) {
             key = 'i';
         } else if(mouseHit) {
             if(over == SOMEONE)
@@ -2293,7 +2650,7 @@ int main(void)
             }
         }
         mouseHit = 0;
-        if(key == 'q' || key == 0x1B || key == 0x03)
+        if(key == 'q' || key == 0x03)
             break;
         if(key == ' ')  paused ^= 1;
         if(key == 'f')  flatOut ^= 1;
@@ -2311,8 +2668,19 @@ int main(void)
             else if(key == 0x09)
                 NextThing();
         }
+        if((key == 'm' || key == 0x1B) && scene.objects) {
+            if(Saved())
+                break;
+            next = second = clock();
+            drawn = 0;
+        }
         if(key == 'i' && scene.objects) {
-            Satchel();
+            OverIn();
+            hand = Satchel();
+            Tables();
+            AllHud();
+            if(hand)
+                Whistle();
             next = second = clock();
             drawn = 0;
         }

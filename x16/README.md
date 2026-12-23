@@ -2,8 +2,8 @@
 
 An experiment, kept on its own branch: can an 8 MHz 65C02 with a VERA draw Dragon Lore as the PC does?
 It has the farm (`CAB1.KFG`) with the cabin on it, and the places round it: out of the gate to the fork in the road
-(`CAB2`), from there to the dog's kennel (`NICH`) and past it the pasture (`PAT1`), or to the farm road (`RDOG`). They
-are 664 views, to turn and step between as in the game, with its films of the doors and roads between. The farmer stands
+(`CAB2`), from there to the dog's kennel (`NICH`) and past it the pasture (`PAT1`), or to the farm road (`RDOG`), and beyond that the standing stones (`DOL1`). They
+are 696 views, to turn and step between as in the game, with its films of the doors and roads between. The farmer stands
 where he does there, at his work beside the cabin's door, and you see him from wherever you stand: scaled by his distance, hidden by whatever is in front of him.
 
 You hear him, louder the nearer he is, over each place's own animals, background and music.
@@ -25,10 +25,12 @@ game's film, and from then on he is inside. There, close to you, he takes a step
 
 Next he wants his cow in the pasture. She is by the farm road. Take the rope from the cabin, hold it, and where `USE` shows click her or press G: she
 comes along beside you, wherever you go. In the pasture tie her to the tree with the same rope. If you leave before you have, she goes back to where she was.
-Then the farmer has more to say, and two things to give you, which you find in your satchel.
+Then the farmer has more to say, and two things to give you, which you find in your satchel. One of them is for
+the dog on the farm road.
 
-That is as far as it goes yet. There is nothing else to do with what you hold, no putting it
-down, no wearing it, and no fighting: hit him in the PC game and he fights back. It has been
+What can be worn you can put on, and the game can be saved: Esc, or the right button in the top left corner.
+
+That is as far as it goes yet. There is no putting things down, and no fighting: hit him in the PC game and he fights back. It has been
 run on a real machine (before it had sound) as well as in the emulator, x16emu; the figures below are the
 emulator's, and the real one's loading and speed agreed with them.
 
@@ -76,8 +78,8 @@ From an SD card it takes about 11 seconds to load.
 | Mouse | |
 |---|---|
 | left button | what the cursor shows: turn (at the sides), go on, step back, take, talk; with something in your hand, give it or use it. Ends a film, or what he is saying |
-| in the top left corner | the satchel. In it: take in your hand, or put there; the corner again closes it |
-| right button | the satchel, and closes it |
+| in the top left corner | the satchel. In it: take in your hand, or put there, or on yourself; the corner again closes it |
+| right button | the satchel, and closes it; in the top left corner, the menu |
 
 The cursor is there from when the mouse first moves till you press a key.
 
@@ -87,9 +89,10 @@ The cursor is there from when the mouse first moves till you press a key.
 | up, down | step forward, step back (where the game lets you) |
 | T or return | talk to the farmer, when `TALK` shows |
 | G | take the thing under the arrow (return too, when the farmer is not there to talk to) |
-| G or return | give the dog or the farmer what you hold, when `GIVE` shows, or use the rope, when `USE` does |
+| G or return | give the dog or the farmer what you hold, when `GIVE` shows, or use the rope or the whistle, when `USE` does |
 | Tab | the arrow to the next thing |
-| I | the satchel: arrows to move, G to take in your hand or put back, I to close it |
+| I | the satchel: arrows to move (left of the first column is you), G to take in your hand or put back, E to put on what you hold, I to close it |
+| Esc or M | the menu: save, load, quit |
 | space | the farmer stops, or goes on; ends a film, or what he is saying |
 | F | as fast as it goes, instead of the game's 25 steps a second |
 | S | sound off, or on |
@@ -125,6 +128,19 @@ The satchel's things and you are sprites of 8 bits a pixel, in the farmer's colo
 where the hidden picture was, they where his sprites were. What you hold in a view is in four strips, in the gaps
 after the pictures' tiles and maps, and its name in four more: VRAM is full.
 
+## Wearing things
+
+As in the PC game you put a thing on by clicking yourself in the satchel with it: a weapon on your right hand, the shield
+on the other arm, armour on your chest, the rope at your waist. With an empty hand you take it off. What goes where, and the picture of
+it on you, is in the game's `VARIABLE.OBJ`; the pictures are read from the card when they are needed. There is no
+fighting here yet, so it makes no difference to anything else.
+
+## Saved games
+
+The menu has four, `SAVE1.BIN` to `SAVE4.BIN`, next to the program: 54 bytes each with where you are, what you have and
+wear, what is gone from where it lay, and how far things are with the farmer, his cow and the dogs. They are not the PC game's. After
+saving the file is read again, and if it isn't right the menu says `Not saved`. `convert.py` leaves them alone.
+
 ## The cow
 
 By the road and in the pasture she is part of the picture, as the things that lie about are: her tiles are drawn over the view's when it is made
@@ -152,6 +168,9 @@ three of the directions are the others mirrored: FX steps through them backwards
 
 With his growl and his steps he takes 362 KB. That goes where the farmer's head is, who isn't there, and three of the
 views in memory; it is read while you walk up, his standing first. On the farm the head comes back.
+
+He stays at the barn. The one on the farm road goes away when you use the whistle there: click your head with it in the satchel, as in
+the PC game, or press G when `USE` shows. That opens the way to the standing stones (`DOL1`), which is as far as this goes.
 
 In the PC game he also takes a step or two to the side while you stand at the gate, and waits when you come near him on
 his way to the barn. Here he does neither: from the side and that near he is too large for the sprites. So the gate lets
@@ -207,6 +226,10 @@ played, through 64 KB of RAM: it can be 5.9 seconds ahead.
 The views fill whatever RAM is left. In the time left over between his steps the program reads the ones you could
 go to next, then the ones next to those. Six are enough to turn without waiting, so there
 is room for what the farmer needs and, where he isn't, for another character by turns.
+
+The program itself has the 38 KB below VERA's registers, which it nearly fills. What is seldom needed, 4 KB with the start, the
+satchel and the menu, is kept in a RAM bank and copied to $0900 when it is, where the tables for drawing the farmer
+are the rest of the time (`farm.cfg`, and `OverIn()` in `main.c`). It can't run in its bank, because it needs others.
 
 ## What it costs
 

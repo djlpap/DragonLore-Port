@@ -6,7 +6,7 @@
 GAME is the game's first CD: its drive or folder, an image of it (.iso or .bin), its file DRAGON1, or a
 folder with files that came out of that. OUTDIR (build, if left out) then has all that the test needs:
 FARM.PRG, which holds none of the game, and PAL.BIN, FONT.BIN, SCENE.BIN, ANIM.BIN, SOUND.BIN, HEAD.BIN,
-TALK*.BIN, LOOP*.BIN, FILM*.BIN, FILM*.SND and PLACE*/*.BIN, which are made of it: they are yours, not to be shared.
+TALK*.BIN, LOOP*.BIN, WORN*.BIN, MENU.BIN, FILM*.BIN, FILM*.SND and PLACE*/*.BIN, which are made of it: they are yours, not to be shared.
 Without CAB1.KFG, FARM0001.HNM, TMP.GAM or VARIABLE.POR there is no test; of the rest, what is missing is left out.
 Needs numpy.
 
@@ -27,9 +27,11 @@ LOOP0.BIN up  what is to be heard in each place, mixed into a loop that is read 
 FILM043.BIN...  the films between views and places, by the game's number, 160x96 and 15 pictures a second: a
            sector with VERA's 12 palettes and at 384 the number of frames, then FRAME bytes for each: 240 tiles
            and two of them to a byte their palettes. FILM043.SND is what is heard in it.
-OBJECTS.BIN  for the RAM banks after the head: for each object that can be taken 4 KB: 64x32 pixels of 8 bits
+OBJECTS.BIN  for the RAM banks before the head: for each object that can be taken 4 KB: 64x32 pixels of 8 bits
            as it looks in the satchel, and at 2048 its name, 128x16 at 4 bits. FIGURE.BIN is yours: 6 sprites
-           of 64x64 at 8 bits.
+           of 64x64 at 8 bits. WORN00.BIN up are what you can wear, by the object's number there (the one after the last is
+           a bare hand): x, y, width, height, then its pixels, 0 where there is none.
+MENU.BIN   the words of the menu for saved games, as the objects' names are.
 HEAD.BIN   for the RAM banks after the sounds: colours 0-63 while he talks and else, his head's frames, each
            two bytes for every tile, and from a new bank the tiles (pack_head() below).
 TALK01.BIN up  a line he says: a sector with how many pictures it has, its samples / 128 and at 4 which frame
@@ -76,18 +78,26 @@ DOG_HEADER = 1024
 MAX_PATCHES = 3              # of the cow and her rope in a view
 MAX_THINGS = 5               # objects lying in a view
 MAX_OBJECTS = 16
-VERSION = 6                  # of SCENE.BIN: main.c has it too
+VERSION = 7                  # of SCENE.BIN: main.c has it too
 MAX_FRAMES, MAX_HEADS, MAX_LINES = 90, 45, 16
 RATE = 48828.125 * 29 / 128  # samples a second (sound.s has the 29)
 LOOP = 44                    # seconds of a place's sounds, at least: enough for all of them to be heard
 # The places: their number in the game and its file. He is in the first.
-PLACES = {54: 'CAB1', 55: 'CAB2', 66: 'NICH', 65: 'RDOG', 51: 'PAT1'}
-GATE, CABIN = (66, 3), (54, 2)       # doors that are shut when the game starts
-SHUT = {GATE: 0x8000, CABIN: 0x4000}  # in an exit through them: till you have done what opens it
+PLACES = {54: 'CAB1', 55: 'CAB2', 66: 'NICH', 65: 'RDOG', 51: 'PAT1', 47: 'DOL1'}
+GATE, CABIN, ROAD = (66, 3), (54, 2), (65, 1)        # doors that are shut when the game starts
+SHUT = {GATE: 0x8000, CABIN: 0x4000, ROAD: 0x2000}  # in an exit through them: till you have done what opens it
 BOWL = 21                    # what the farmer wants, for which the cabin is opened (CONDCLIC.MON's script 1)
 BOWL_FILM = 206
 ROPE, GIFTS = 3, (31, 41)    # what the cow is led with, and what he gives you for her
+WHISTLE, WHISTLE_FILM = 41, 218       # what sends the dog on the road away (COND.INV's script 6)
 LED_FILM, PASTURE_FILM, TIED_FILM = 138, 137, 252    # you take her, she comes to the pasture, and is tied to the post
+# What you can wear, by your 5 places for it as a saved game has them (in the hand, on the arm, head, legs, body): where
+# an object's details say that it goes there, and which picture of INVE0001.HNM that is.
+WEAR = (0x1C, 0x17, 0x21, 0x26, 0x12)
+FIGURE = 20, 4               # where the picture of you is on the screen
+# The menu's words: main.c has them in this order. Then the places'.
+MENU = ('Game 1', 'Game 2', 'Game 3', 'Game 4', 'Save', 'Load', 'Back', 'Quit', 'Empty', 'Not saved')
+PLACE_NAMES = ('The farm', 'The cabin', 'The kennel', 'The farm road', 'The pasture', 'The stones')
 LED_ITEM = bytes(10)         # (hides nothing)
 LED = 'AR\\VACH0001.HNM'     # she walks beside you: a picture over the view's
 # Where she is, main.c's `cow`: on the road, led, loose in the pasture, tied there. What is seen for
@@ -787,7 +797,7 @@ def pack_objects(game, places, colours, pointers):
     figure = game.read('INVE0001.HNM')
     if None in (table, icons, names, spr, figure):
         print('so there is nothing to take')
-        return [], b'', b''
+        return [], b'', b'', []
     lying = lambda o: table[2 + 11 * (o - 1)] == 3
     objects = sorted({o for kfg in places.values() for n in range(len(kfg.nodes)) for o in kfg.object_sprites(n)
                       if lying(o)})
@@ -795,15 +805,18 @@ def pack_objects(game, places, colours, pointers):
         objects += GIFTS
     icons, figure, names, spr = cryo.Hnm(icons), cryo.Hnm(figure), save.item_names(names), cryo.Spr(spr)
     small = [tuple(v[::2, ::2] for v in look(icons, o - 1)[2:]) for o in objects]      # as the game does
-    x0, y0, body, body_rgb = look(figure, 0)
-    hx, hy, hand, hand_rgb = look(figure, 37)
-    h, w = hand.shape
+    x, y, body, body_rgb = look(figure, 0)
+    x, y = x - FIGURE[0], y - FIGURE[1]
     whole, whole_rgb = np.zeros((192, 128), np.uint8), np.zeros((192, 128, 3))
-    for x, y, a, rgb in (x0, y0, body, body_rgb), (hx, hy, hand, hand_rgb):
-        part = np.s_[y - y0:y - y0 + a.shape[0], x - x0:x - x0 + a.shape[1]]
-        whole[part] = np.where(a > 0, a, whole[part])
-        whole_rgb[part] = np.where(a[..., None] > 0, rgb, whole_rgb[part])
-    more_colours(small * 4 + [(whole, whole_rgb)] + [p for f in pointers for p in f[::3]], colours)
+    whole[y:y + body.shape[0], x:x + body.shape[1]] = body
+    whole_rgb[y:y + body.shape[0], x:x + body.shape[1]] = body_rgb
+    worn = []                    # (the place it goes, its picture)
+    for o in objects:
+        details = table[2 + 11 * 142 + 41 * (o - 1):][:41]
+        worn.append(next(((k, look(figure, struct.unpack_from('<H', details, at + 1)[0] - 1)) for k, at in enumerate(WEAR)
+                          if details[at]), (255, None)))
+    worn.append((0, look(figure, 37)))
+    more_colours(small * 4 + [(whole, whole_rgb)] + [t[2:] for _, t in worn if t] + [p for f in pointers for p in f[::3]], colours)
     data = bytearray()
     for o, (a, rgb) in zip(objects, small):
         a, rgb = a[:32, :64], rgb[:32, :64]
@@ -812,7 +825,15 @@ def pack_objects(game, places, colours, pointers):
         icon[y:y + a.shape[0], x:x + a.shape[1]] = eight_bits(a, rgb, colours)
         data += (icon.tobytes() + label(names[o - 1], spr)).ljust(4096, b'\0')
     whole = eight_bits(whole, whole_rgb, colours)
-    return objects, bytes(data), b''.join(whole[y:y + 64, x:x + 64].tobytes() for y in (0, 64, 128) for x in (0, 64))
+    files = []
+    for k, t in worn:
+        if t:
+            x, y, a, rgb = t
+            x, y = x - FIGURE[0], y - FIGURE[1]
+            assert 0 <= x and x + a.shape[1] <= 128 and 0 <= y and y + a.shape[0] <= 192 and a.size + 4 <= BANK
+            t = bytes((x, y, a.shape[1], a.shape[0])) + eight_bits(a, rgb, colours).tobytes()
+        files.append((k, t))
+    return objects, bytes(data), b''.join(whole[y:y + 64, x:x + 64].tobytes() for y in (0, 64, 128) for x in (0, 64)), files
 
 
 def led_cow(game):
@@ -853,7 +874,7 @@ def cow_pictures(kfg, here, n, pal):
                     rgb[i] = c
                 differs = (tied > 0) & ((loose == 0) | (np.abs(rgb[tied] - rgb[loose]).max(2) > 24))
                 out += [(cow, loose, 1), (rope, np.where(differs, tied, 0), 1)]
-    if led and here != max(HERS):        # (into the pasture she goes by herself)
+    if led and here < max(HERS):         # (into the pasture she goes by herself, and never past the dog on the road)
         out.append((2, led[0], .5))
     return [t for t in out if t[1].any()]
 
@@ -958,7 +979,7 @@ def ways(places, doors, here, n):
         if kind == 'door':
             shut, _, _, view, location, film = doors[numbers[here] - 1][p['door'] - 1]
             lock = (numbers[here], p['door'])
-            if known(location) and (not shut or (lock in SHUT and (quest or lock == CABIN))):
+            if known(location) and (not shut or (lock in SHUT and (whistle if lock == ROAD else quest or lock == CABIN))):
                 out.append((c, box, numbers.index(location) << 8 | view | (SHUT.get(lock, 0) if quest else 0), film))
     for (c, kind, p), box in zip(spots, boxes):
         location = p.get('location') or numbers[here]
@@ -975,13 +996,13 @@ def vera(colours):
     return bytes(out)
 
 
-quest, led = False, None     # is all there that it takes to open the doors that are shut?
+quest, whistle, led = False, False, None       # is all there that it takes to open the doors that are shut?
 
 
 def open_places(data, door_table, object_list, complete, cow):
-    global places, doors, objects, quest, led
+    global places, doors, objects, quest, whistle, led
     global LED_ITEM
-    quest, (led, LED_ITEM) = complete, cow
+    (quest, whistle), (led, LED_ITEM) = complete, cow
     places, doors, objects = {i: cryo.Kfg(d) for i, d in data.items()}, door_table, object_list
 
 
@@ -1128,7 +1149,8 @@ def scene(**n):
     b('objects', 'object_bank', 'cursor_bank', 'bowl')
     b('rope')
     array('<B', n['gifts'], 2)
-    b('led_bank')
+    b('led_bank', 'whistle')
+    array('<B', n['wear'], MAX_OBJECTS)
     array('<B', n['cursor_first'], 8)
     array('<B', n['cursor_count'], 8)
     b('steps', 'talks')
@@ -1176,7 +1198,7 @@ def main():
         write(f'LOOP{i}.BIN', signed(background(game, list(PLACES)[i])))
     print('What he says...', flush=True)
     pointers = cursors(game)
-    objects, object_data, figure = pack_objects(game, {i: cryo.Kfg(d) for i, d in kfgs.items()}, colours, pointers)
+    objects, object_data, figure, worn = pack_objects(game, {i: cryo.Kfg(d) for i, d in kfgs.items()}, colours, pointers)
     cursor_data, cursor_first, cursor_count = pack_cursors(pointers, colours)
     cow = led_cow(game)
     led_bank = 0
@@ -1192,6 +1214,13 @@ def main():
     if objects:
         write('OBJECTS.BIN', object_data)
         write('FIGURE.BIN', figure)
+        for i, (_, data) in enumerate(worn):
+            if data:
+                write(f'WORN{i:02}.BIN', data)
+    spr = game.read('FONT.SPR')
+    if spr:
+        spr = cryo.Spr(spr)
+        write('MENU.BIN', b''.join(label(t, spr) for t in MENU + PLACE_NAMES))
     write('PAL.BIN', vera(colours[:64]))
     dog = pack_dog(game, gam, colours)
     if dog:
@@ -1202,12 +1231,13 @@ def main():
         for n, data in head[6].items():
             write(f'TALK{n:02}.BIN', data)
 
-    global quest
+    global quest, whistle
     quest = bool(head and dog and {BONE, BOWL} <= set(objects) and {0, 1, 2, 4} <= set(kfgs))
+    whistle = quest and WHISTLE in objects and 3 in kfgs
     doors = cryo.read_state_table(por, 6)
     views, films = reachable({i: cryo.Kfg(d) for i, d in kfgs.items()}, doors)
     jobs = {}
-    for n in films + [DOG_FILM, BOWL_FILM] * quest + [LED_FILM, PASTURE_FILM, TIED_FILM] * (ROPE in objects):
+    for n in films + [DOG_FILM, BOWL_FILM] * quest + [LED_FILM, PASTURE_FILM, TIED_FILM] * (ROPE in objects) + [WHISTLE_FILM] * whistle:
         name = gam['animations'][n - 1].split('.')[0]
         film_file, gld = game.read(f'A4\\{name}.HNM'), game.read(f'A4\\{name}.GLD')
         if film_file:
@@ -1222,7 +1252,7 @@ def main():
             write(f'FILM{n:03}.SND', made[1])
             print(f'\rFilm {k} of {len(jobs)}', end='', flush=True)
     print()
-    with concurrent.futures.ProcessPoolExecutor(workers, initializer=open_places, initargs=(kfgs, doors, objects, quest, (cow, LED_ITEM))) as pool:
+    with concurrent.futures.ProcessPoolExecutor(workers, initializer=open_places, initargs=(kfgs, doors, objects, (quest, whistle), (cow, LED_ITEM))) as pool:
         for v, made in zip(views, pool.map(view_file, views, chunksize=4)):
             write(f'PLACE{v >> 8}/V{v & 255:03}.BIN', made)
             sizes.append(len(made))
@@ -1253,7 +1283,7 @@ def main():
         head_tile_bank=head_bank + tile_bank, head_tiles=places,
         objects=len(objects), object_bank=object_bank, cursor_bank=cursor_bank, bowl=objects.index(BOWL) if quest else 255,
         rope=objects.index(ROPE) if ROPE in objects else 255, gifts=[objects.index(o) if o in objects else 255 for o in GIFTS],
-        led_bank=cursor_bank + led_bank, homes=[v for path in dog_paths(cryo.Kfg(kfgs[0]))[:2] for v in path[0]],
+        led_bank=cursor_bank + led_bank, whistle=objects.index(WHISTLE) if whistle else 255, wear=[k for k, _ in worn[:-1]], homes=[v for path in dog_paths(cryo.Kfg(kfgs[0]))[:2] for v in path[0]],
         cursor_first=cursor_first, cursor_count=cursor_count, steps=len(steps), talks=len(TALKS) if head else 0,
         step_frame=[t[0] for t in steps], step_banks=[t[1] for t in steps], step_pages=[t[2] for t in steps],
         step_size=[t[3] for t in steps],
