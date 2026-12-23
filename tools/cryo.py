@@ -294,6 +294,9 @@ class Kfg:
             e = buf[tab + 4 + 16 * k:tab + 20 + 16 * k]
             w, h = u16(e, 4), e[6]
             px = _decode_any(buf, base + u16(e, 0xC))[:w * h]
+            if len(px) < w * h and buf[base + u16(e, 0xC):][:3] == bytes(3):
+                # HELE view 64 on the CD: an HSQ picture whose header is blank.
+                px = unhsq(buf, base + u16(e, 0xC))[:w * h]
             ovs.append(dict(x=u16(e, 0), y=e[2], w=w, h=h, depth=u16(e, 8), pixels=px))
         return pal, bg, ovs
 

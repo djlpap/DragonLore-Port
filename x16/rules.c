@@ -173,7 +173,7 @@ static uint8_t Test(void)
     case 12: return over == SOMEONE && a == 2;
     case 13: return *Block() == c;
     case 14: return !*Block();
-    case 16: return game.led == a;
+    case 16: return a ? game.led == a : !(game.led || canStrike || hasBook);
     case 17: return *Vid();
     case 18: return !*Vid();
     case 19: return 1;

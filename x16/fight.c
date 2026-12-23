@@ -326,6 +326,7 @@ static void Struck(void)         /* he strikes you, if it lands */
     jolt = 4;
     if(n > 0)
         game.life = n >= game.life ? 0 : game.life - n;
+    event = COND_TAPE;
 }
 
 static void Think(void)
@@ -498,7 +499,7 @@ static uint8_t Meets(uint8_t k)  /* does it reach where he is on the screen? */
 static void Rouse(void)          /* now he fights */
 {
     if(foe->how != ANGRY) {
-        if(foe->how == FRESH)
+        if(foe->how == FRESH && foeBanks)    /* (else his file isn't read yet, and he has what WORLD.BIN gives him) */
             foe->life = pack.life;
         foe->how = ANGRY;
         mode = WAITS;

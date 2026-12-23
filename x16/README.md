@@ -4,7 +4,7 @@ An experiment, kept on its own branch: can an 8 MHz 65C02 with a VERA draw Drago
 It has the farm (`CAB1.KFG`) with the cabin on it, and the places round it: out of the gate to the fork in the road
 (`CAB2`), from there to the dog's kennel (`NICH`) and past it the pasture (`PAT1`), or to the farm road (`RDOG`), and beyond that the standing stones (`DOL1`), the avenue
 of them (`DOL2`) and the stone circle at its end (`DOL4`). From the avenue two tombs go down: a burial chamber (`CAT1`) and
-the catacombs (`CAT2`), under whose trapdoor is a passage (`TRAP`) to the tomb of a Dragon Knight (`TOMB`). And there are the village (`CARU`), its tavern (`OBRG`), the hive (`RUCH`) and, on the way to the castle, the ferry (`BAR1`) and the far bank (`BAR2`). The road from the avenue to the village is there too: past one more knight (`DOL3`) to a ruined tower (`MAGI`), through the tunnel under it (`TUNE`) and down the other side (`MAGU`). Beyond the far bank are a valley with a flower that eats people (`CARN`), a field of toadstools (`CHAM`) and a fountain with a cross where the roads part (`CROI`). From there you get to the white lake (`FEE2`) with a house in it (`FEE1`), the tree house (`FEXT`, `FEG1`, `FEG2`) and the flower garden (`REVE`), behind which is the maze (`LABY`, `LYB1` to `LYB8`, `BAL1`, `BAL2`). They are 3429 views, to turn and step between as in the game, with its films of the doors and roads between. The farmer stands
+the catacombs (`CAT2`), under whose trapdoor is a passage (`TRAP`) to the tomb of a Dragon Knight (`TOMB`). And there are the village (`CARU`), its tavern (`OBRG`), the hive (`RUCH`) and, on the way to the castle, the ferry (`BAR1`) and the far bank (`BAR2`). The road from the avenue to the village is there too: past one more knight (`DOL3`) to a ruined tower (`MAGI`), through the tunnel under it (`TUNE`) and down the other side (`MAGU`). Beyond the far bank are a valley with a flower that eats people (`CARN`), a field of toadstools (`CHAM`) and a fountain with a cross where the roads part (`CROI`). From there you get to the white lake (`FEE2`) with a house in it (`FEE1`), the tree house (`FEXT`, `FEG1`, `FEG2`) and the flower garden (`REVE`), behind which is the maze (`LABY`, `LYB1` to `LYB8`, `BAL1`, `BAL2`). Past that is the road to the castle: rocks (`CHEM`), a cave with a river (`BROC`) and what is in it (`BRUC`, `BRAC`), a waterfall (`CHUT`) with a cave behind it (`GROT`), a mountain road (`HELE`) to some standing stones (`HEL2`) and a dead tree (`FALI`, `FAI2`), a wood (`FAA2`) and the lake below the castle (`LACK`). They are 4637 views, to turn and step between as in the game, with its films of the doors and roads between. The farmer stands
 where he does there, at his work beside the cabin's door, and you see him from wherever you stand: scaled by his distance, hidden by whatever is in front of him.
 
 You hear him, louder the nearer he is, over each place's own animals, background and music.
@@ -66,12 +66,18 @@ Behind the garden, over the hill, is the maze's gate, with a Dragon Knight befor
 the cog, and a bucket is somewhere in the maze. The gate isn't the only way in: the wall to the right of the machine has the outline of a door, and doors that are shut like that open to a spell.
 In the maze are a well, a hall where another knight goes round, a door for which you have to have a key, and a torch. The weight opens the gate to a pair of scales with a silver chest on it,
 the other side of the locked door has the gold one, and only one of the two can be yours. Someone at the maze's far end waits for the right one.
-The dark passage behind him needs the torch, and leads to the castle, which isn't here yet: use the torch there and nothing more happens than that you have no torch.
+The dark passage behind him needs the torch, and leads out to the road to the castle.
+
+On that road a Dragon Knight sits who likes jewels. In the river cave is a pike: go near it with a weapon in your hand and you fight it, with nothing and it swallows you. What is inside is worth
+having, and it can't stand yellow flowers. From the river's far end stones lead over the lake to a waterfall and the cave behind it, where a dragon guards the best jewel of all, and will leave it for another.
+On the mountain road a tree lies in the way, and someone at the standing stones has the tool for it: she must know whose son you are, and then wants a fight, but not to the death. Past the tree Diakonov
+has an axe for you, for the dead tree by the ditch. In the wood wait two thieves, who can't agree who is to kill you, and at the lake two Dragon Knights who can't agree on anything.
+There the castle's gate is, and it is shut: the castle isn't here yet.
 
 And you can fight. Put a sword on your right hand and it is there before you: the right button strikes, or A. The farmer, both dogs, the
 skeleton, the giant and all whom you meet after that fight back, by the PC game's rules, and who dies stays where he fell. Click him when `TAKE` shows, and you search him as in the PC game: he lies at the top left, beneath him is what he had, and to the right your satchel. Take what you want, or leave him something. You can die too: then there is the menu, with the games you saved.
 
-That is as far as it goes yet: 43 places. There is no putting things down. It has been
+That is as far as it goes yet: 55 places. There is no putting things down. It has been
 run on a real machine (before it had sound) as well as in the emulator, x16emu; the figures below are the
 emulator's, and the real one's loading and speed agreed with them.
 
@@ -96,7 +102,7 @@ py convert.py D:\
 It takes the CD's drive or folder, an image of it (`.iso` or `.bin`), the file `DRAGON1` that is on it, or a folder
 of files you took out of that. A second argument says where the result goes, `build` if there is none.
 
-`build` then has all of it, about 245 MB:
+`build` then has all of it, about 330 MB:
 
 | | |
 |---|---|
@@ -113,8 +119,8 @@ An earlier version had all its files side by side. Start with an empty folder, a
 `FARM.PRG` and the five in `SYSTEM` have nothing of the game in them and can be passed on, as can the rest of this repository. **The other files are made of
 the game's pictures, sounds and words: keep them to yourself.** Whoever wants them can make them from their own CD.
 
-Four pictures are damaged on the CD, 16 bytes each, and have a stripe: one behind the door that a spell opens, two in the tree house and one on the way to the castle.
-`convert.py` puts those right, as the PC port does.
+Five pictures are damaged on the CD. One lacks its first bytes, a stone by the mountain road, and shows a black hole. In the others 16 bytes are, and they have a stripe: one behind the door that a spell opens, two in the tree house and one on the way to the castle.
+`convert.py` puts those right, the stripes as the PC port does.
 
 If some of the game's files are missing `convert.py` names them and leaves out what needs them: sounds are silent, a
 door without its film is a cut, a place that isn't there can't be gone to, and the farmer doesn't talk unless all he needs is there.
@@ -344,7 +350,7 @@ They go where the farmer's sprites were: four pictures' room, so two or three ar
 interrupt shows them as they fall due. The view behind the door is put in VERA's other picture first, and is there
 as soon as the film ends.
 
-A film's sound has 12 banks, 8.9 seconds. Ten films are longer, up to the 25.7 seconds of the one when you die (`MORT01`): the rest of their sound is a file of its own (`.SN2`)
+A film's sound has 12 banks, 8.9 seconds. Sixteen films are longer, up to the 25.7 seconds of the one when you die (`MORT01`): the rest of their sound is a file of its own (`.SN2`)
 and goes where three of the views were, which are read again after it. When the background's 9 seconds in RAM run low on the way, more is read whenever the film is three pictures ahead.
 
 ## Talking

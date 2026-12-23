@@ -100,7 +100,8 @@ LOOP = 44                    # seconds of a place's sounds, at least: enough for
 PLACES = {54: 'CAB1', 55: 'CAB2', 66: 'NICH', 65: 'RDOG', 51: 'PAT1', 47: 'DOL1', 48: 'DOL2', 50: 'DOL4', 57: 'CAT1', 58: 'CAT2', 79: 'TRAP', 80: 'TOMB', 63: 'CARU', 64: 'OBRG',
           49: 'DOL3', 67: 'RUCH', 52: 'BAR1', 68: 'BAR2', 104: 'MAGI', 105: 'TUNE', 106: 'MAGU', 116: 'TUN2',
           69: 'CARN', 56: 'CHAM', 70: 'CROI', 73: 'FEXT', 75: 'FEG1', 76: 'FEG2', 71: 'FEE2', 72: 'FEE1', 82: 'REVE',
-          78: 'LABY', 84: 'LYB1', 85: 'LYB2', 86: 'LYB3', 87: 'LYB4', 88: 'LYB7', 90: 'LYB5', 91: 'LYB6', 92: 'LYB8', 81: 'BAL1', 89: 'BAL2', 121: 'BOOK'}
+          78: 'LABY', 84: 'LYB1', 85: 'LYB2', 86: 'LYB3', 87: 'LYB4', 88: 'LYB7', 90: 'LYB5', 91: 'LYB6', 92: 'LYB8', 81: 'BAL1', 89: 'BAL2',
+          108: 'CHEM', 77: 'BROC', 98: 'BRUC', 83: 'BRAC', 93: 'CHUT', 94: 'GROT', 95: 'HELE', 99: 'HEL2', 101: 'FALI', 103: 'FAI2', 102: 'FAA2', 97: 'LACK', 121: 'BOOK'}
 # Where a way leads on to that goes to a place that isn't here. (TUN2 is the tunnel once it is open; without it you are past it at once.)
 BRIDGES = {116: (106, 7), (116, 18): (104, 98)}
 FARM, KENNEL, ROAD = 54, 66, 65
@@ -109,6 +110,7 @@ BEYOND, HIVE, FERRY, BRIDGE = 49, 67, 52, 68
 VALLEY, MUSHROOMS, CROSS = 69, 56, 70
 TREE, LAKE, HUT = 75, 71, 72              # the fairies', and the lake between
 MAZE, CRYPT = 78, 91
+ROCKS, PIKE, CAVE, SEATS, TRUNK, THIEVES, SHORE = 108, 83, 94, 99, 101, 102, 97        # on the way to the castle
 # What is needed for all that is to be done in them (else the cabin is open, and the rest stays shut):
 BOWL, BONE = 21, 20          # what the farmer wants, and the dog
 CABIN = 54, 2                # its door
@@ -136,11 +138,14 @@ PLACE_NAMES = ('The farm', 'The cabin', 'The kennel', 'The farm road', 'The past
                'The ruined tower', 'The tunnel', 'Above the village', 'The tunnel', 'The red valley', 'The mushrooms', 'The stone cross',
                'The tree house', 'In the tree', 'The bedroom', 'The white lake', 'The lake house', 'The flower garden',
                'The maze gate', 'The maze', 'A passage', 'The well', 'The locked door', 'The crossing', 'The red hall', 'The dark hall', 'The skull gate',
-               'The silver scales', 'The golden scales', 'The Spell Book')
+               'The silver scales', 'The golden scales',
+               'The red rocks', 'The river cave', 'Inside the pike', 'Under water', 'The waterfall', 'The crystal cave', 'The mountain road', 'The high stones',
+               'The dead tree', 'The fallen tree', 'The thieves\' wood', 'The castle\'s lake', 'The Spell Book')
 # Fighting. Who can be hit in which of the places, by his type; his animations: which are kept, one frame of so many
 # (2-4 he strikes, 5 taunts, 6 dies, 7 lies there, 8 is hurt, 13 parries, 1 walks; the dog walks, taunts and stands with DOG.BIN's).
 FOES = {FARM: TYPE, KENNEL: 12, ROAD: 12, CATACOMB: 1, TAVERN: 14, BEYOND: 16, HIVE: 21, FERRY: 25, BRIDGE: 6, VALLEY: 13, MUSHROOMS: 26, CROSS: 18,
-        TREE: 15, LAKE: 23, HUT: 10, MAZE: 24, CRYPT: 17, TOMB: 4}
+        TREE: 15, LAKE: 23, HUT: 10, MAZE: 24, CRYPT: 17,
+        ROCKS: 30, PIKE: 29, CAVE: 9, SEATS: 27, TRUNK: 25, THIEVES: 31, SHORE: 32, TOMB: 4}
 FORMS = {FERRY: (11, 2)}      # he turns into this, and then has that path: in a file of his own, by the place's number + 128
 USUAL = {7: 1, 15: 3, 1: 4, 5: 3, 2: 2, 3: 2, 4: 2, 6: 3, 8: 3, 13: 4}       # for who isn't in FIGHTS, or fewer till they fit:
 FOE_MOST = 39                # banks
@@ -153,7 +158,8 @@ DARK_FILM = 40               # and a film: half of it is darker than this, but n
 ORDER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]])
 LENT = {TOMB}                # who has some of the views' room there, as he is so large
 HEIGHTS = {FERRY: 120, CROSS: 130}        # of who is there, where his view's masks are too much
-PATROLS = (CATACOMB, TOMB, TAVERN, BEYOND, HIVE, FERRY, BRIDGE, VALLEY, MUSHROOMS, CROSS, TREE, LAKE, HUT, MAZE, CRYPT)        # where someone goes his round, or stands at the one point it has
+PATROLS = (CATACOMB, TOMB, TAVERN, BEYOND, HIVE, FERRY, BRIDGE, VALLEY, MUSHROOMS, CROSS, TREE, LAKE, HUT, MAZE, CRYPT,
+           ROCKS, PIKE, CAVE, SEATS, TRUNK, THIEVES, SHORE)        # where someone goes his round, or stands at the one point it has
 FOE_POINTS, FOE_CUE_BANKS, FOE_SETS = 204, 132, 0x300      # where that is, in the head of his file, and his own colours
 FOE_FRAMES, FOE_CUES, FOE_HEADER, FOE_BOX = 160, 24, 2 * BANK, 424      # (a frame's box is after its map: main.c's Pack)
 DEATH_FILM = 177
@@ -1381,6 +1387,11 @@ def lying(game, places):
     vids, scripts = cryo.read_state_table(game.read('VARIABLE.VID'), 3), cond.parse_file(game.read('COND.VID'))
     carried = {o for i in PATROLS if i in places for o in mon[2 + 45 * (i - 1):][0x1F:0x23] if o}
     objects |= {args[0] for i in places for v in vids[i - 1] if v[1] for rule in scripts[v[1] - 1] for op, args in rule['actions'] if op in (1, 25, 26)}
+    for name, at in (('CONDCLIC.MON', 0x0F), ('CONDHIT.MON', 0x25), ('CONDDEAD.MON', 0x29)):       # (and what those there give you)
+        rules = cond.parse_file(game.read(name) or bytes(2))
+        for m in (mon[2 + 45 * (i - 1):][:45] for i in PATROLS if i in places):
+            n = struct.unpack_from('<H', m, at)[0]
+            carried |= {args[0] for rule in (rules[n - 1] if m[0] and 0 < n <= len(rules) else ()) for op, args in rule['actions'] if op == 26 and args[0]}
     made = cond.parse_file(game.read('COND.OBJ') or bytes(2))
     here = objects | carried
     for o in here:               # (a script of its own makes another of it and what you hold)

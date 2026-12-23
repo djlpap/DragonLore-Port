@@ -2279,8 +2279,9 @@ static void HeadMaps(void)
             POKE(VERA_DATA0, (uint8_t)headTiles);
             POKE(VERA_DATA0, headTiles >> 8);
         }
-        n = (uint16_t)(filmTiles[b] >> 2) << 11;
-        VramAt(filmTiles[b] >> 7, n + headTiles * 32u);
+        n = headTiles * 32u;
+        tile = ((uint16_t)(filmTiles[b] >> 2) << 11) + n;
+        VramAt(filmTiles[b] >> 7 | tile < n, tile);          /* (a large head's is in the next 64 KB) */
         for(c = 0; c < 32; c++)
             POKE(VERA_DATA0, 0);
     }
