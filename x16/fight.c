@@ -271,6 +271,7 @@ static void ToStart(void)
     foe->walks = ROUNDS;
     hisX = pack.pointX[0];
     hisZ = pack.pointZ[0];
+    facing = (pack.pointState[0] + 4) & 7;   /* (if that is no way to walk, he stays) */
 }
 
 static void Walk(void)

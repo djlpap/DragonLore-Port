@@ -69,16 +69,16 @@
 #define L0_TILE    0x9F2F
 
 /* ---- What convert.py's SCENE.BIN says of all the other files. scene() there has the same. */
-#define VERSION     11
+#define VERSION     12
 #define MAX_FRAMES  90
 #define MAX_HEADS   45
 #define MAX_SLOTS   24
 #define MAX_ITEMS   32
 #define MAX_CUES    5            /* of the dog's sounds */
 #define MAX_THINGS  5            /* objects lying in a view */
-#define MAX_OBJECTS 24
+#define MAX_OBJECTS 48
 #define MAX_PLACES  16
-#define MAX_POINTS  16           /* of someone's round */
+#define MAX_POINTS  10           /* of someone's round */
 #define MAX_PATCHES 6            /* of the obstacles there */
 #define MAX_SPOTS   10           /* ways out of a view, and what has a script */
 #define CURSORS     8
@@ -117,6 +117,7 @@ static struct {
     uint8_t wear[MAX_OBJECTS];   /* which of your places a thing is worn at: HAND and so on. 255: none */
     uint8_t cursorFirst[CURSORS], cursorCount[CURSORS];      /* their pictures, 5 a bank */
     uint8_t talkers[MAX_PLACES], lent[MAX_PLACES];           /* who talks in each, by his number in the dialogue; and those slots */
+    uint8_t second[MAX_PLACES];  /* who else does: his head goes on behind the other's, in slots lent to it */
     uint8_t steps;
     uint8_t stepFrame[4], stepBanks[4], stepPages[4], stepSize[4];
     int16_t homes[2][2];         /* where he stands before he has his bowl and after: x, z */
@@ -130,7 +131,7 @@ typedef struct {                 /* in HEAD*.BIN, after its colours: who talks *
     uint8_t banks[MAX_HEADS];    /* and where the frames are */
     uint16_t at[MAX_HEADS];
 } Face;
-#define face (*(Face *)0xA100)   /* (in scene.headBank) */
+#define face (*(Face *)0xA100)   /* (in headAt) */
 
 typedef struct {                 /* the start of dog.bin */
     Cast cast;
@@ -140,7 +141,7 @@ typedef struct {                 /* the start of dog.bin */
 #define dog (*(Dog *)0x0400)     /* (the 1 KB the X16 leaves programs there, which it nearly fills) */
 
 #define ANIMS 16
-#define FOE_CUES 16
+#define FOE_CUES 24
 typedef struct {                 /* the start of FOE*.BIN: who can be fought in a place */
     uint8_t first[ANIMS], keep[ANIMS], count[ANIMS], event[ANIMS];   /* by animation: its first frame here (255: dog.bin has */
     uint8_t walk[8];             /* it), one kept of so many, how many it has, when he strikes */
@@ -405,6 +406,8 @@ static uint8_t dogFrame;         /* 0-39 */
 #define DOG 255
 #define GUEST_FILE 6             /* (4 and 5 are open already when the program starts) */
 static uint8_t guest;
+static uint8_t second;           /* and who is behind him, 0: nobody */
+static uint8_t headAt;           /* the first bank of him who talks */
 static uint8_t guestBanks;       /* so many of it are here, 255 all */
 static uint8_t *guestTo;
 static uint8_t firstSlot;        /* the first that is the views' */
@@ -885,8 +888,9 @@ static void NewGuest(void)
 
     NewFoe();
     talker = who;
-    if(!who && (!lent || guest != DOG))
+    if(!who && !second && (!lent || guest != DOG))
         who = guest;
+    second = scene.second[i];
     if(DOGS(shown))
         who = DOG;
     if(who == DOG)
@@ -1698,13 +1702,17 @@ static void Sprite(uint8_t n, uint16_t at, uint16_t x, uint8_t y, uint8_t size, 
     POKE(VERA_DATA0, size);
 }
 
-/* `tiles` x 64 bytes of an object, from page `page` of its 16, to VRAM. */
-#define NAME_PAGE 8
+/* `tiles` x 64 bytes of an object, from page `page` of its 12, to VRAM. */
+#define NAME_PAGE 8              /* (from here on it is its name, and those are behind all the pictures) */
 static void ObjectTo(uint8_t bank, uint16_t at, uint8_t object, uint8_t page, uint8_t tiles)
 {
     VramAt(bank, at);
-    upBank = scene.objectBank + (object >> 1);
-    upPage = (object & 1) * 16 + page;
+    upBank = scene.objectBank + (object >> 2);
+    upPage = (object & 3) * 8 + page;
+    if(page >= NAME_PAGE) {
+        upBank = scene.objectBank + ((scene.objects + 3) >> 2) + (object >> 3);
+        upPage = (object & 7) * 4 + page - NAME_PAGE;
+    }
     upTiles = tiles;
     Upload();
 }
@@ -2053,7 +2061,7 @@ static void LowColours(uint16_t from)
     uint8_t i;
     const uint8_t *p = (const uint8_t *)from;
 
-    POKE(BANK_REG, scene.headBank);
+    POKE(BANK_REG, headAt);
     VramAt(1, 0xFA00);
     for(i = 0; i < 128; i++)
         POKE(VERA_DATA0, p[i]);
@@ -2156,6 +2164,22 @@ static void Hush(void)
 /* Number talkBy in the dialogue says line `line`; `first`: his head isn't there yet. Space goes on to the next. */
 static uint8_t talkBy;
 
+static void NewHead(void)        /* (till now there may be someone else's) */
+{
+    waitvsync();
+    POKE(DC_VIDEO, PEEK(DC_VIDEO) & ~0x20);
+    filmMaps[0] = filmMaps[2] = picture ? 0x08000 >> 9 : 0x11000 >> 9;       /* the hidden picture's */
+    filmTiles[0] = filmTiles[2] = picture ? 0 : 0x9000 >> 11 << 2;
+    filmMaps[1] = filmMaps[3] = (0x10000 + HEAD_MAP) >> 9;
+    filmTiles[1] = filmTiles[3] = (0x10000 + HEAD_AT) >> 11 << 2;
+    POKE(BANK_REG, headAt);
+    memcpy(headFirst, face.first, 25);
+    memcpy(headCount, face.count, 25);
+    headTiles = face.tiles;
+    headTileBank = headAt + face.tileBank;
+    InSeen(HeadMaps);
+}
+
 static void Say(uint8_t line, uint8_t first)
 {
     static char name[] = "t000s000.bin";
@@ -2187,6 +2211,7 @@ static void Say(uint8_t line, uint8_t first)
         MoreVoice();
 
     if(first) {
+        NewHead();
         turn = 0;
         holds[0] = holds[1] = 0xFF;
     }
@@ -2199,8 +2224,8 @@ static void Say(uint8_t line, uint8_t first)
         f = PEEK(0xA004 + i);
         if(holds[b] != f) {
             holds[b] = f;
-            POKE(BANK_REG, scene.headBank);
-            srcBank = scene.headBank + face.banks[f];
+            POKE(BANK_REG, headAt);
+            srcBank = headAt + face.banks[f];
             srcPtr = (uint8_t *)face.at[f];
             headMap = filmMaps[b] << 1;
             headMapHi = filmMaps[b] >> 7;
@@ -2260,37 +2285,41 @@ static void LastRow(uint8_t n)
 
 /* He says those lines. */
 static uint8_t lines[6], linesIn;
+static uint8_t goesOn;           /* someone else answers: it stays grey */
 
 static void Talk(void)
 {
-    uint8_t i;
+    static uint8_t grey;
+    uint8_t i = talkBy;
 
-    Guest(talkBy);
+    headAt = scene.headBank;
+    if(i == second) {
+        i = talker;
+        headAt = scene.slotBank;
+    }
+    Guest(i);
     while(guestBanks != 255)
         MoreGuest();
-    POKE(BANK_REG, scene.headBank);
-    if(face.magic != 0x48) {     /* (not all the files are there) */
-        linesIn = 0;
-        return;
+    POKE(BANK_REG, headAt);
+    i = face.magic == 0x48;      /* (else not all the files are there) */
+    if(!grey) {
+        if(!i) {
+            linesIn = 0;
+            return;
+        }
+        Grey();
+        grey = 1;
     }
-    Grey();
-    filmMaps[0] = filmMaps[2] = picture ? 0x08000 >> 9 : 0x11000 >> 9;       /* the hidden picture's */
-    filmTiles[0] = filmTiles[2] = picture ? 0 : 0x9000 >> 11 << 2;
-    filmMaps[1] = filmMaps[3] = (0x10000 + HEAD_MAP) >> 9;
-    filmTiles[1] = filmTiles[3] = (0x10000 + HEAD_AT) >> 11 << 2;
-    POKE(BANK_REG, scene.headBank);
-    memcpy(headFirst, face.first, 25);
-    memcpy(headCount, face.count, 25);
-    headTiles = face.tiles;
-    headTileBank = scene.headBank + face.tileBank;
-    InSeen(HeadMaps);
-
-    for(i = 0; i < linesIn; i++)
-        Say(lines[i], !i);
+    if(i)
+        for(i = 0; i < linesIn; i++)
+            Say(lines[i], !i);
     linesIn = 0;
+    if(goesOn)
+        return;
 
     waitvsync();
     POKE(DC_VIDEO, PEEK(DC_VIDEO) & ~0x20);
+    grey = 0;
     UnGrey();
     LowColours(0xA080);
     LastRow(!picture);           /* (his head was there) */
@@ -2773,8 +2802,10 @@ static void Do(uint16_t what)
     InRules(Begin);
     for(;;) {
         InRules(Step);
-        if(linesIn && (act != ACT_SAY || linesIn == sizeof lines || speaker != talkBy))
+        if(linesIn && (act != ACT_SAY || linesIn == sizeof lines || speaker != talkBy)) {
+            goesOn = act == ACT_SAY && !to && !filmsIn;
             Talk();
+        }
         if(!act)
             break;
         if(act == ACT_SAY) {
