@@ -69,14 +69,16 @@
 #define L0_TILE    0x9F2F
 
 /* ---- What convert.py's SCENE.BIN says of all the other files. scene() there has the same. */
-#define VERSION     9
+#define VERSION     10
 #define MAX_FRAMES  90
 #define MAX_HEADS   45
 #define MAX_SLOTS   24
 #define MAX_ITEMS   32
 #define MAX_CUES    5            /* of the dog's sounds */
 #define MAX_THINGS  5            /* objects lying in a view */
-#define MAX_OBJECTS 16
+#define MAX_OBJECTS 24
+#define MAX_PLACES  16
+#define MAX_POINTS  16           /* of someone's round */
 #define MAX_PATCHES 6            /* of the obstacles there */
 #define MAX_SPOTS   10           /* ways out of a view, and what has a script */
 #define CURSORS     8
@@ -111,7 +113,7 @@ static struct {
     uint8_t guard[MAX_OBJECTS];  /* what a thing worn takes off a blow */
     uint8_t objects, objectBank, cursorBank;
     uint8_t ledBank;             /* the mask of the cow led along */
-    uint8_t location[8];         /* the places that are here, by the game's numbers, as MENU.BIN has their names */
+    uint8_t location[MAX_PLACES];         /* the places that are here, by the game's numbers, as MENU.BIN has their names */
     uint8_t wear[MAX_OBJECTS];   /* which of your places a thing is worn at: HAND and so on. 255: none */
     uint8_t cursorFirst[CURSORS], cursorCount[CURSORS];      /* their pictures, 5 a bank */
     uint8_t steps, talks;        /* (talks: he can) */
@@ -140,9 +142,13 @@ typedef struct {                 /* the start of FOE*.BIN: who can be fought in 
     int16_t minX, minZ;          /* where its map of the ground begins, and the size of a cell */
     uint8_t cellW, cellH;
     uint8_t cueAnim[FOE_CUES], cueFrame[FOE_CUES], cueBank[FOE_CUES], cuePage[FOE_CUES], cueSize[FOE_CUES];
+    uint8_t height, points;      /* and if he goes round: his way, from point to point */
+    uint8_t pointState[MAX_POINTS];
+    int16_t pointX[MAX_POINTS], pointZ[MAX_POINTS];
 } Pack;
 #define FRAME_BANKS 0xA100u      /* and further on in that bank, for each frame */
 #define FRAME_PAGES 0xA200u
+#define FOE_SETS    0xA300u      /* his own sets of colours */
 #define FRAME_BOX 424            /* where in a frame his x, y, width and height are */
 
 typedef struct {                 /* the start of ARMS*.BIN: a thing to strike with */
@@ -323,7 +329,7 @@ typedef struct {                 /* a character */
     uint8_t carries[4];
 } Who;
 enum { FRESH, CALM, ANGRY, DEAD };           /* CALM: he fought, and is not where he was at first */
-enum { ON_THE_WAY = 1, THERE };
+enum { ON_THE_WAY = 1, THERE, ROUNDS };      /* (from ROUNDS on: at that point of his round) */
 
 typedef struct {
     char magic[2];               /* "DS" */
@@ -380,6 +386,7 @@ enum { NOTHING, SOMEONE, SOMETHING, SOMEWHERE, THE_BAG };
 static uint8_t pointing;         /* you use it, not the keys */
 static uint8_t over, overWhich;  /* what it is on */
 static uint8_t inSatchel;
+static uint8_t patrols;          /* he who is here goes his round: all of him is in FOE*.BIN */
 static uint8_t dogOnRoad;        /* the dog there hasn't gone */
 static uint8_t look;             /* the cursor for it */
 
@@ -422,17 +429,20 @@ static void Load(const char *name, uint8_t flag, uint16_t to)
     cbm_k_load(flag, to);
 }
 
-/* ---- fight.c needs no bank but its own, and so runs in one. */
-static void InBank(void (*what)(void))
+/* ---- fight.c needs no bank but its own two, and so runs in those. */
+static void __fastcall__ In(void (*what)(void), uint8_t which)
 {
     uint8_t bank = PEEK(BANK_REG);
 
-    POKE(BANK_REG, scene.codeBank);
+    POKE(BANK_REG, scene.codeBank + which);
     what();
     POKE(BANK_REG, bank);
 }
+#define InBank(what)  In(what, 0)
+#define InRules(what) In(what, 1)
+#define InSeen(what)  In(what, 3)
 static void HudIn(void);
-#define Hud() InBank(HudIn)
+#define Hud() InSeen(HudIn)
 static void NewFoe(void);
 static void Arm(void);
 
@@ -512,15 +522,6 @@ static uint16_t leadTo, ahead;   /* a door, and where that goes; and where you g
 static uint8_t useSpot, canSelf, canWho, useFilm, wouldFilm;     /* see Useful() */
 static uint8_t event;            /* COND_HIT and so on: that has just been */
 
-static void InRules(void (*what)(void))
-{
-    uint8_t bank = PEEK(BANK_REG);
-
-    POKE(BANK_REG, RULES_BANK);
-    what();
-    POKE(BANK_REG, bank);
-}
-
 static void FetchFrom(uint8_t bank)
 {
     uint8_t was = PEEK(BANK_REG);
@@ -563,7 +564,7 @@ static uint8_t bloodStep, bloodX, bloodY;    /* (x / 2) */
 static uint8_t jolt;             /* he hit you */
 static uint8_t lifeShown;        /* 0: it is not */
 #define FOE_FILE 7
-#define FOE_WANTED (foe && foeOpen < 2 && (canStrike || foe->how >= ANGRY))
+#define FOE_WANTED (foe && foeOpen < 2 && (canStrike || patrols || foe->how >= ANGRY))
 
 static void VramAt(uint8_t bank, uint16_t addr)
 {
@@ -912,6 +913,8 @@ static void MoreFoe(void)
     if(r & 1 && ++foeBanks == 1) {
         POKE(BANK_REG, scene.foeBank);
         memcpy(&pack, (void *)0xA000, sizeof pack);
+        if(patrols)
+            Tables();
     }
     if(r & 2)
         foeOpen = foeBanks ? 2 : 3;
@@ -1432,7 +1435,7 @@ static void Steps(void)
 
     if(!foe || foe->how == DEAD)
         return;
-    if(foe->how == ANGRY)
+    if(patrols || foe->how == ANGRY)
         for(i = 0; i < FOE_CUES; i++)
             if(pack.cueAnim[i] == anim && pack.cueFrame[i] == frame && FoeHas(pack.cueBank[i]))
                 SoundAt(hisX, hisZ, scene.foeBank + pack.cueBank[i], pack.cuePage[i], pack.cueSize[i]);
@@ -1440,7 +1443,7 @@ static void Steps(void)
         for(i = 0; i < MAX_CUES; i++)
             if(dog.cueFrame[i] == dogFrame && (dog.cueKind[i] ? anim == STANDS || anim == 5 : anim == 1) && GuestHas(dog.cueBank[i]))
                 SoundAt(hisX, hisZ, scene.headBank + dog.cueBank[i], dog.cuePage[i], dog.cueSize[i]);
-    } else if(anim == STANDS) {
+    } else if(anim == STANDS && !patrols) {
         for(i = 0; i < scene.steps; i++)
             if(scene.stepFrame[i] == (pacing ? frame | 128 : frame))
                 SoundAt(hisX, hisZ, scene.soundBank + scene.stepBanks[i], scene.stepPages[i], scene.stepSize[i]);
@@ -1475,7 +1478,7 @@ static void Draw(void)
         depth = 0;
     mirror = 0;
     half = 1;
-    if(!dogs && (anim == STANDS || pacing)) {
+    if(!dogs && !patrols && (anim == STANDS || pacing)) {
         half = 0;
         f = frame;
         if(pacing)
@@ -1516,7 +1519,7 @@ static void Draw(void)
             depth = 0;
         }
     }
-    castHeight = dogs ? scene.dogHeight : scene.height;
+    castHeight = patrols ? pack.height : dogs ? scene.dogHeight : scene.height;
     DrawActor(depth, High(dx, cosine) - High(dz, sine));
 }
 
@@ -2218,6 +2221,10 @@ static void Tables(void)
     uint8_t n;
     uint8_t i;
 
+    if(patrols && foeBanks) {
+        POKE(BANK_REG, scene.foeBank);
+        from = (uint8_t *)FOE_SETS;
+    }
     setPage = (uint16_t)OVER >> 8;
     for(n = 0; n < 8; n++) {
         i = 0;
@@ -2490,12 +2497,12 @@ static uint8_t PlaceWord(uint8_t place)
 {
     uint8_t i;
 
-    for(i = 0; i < 7 && scene.location[i] != place; i++)
+    for(i = 0; i < MAX_PLACES - 1 && scene.location[i] != place; i++)
         ;
     return i;
 }
 
-enum { SAVE_WORD = 4, LOAD_WORD, BACK_WORD, QUIT_WORD, EMPTY_WORD, FAILED_WORD, PLACE_WORDS, DEAD_WORD = PLACE_WORDS + 8 };      /* of MENU.BIN, 1 KB each */
+enum { SAVE_WORD = 4, LOAD_WORD, BACK_WORD, QUIT_WORD, EMPTY_WORD, FAILED_WORD, DEAD_WORD, PLACE_WORDS };      /* of MENU.BIN, 1 KB each */
 #define ROWS_AT 28
 
 static void Word(uint8_t n, uint8_t word, uint16_t x, uint8_t y, uint8_t bright)
@@ -2711,8 +2718,9 @@ static void NewFoe(void)         /* you are in another place */
     if(foe && packPlace != PLACE(shown)) {
         if(foeOpen == 1)
             cbm_k_close(FOE_FILE);
-        foeOpen = 0;
+        foeOpen = foeBanks = 0;
         packPlace = PLACE(shown);
+        Tables();
     }
 }
 
@@ -2864,6 +2872,8 @@ static uint8_t SetUp(void)
     Load("rules.bin", 0, 0xA000);
     POKE(BANK_REG, SCRIPT_BANK);
     Load("cond.bin", 0, 0xA000);
+    POKE(BANK_REG, scene.codeBank + 3);
+    Load("seen.bin", 0, 0xA000);
     StampTables();
     tableBank = scene.soundBank;
     loopBank = scene.loopBank;
@@ -3116,11 +3126,11 @@ int main(void)
             POKE(DC_VSCALE, way);
         }
         Mouse();
-        InBank(Look);
+        InSeen(Look);
         Cursor(look);
         if(pickNew)
             NewPick();
-        InBank(Near);
+        InSeen(Near);
         if(canTalk != isNear) {
             canTalk = isNear;
             Hud();

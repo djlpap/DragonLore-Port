@@ -2,7 +2,7 @@
  * rules (port/src/actors.cpp and combat.cpp have them too). It runs in a bank of its own, FIGHT.BIN, at $A000: what it calls
  * may not change the bank, unless it puts it back. Call it with InBank().
  *
- * What the farmer and the dog never do in the PC game either is left out: they have no weapon to draw, and nothing that
+ * What the farmer, the dog and the skeleton never do in the PC game either is left out: they have no weapon to draw, and nothing that
  * they would throw or fetch. */
 #pragma code-name(push, "FIGHT")
 #pragma rodata-name(push, "FIGHT")
@@ -41,7 +41,7 @@ static uint8_t Lands(uint16_t a, uint16_t b)  /* a blow: life + skill of who str
 }
 
 /* ---- What he is about. As in the PC game he can put it aside for something else. */
-enum { WAITS = 0, FIGHTS = 1, STEPS = 3, ONCE = 5, CHASES = 6, ROUND = 8, STUCK = 9 };      /* mode */
+enum { WAITS = 0, FIGHTS = 1, STEPS = 3, NEARBY = 4, ONCE = 5, CHASES = 6, ROUND = 8, STUCK = 9 };      /* mode */
 enum { STRIKES = 8, DIES = 12, LIES = 13, HURT = 14, PARRIES = 19, IDLE = 21 };     /* state; 0-7: he walks that way */
 static uint8_t mode, state, counter;
 static int16_t toX, toZ;         /* where he walks to, */
@@ -253,6 +253,26 @@ static void Blocked(void)
     counter = 0;
 }
 
+/* He who has a round to go: on from the point of it where he is (foe->walks, from ROUNDS) towards the next. */
+static void Onward(void)
+{
+    static uint8_t i;
+
+    i = foe->walks - ROUNDS;
+    state = pack.pointState[i];
+    if(++i == pack.points)
+        i = 0;
+    toX = pack.pointX[i];
+    toZ = pack.pointZ[i];
+}
+
+static void ToStart(void)
+{
+    foe->walks = ROUNDS;
+    hisX = pack.pointX[0];
+    hisZ = pack.pointZ[0];
+}
+
 static void Walk(void)
 {
     static int16_t x, z;
@@ -284,6 +304,10 @@ static void Walk(void)
         } while(mode == ROUND);
         if(!close)
             Chase();
+    } else if(mode == WAITS) {
+        if(++foe->walks == ROUNDS + pack.points)
+            ToStart();
+        Onward();
     }
 }
 
@@ -331,6 +355,23 @@ static void Think(void)
         }
     }
     switch(mode) {
+    case WAITS:                  /* (on his round) */
+        if(close && patrols) {
+            Push();
+            mode = NEARBY;
+            state = IDLE;
+            counter = 0;
+        }
+        break;
+    case NEARBY:
+        if(!close) {
+            Pop();
+        } else if(!counter) {
+            r = Dice(11);
+            if(r > 3)
+                SideStep(r - 4);
+        }
+        break;
     case FIGHTS:
         if(!close) {
             if(foe->life > 50) {
@@ -375,14 +416,19 @@ static void FoeStep(void)
     static int16_t x, z;
 
     close = Away(hisX, view.x) <= pack.reach && Away(hisZ, view.z) <= pack.reach;
-    if(mode == WAITS)
+    if(mode == WAITS && foe->how == ANGRY)
         StartFight();
     Think();
     if(mode == WAITS && foe->life && hit != 1) {
-        foe->how = CALM;
-        anim = STANDS;
-        frame = dogFrame = 0;
-        goto end;
+        if(foe->how == ANGRY)
+            foe->how = CALM;
+        if(!patrols) {
+            anim = STANDS;
+            frame = dogFrame = 0;
+            goto end;
+        }
+        if(state == IDLE)
+            Onward();
     }
     if(state < 8) {
         Walk();
@@ -457,7 +503,7 @@ static void Rouse(void)          /* now he fights */
         mode = WAITS;
         state = IDLE;
         deep = counter = pacing = paces = 0;
-        if(foe->walks)
+        if(foe->walks && !patrols)
             foe->walks = THERE;  /* (he goes no further) */
         canTalk = 0;
     }
@@ -505,14 +551,15 @@ static void WhoIsHere(void)
 {
     const int16_t *home;
 
-    foe = hereIs != NOBODY && (PLACE(shown) == FARM || DOGS(shown)) ? &game.here : 0;
+    patrols = hereIs != NOBODY && !game.here.away && PLACE(shown) != FARM && PLACE(shown) != KENNEL && PLACE(shown) != ROAD;
+    foe = hereIs != NOBODY && (PLACE(shown) == FARM || DOGS(shown) || patrols) ? &game.here : 0;
     anim = STANDS;
     facing = 4;
     frame = dogFrame = pacing = paces = hit = mode = deep = counter = bloodStep = 0;
     state = IDLE;
     if(!foe)
         return;
-    if(foe->how != FRESH) {
+    if(foe->how != FRESH || patrols) {       /* (on his round he starts when his file is here) */
         hisX = foe->x;
         hisZ = foe->z;
         facing = foe->facing;
@@ -602,13 +649,26 @@ static void Live(void)           /* a 25th of a second for whoever is here */
 {
     if(!foe || foe->how == DEAD)
         return;
-    if(foe->how == ANGRY)
+    if(patrols) {
+        if(!FoeHas(1))
+            return;
+        if(foe->walks < ROUNDS)
+            ToStart();
+        FoeStep();
+    } else if(foe->how == ANGRY)
         FoeStep();
     else if(DOGS(shown))
         WalkDog();
     else
         Idle();
 }
+
+#pragma rodata-name(pop)
+#pragma code-name(pop)
+
+/* ---- And in another bank, SEEN.BIN: what the mouse is on, and what is said on the screen. Call it with InSeen(). */
+#pragma code-name(push, "SEEN")
+#pragma rodata-name(push, "SEEN")
 
 /* What the mouse is on, in the order of the PC game: `over`, and which; and its cursor. */
 static void Look(void)           /* (the cursor: `look`) */

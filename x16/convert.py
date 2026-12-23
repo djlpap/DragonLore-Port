@@ -5,7 +5,7 @@
 
 GAME is the game's first CD: its drive or folder, an image of it (.iso or .bin), its file DRAGON1, or a
 folder with files that came out of that. OUTDIR (build, if left out) then has all that the test needs:
-FARM.PRG, FIGHT.BIN, RULES.BIN and OLD.BIN, which hold none of the game, and WORLD.BIN, COND.BIN, PAL.BIN, FONT.BIN, SCENE.BIN, ANIM.BIN, SOUND.BIN, HEAD.BIN,
+FARM.PRG, FIGHT.BIN, RULES.BIN, SEEN.BIN and OLD.BIN, which hold none of the game, and WORLD.BIN, COND.BIN, PAL.BIN, FONT.BIN, SCENE.BIN, ANIM.BIN, SOUND.BIN, HEAD.BIN,
 TALK*.BIN, LOOP*.BIN, WORN*.BIN, ARMS*.BIN, FOE*.BIN, MENU.BIN, FILM*.BIN, FILM*.SND and PLACE*/*.BIN, which are made of it: they are yours, not to be shared.
 Without CAB1.KFG, FARM0001.HNM, TMP.GAM, VARIABLE.* or COND*.* there is no test; of the rest, what is missing is left out.
 Needs numpy.
@@ -81,19 +81,21 @@ MAX_CUES = 5                 # of the dog's sounds
 DOG_HEADER = 1024
 MAX_PATCHES = 6              # of the obstacles in a view
 MAX_THINGS = 5               # objects lying in a view
-MAX_OBJECTS = 16
-VERSION = 9                  # of SCENE.BIN: main.c has it too
+MAX_OBJECTS, MAX_PLACES, MAX_POINTS = 24, 16, 16
+VERSION = 10                 # of SCENE.BIN: main.c has it too
 MAX_FRAMES, MAX_HEADS = 90, 45
 RATE = 48828.125 * 29 / 128  # samples a second (sound.s has the 29)
 LOOP = 44                    # seconds of a place's sounds, at least: enough for all of them to be heard
 # The places: their number in the game and its file. He is in the first.
-PLACES = {54: 'CAB1', 55: 'CAB2', 66: 'NICH', 65: 'RDOG', 51: 'PAT1', 47: 'DOL1', 48: 'DOL2', 50: 'DOL4'}
+PLACES = {54: 'CAB1', 55: 'CAB2', 66: 'NICH', 65: 'RDOG', 51: 'PAT1', 47: 'DOL1', 48: 'DOL2', 50: 'DOL4', 57: 'CAT1', 58: 'CAT2'}
 FARM, KENNEL, ROAD = 54, 66, 65
+CATACOMB = 58                # the skeleton's
 # What is needed for all that is to be done in them (else the cabin is open, and the rest stays shut):
 BOWL, BONE = 21, 20          # what the farmer wants, and the dog
 CABIN = 54, 2                # its door
 COW, PASTURE = (65, 1), (51, 1)       # the obstacles she is, on the road and there
 GIVEN = (31, 41, 48)         # what the farmer has, to give you or to be taken
+FIRST = (1, 2, 3, 4, 5, 6, 7, 8, 16, 20, 21)     # what lay in the first places there were
 SULPHUR, FLINT, FIRE = 7, 8, 108      # what makes what, for a moment
 # The scripts, in the order main.c's COND_DOOR and so on have them.
 SCRIPTS = ('COND.POR', 'COND.BLK', 'COND.VID', 'COND.OBJ', 'COND.INV', 'COND.ARM', 'COND.MAN',
@@ -109,12 +111,19 @@ WEAR = (0x1C, 0x17, 0x21, 0x26, 0x12)
 FIGURE = 20, 4               # where the picture of you is on the screen
 # The menu's words: main.c has them in this order. Then the places'.
 MENU = ('Game 1', 'Game 2', 'Game 3', 'Game 4', 'Save', 'Load', 'Back', 'Quit', 'Empty', 'Not saved')
-DEAD_WORDS = ('You are dead',)      # after the places'
-PLACE_NAMES = ('The farm', 'The cabin', 'The kennel', 'The farm road', 'The pasture', 'The stones', 'The stone avenue', 'The stone circle')
+DEAD_WORDS = ('You are dead',)      # before the places'
+PLACE_NAMES = ('The farm', 'The cabin', 'The kennel', 'The farm road', 'The pasture', 'The stones', 'The stone avenue', 'The stone circle',
+               'The burial chamber', 'The catacombs')
 # Fighting. Who can be hit in which of the places, by his type; his animations: which are kept, one frame of so many
 # (2-4 he strikes, 5 taunts, 6 dies, 7 lies there, 8 is hurt, 13 parries, 1 walks; the dog walks, taunts and stands with DOG.BIN's).
-FOES = {FARM: TYPE, KENNEL: 12, ROAD: 12}
-FIGHTS = {TYPE: {7: 1, 1: 3, 2: 2, 3: 2, 4: 2, 5: 2, 6: 2, 8: 2, 13: 2}, 12: {7: 1, 2: 3, 3: 3, 4: 2, 6: 3, 8: 2, 13: 2}}
+FOES = {FARM: TYPE, KENNEL: 12, ROAD: 12, CATACOMB: 1}
+FIGHTS = {TYPE: {7: 1, 1: 3, 2: 2, 3: 2, 4: 2, 5: 2, 6: 2, 8: 2, 13: 2}, 12: {7: 1, 2: 3, 3: 3, 4: 2, 6: 3, 8: 2, 13: 2},
+          1: {7: 1, 15: 2, 1: 3, 5: 2, 2: 2, 3: 2, 4: 3, 6: 2, 8: 3, 13: 3}}     # (all he does: he has no other file)
+DARK = (57, 58)              # places so dark that VERA has too few colours for them: see mixed()
+DARK_FILM = 40               # and a film: half of it is darker than this, but not black
+ORDER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]])
+PATROLS = (CATACOMB,)        # where someone goes his round
+FOE_POINTS, FOE_SETS = 164, 0x300      # where that is, in the head of his file, and his own colours
 FOE_FRAMES, FOE_CUES, FOE_HEADER, FOE_BOX = 160, 16, 2 * BANK, 424      # (a frame's box is after its map: main.c's Pack)
 DEATH_FILM = 177
 ARMS_TILES = 318             # most a picture of a weapon may have
@@ -127,7 +136,7 @@ PACE = 4                     # so many frames of his walk are enough: a step to 
 PACE_X, PACE_Z = (440, 800), (220, 800)      # and how far from you that may bring him: main.c's Idle has it too
 CURSORS = ('BASE', 'PARLER', 'PREND', 'TDROIT', 'GAUCHE', 'BACK', 'SACOCHE', 'USE')     # main.c has them in this order
 USE, RIGHT, TALK = 7, 8, 1   # RIGHT is GAUCHE, mirrored
-SPOTS = {3: 3, 4: RIGHT, 5: 4, 7: 5}  # a hotspot's cursor in the game: in main.c
+SPOTS = {3: 3, 4: RIGHT, 5: 4, 6: USE, 7: 5}  # a hotspot's cursor in the game: in main.c
 MAX_SPOTS = 10
 FRAME = 7808                 # bytes of a film's frame
 FARMER = 1                   # his number in the dialogue
@@ -300,6 +309,11 @@ def pack_foe(game, gam, here, kfg, sets, colours, own):
             event[anim] = struct.unpack_from('<H', rec, 0x5F + 4 * (anim - 1))[0]
     for anim, each in FIGHTS[kind].items():
         first[anim], keep[anim] = len(frames), each
+        twin = next((k for k in FIGHTS[kind] if k != anim and first[k] < len(frames) and
+                     actors.frame_number(rec, k, 0, 0) == actors.frame_number(rec, anim, 0, 0)), 0)
+        if twin:                 # (the same pictures)
+            first[anim], keep[anim] = first[twin], keep[twin]
+            continue
         for d in range(8) if anim in (1, 7) else (0,):
             if anim == 1:
                 walk[d] = len(frames)
@@ -318,6 +332,14 @@ def pack_foe(game, gam, here, kfg, sets, colours, own):
         cut.append(blocks(z))
         boxes.append((x, y, a.shape[1], a.shape[0]))
     rgb = np.array(colours, float)
+    if not sets:
+        used = np.arange(1, 64)
+        near = distances(rgb[used], rgb[used])
+        h = histograms(np.concatenate(cut)).astype(float)
+        h[:, 0] = 0
+        h = h[h.sum(1) > 0]
+        _, picked = share(h[:, used], rgb[used], SETS, lambda w, rng: rgb[used][pick(w, near, 15)])
+        sets = [[0] + [int(used[(rgb[used] == c).all(1).argmax()]) for c in p] for p in picked]
     hist = histograms(np.concatenate(cut)).astype(float)
     hist[:, 0] = 0
     far = np.stack([distances(rgb, rgb[p[1:]]) for p in sets])
@@ -353,7 +375,14 @@ def pack_foe(game, gam, here, kfg, sets, colours, own):
     head = bytes(first) + bytes(keep) + bytes(count) + bytes(event) + bytes(walk) + struct.pack(
         '<BBBBHhhBB', m[0x11], m[0x13], min(damage, 255), speed, reach, x0, z0, max(1, (x1 - x0 & 0xFFFF) // 320), max(1, (z1 - z0 & 0xFFFF) // 200)) \
         + b''.join(bytes(c[i] for c in cues) for i in range(5))
+    assert len(head) == FOE_POINTS
+    if here in PATROLS:
+        path = actors.read_paths(kfg)[0][m[2] - 1]
+        head += bytes([m[0x0B], len(path)]) + bytes(p['state'] for p in path).ljust(MAX_POINTS, b'\0') \
+            + b''.join(struct.pack(f'<{MAX_POINTS}h', *[actors.scaled(p[k], scale) for p in path], *[0] * (MAX_POINTS - len(path))) for k in 'xz')
+    assert len(head) <= 0x100
     data[:len(head)] = head
+    data[FOE_SETS:FOE_SETS + 16 * SETS] = bytes(sum(sets, []))
     data[0x100:0x100 + len(at)] = bytes(b - 1 for b, _ in at)
     data[0x200:0x200 + len(at)] = bytes(p for _, p in at)
     ground = part(2)[:8000]
@@ -512,7 +541,21 @@ def bright(c):
     return 255 * (np.clip(c, 0, 255) / 255) ** .6
 
 
-def pack_picture(bg, pal, things=()):
+def mixed(images, rgb):
+    """(whole pictures, their 256 colours) in VERA's colours, in a fine pattern of the two nearest where one is between them:
+    a dark picture has only three or four steps of each, and one step off is another colour. 0 stays 0."""
+    level = (np.tile(ORDER, (H // 4, W // 4)) + .5) / 16
+    flat = [np.minimum(np.floor(rgb[a] / 17 + level[..., None]), 15).astype(int) @ (256, 16, 1) for a in images]
+    count = np.bincount(np.concatenate([f[a > 0] if i else f.ravel() for i, (a, f) in enumerate(zip(images, flat))]), minlength=4096)
+    kept = np.argsort(-count, kind='stable')[:min(255, (count > 0).sum())]
+    new = np.zeros((256, 3))
+    new[1:len(kept) + 1] = np.stack([kept >> 8, kept >> 4 & 15, kept & 15], 1) * 17
+    every = np.arange(4096)
+    to = distances(np.stack([every >> 8, every >> 4 & 15, every & 15], 1) * 17., new[1:len(kept) + 1]).argmin(1) + 1
+    return [np.where((a > 0) | (i == 0), to[f], 0).astype(np.uint8) for i, (a, f) in enumerate(zip(images, flat))], new
+
+
+def pack_picture(bg, pal, things=(), dark=False):
     """(1000 tiles, their palettes, the palettes: 12 x 16 colours, the things in them: tiles too).
     things: (a whole picture, 0 where it isn't, how much its colours count)."""
     a = np.frombuffer(bg, np.uint8).reshape(H, W)
@@ -520,6 +563,10 @@ def pack_picture(bg, pal, things=()):
     rgb = np.zeros((256, 3))
     for i, c in pal.items():
         rgb[i] = c
+    if dark:
+        (a, *those), rgb = mixed([a] + [thing for thing, _ in things], rgb)
+        things = [(thing, weight) for thing, (_, weight) in zip(those, things)]
+        t = blocks(a)
 
     # a wrong colour shows most where all is even: such pixels count three times
     p = np.pad(a, 1, mode='edge')
@@ -654,6 +701,9 @@ def film(hnm, rate):
         small.append((total[1:] - total[:-1]) * 96.875 / H)
     count = len(small)
     small = np.array(small, np.float32)
+    if 0 < np.median(small[::8].max(3)) < DARK_FILM:     # as mixed() does
+        level = (np.tile(ORDER, (96 // 4, 160 // 4)) + .5) / 16
+        small = np.clip(np.floor(small / 17 + level[..., None]), 0, 15).astype(np.float32) * 17
     tiles = lambda a: a.reshape(-1, 12, 8, 20, 8, a.shape[-1]).swapaxes(2, 3).reshape(-1, 64, a.shape[-1])
     v = np.round(small / 17).astype(int)
     names, number = np.unique(tiles((v[..., 0] << 8 | v[..., 1] << 4 | v[..., 2])[..., None])[..., 0], return_inverse=True)
@@ -1041,9 +1091,12 @@ def lying(game, places):
     table = game.read('VARIABLE.OBJ')
     if not table:
         return []
-    objects = sorted({o for kfg in places.values() for n in range(len(kfg.nodes)) for o in kfg.object_sprites(n)
-                      if table[2 + 11 * (o - 1)] == 3})
-    return objects + [*GIVEN] * (3 in objects) + [FIRE] * ({SULPHUR, FLINT} <= set(objects))
+    objects = {o for i, kfg in places.items() for n in range(len(kfg.nodes)) for o in kfg.object_sprites(n)
+               if table[2 + 11 * (o - 1)] == 3}
+    first = sorted(objects & {*FIRST})
+    mon = game.read('VARIABLE.MON') or bytes(9999)
+    carried = {o for i in PATROLS if i in places for o in mon[2 + 45 * (i - 1):][0x1F:0x23] if o}
+    return first + [*GIVEN] * (3 in first) + [FIRE] * ({SULPHUR, FLINT} <= set(first)) + sorted((objects | carried) - {*FIRST})
 
 
 def in_hand(game, o):
@@ -1237,11 +1290,11 @@ def farmer_boxes(kfg, here, camera):
 
 def exits(places, doors, here, n):
     """From view n of place `here`, left, right, ahead and behind: (view, film) with a view as place * 256 +
-    its number, or a door as BY_DOOR has it (0: none, or somewhere else). A door is a way ahead where there is no other."""
+    its number, or a door as BY_DOOR has it (0: none, or somewhere else). A door is a way ahead where there is no other, and so is a lever."""
     out = []
     found = ways(places, doors, here, n)
     for cursor in EXITS:
-        out.append(next(((to, film) for c, _, to, film in found if c == cursor), (0, 0)))
+        out.append(next(((to, film) for k in ((3, 6) if cursor == 3 else (cursor,)) for c, _, to, film in found if c == k), (0, 0)))
     return out
 
 
@@ -1322,20 +1375,24 @@ def pack_scripts(game):
 
 
 def played(game, doors, blocks, vids, objects, places):
-    """The films that the scripts of these places show."""
+    """({the films that the scripts of these places show}, {the views they send you to})."""
     table, mon, inv = game.read('VARIABLE.OBJ'), game.read('VARIABLE.MON'), game.read('VARIABLE.INV')
     word = lambda d, at: struct.unpack_from('<H', d, at)[0]
-    used = {'COND.POR': [r[1] for p in places for r in doors[p - 1]], 'COND.BLK': [r[1] for p in places for r in blocks[p - 1]],
-            'COND.VID': [r[1] for p in places for r in vids[p - 1]], 'COND.OBJ': [table[2 + 11 * (o - 1) + 7] for o in objects],
-            'COND.INV': [word(inv, 2 + 2 * p) for p in places]}
-    used.update({n: [word(mon, 2 + 45 * (p - 1) + at) for p in places]
+    used = {'COND.POR': [(r[1], p) for p in places for r in doors[p - 1]], 'COND.BLK': [(r[1], p) for p in places for r in blocks[p - 1]],
+            'COND.VID': [(r[1], p) for p in places for r in vids[p - 1]], 'COND.OBJ': [(table[2 + 11 * (o - 1) + 7], 0) for o in objects],
+            'COND.INV': [(word(inv, 2 + 2 * p), p) for p in places]}
+    used.update({n: [(word(mon, 2 + 45 * (p - 1) + at), p) for p in places]
                  for n, at in (('CONDCLIC.MON', 0x0F), ('CONDHIT.MON', 0x25), ('CONDDEAD.MON', 0x29), ('CONDTAPE.MON', 0x23))})
-    out = set()
+    out, views = set(), set()
     for name, numbers in used.items():
         scripts = cond.parse_file(game.read(name))
-        out |= {args[0] for n in set(numbers) - {0} if n <= len(scripts) for rule in scripts[n - 1]
-                if rule['cond'][0] != 1 or rule['cond'][1][0] in (0, *objects) for op, args in rule['actions'] if op == 5}
-    return out
+        for n, here in set(numbers):
+            for rule in scripts[n - 1] if 0 < n <= len(scripts) else ():
+                if rule['cond'][0] != 1 or rule['cond'][1][0] in (0, *objects):
+                    out |= {args[0] for op, args in rule['actions'] if op == 5}
+                    views |= {args[0] << 8 | args[1] for op, args in rule['actions'] if op == 11 and args[0] in places and args[1]}
+                    views |= {here << 8 | args[1] for op, args in rule['actions'] if op == 37 and here and args[1]}
+    return out, views
 
 
 def pack_world(game, doors, blocks, vids, objects, complete):
@@ -1403,7 +1460,9 @@ def view_file(view):
     _, scale = actors.read_paths(kfg)
     x, z, height, facing = actors.cameras(kfg, scale)[n - 1]
     items, masks = [], bytearray(MASKS)
-    if here in FOES:             # only what he can be behind
+    if here in PATROLS:          # he may be anywhere
+        pass
+    elif here in FOES:           # only what he can be behind
         boxes = (dog_boxes if here in DOG_PLACES else farmer_boxes)(kfg, here, (x, z, height, facing))
         overlays = [o for o in overlays if any(o['depth'] <= d and o['x'] < x1 and o['x'] + o['w'] > x0 and
                                                o['y'] < y1 and o['y'] + o['h'] > y0 for d, x0, y0, x1, y1 in boxes)]
@@ -1437,7 +1496,7 @@ def view_file(view):
     there = obstacles(kfg, here, n, pal)
     if led:
         pal = {**led[1], **pal}
-    picture_tiles, group, palettes, drawn = pack_picture(bg, pal, [(a, 1) for a in pictures] + [t[2:] for t in there])
+    picture_tiles, group, palettes, drawn = pack_picture(bg, pal, [(a, 1) for a in pictures] + [t[2:] for t in there], here in DARK)
     for k, a, tiles in zip(lying, pictures, drawn):
         rows, cols = np.flatnonzero(a.any(1)), np.flatnonzero(a.any(0))
         r0, r1, c0, c1 = rows[0] // 8, rows[-1] // 8 + 1, cols[0] // 8, cols[-1] // 8 + 1
@@ -1477,10 +1536,11 @@ def view_file(view):
     return picture_tiles.ljust(PICTURE * BANK, b'\0') + masks
 
 
-def reachable(places, doors):
-    """([views], {films on the way})"""
+def reachable(places, doors, sent):
+    """([views], {films on the way}); sent: where scripts take you."""
     all_doors = sum(doors, [])
-    seen, todo, films = {FARM << 8 | START}, [FARM << 8 | START], set()
+    seen = {FARM << 8 | START, *sent}
+    todo, films = [*seen], set()
     while todo:
         at = todo.pop()
         for _, _, to, film in ways(places, doors, at >> 8, at & 255):
@@ -1536,7 +1596,7 @@ def scene(**n):
     b('code_bank', 'arms_bank', 'foe_bank')
     array('<B', n['guard'], MAX_OBJECTS)
     b('objects', 'object_bank', 'cursor_bank', 'led_bank')
-    array('<B', n['location'], 8)
+    array('<B', n['location'], MAX_PLACES)
     array('<B', n['wear'], MAX_OBJECTS)
     array('<B', n['cursor_first'], 8)
     array('<B', n['cursor_count'], 8)
@@ -1611,7 +1671,7 @@ def main():
     spr = game.read('FONT.SPR')
     if spr:
         spr = cryo.Spr(spr)
-        write('MENU.BIN', b''.join(label(t, spr) for t in MENU + PLACE_NAMES + DEAD_WORDS))
+        write('MENU.BIN', b''.join(label(t, spr) for t in MENU + DEAD_WORDS + PLACE_NAMES))
     write('PAL.BIN', vera(colours[:64]))
     dog, dog_sets = pack_dog(game, gam, colours)
     if dog:
@@ -1624,8 +1684,8 @@ def main():
             write(f'ARMS{i:02}.BIN', data)
             arms_banks = max(arms_banks, -(-len(data) // BANK))
         for i, kind in FOES.items():
-            if i in opened and (i == FARM or dog):
-                data = pack_foe(game, gam, i, opened[i], dog_sets if i != FARM else sets, colours, None if i != FARM else order)
+            if i in opened and (i not in DOG_PLACES or dog):
+                data = pack_foe(game, gam, i, opened[i], sets if i == FARM else dog_sets if i in DOG_PLACES else None, colours, order if i == FARM else None)
                 if data:
                     write(f'FOE{i:03}.BIN', data)
                     foe_banks = max(foe_banks, -(-len(data) // BANK))
@@ -1643,9 +1703,10 @@ def main():
         sys.exit('Without those there is no game.')
     write('WORLD.BIN', world_data)
     write('COND.BIN', script_data)
-    views, films = reachable({i: cryo.Kfg(d) for i, d in kfgs.items()}, doors)
+    shown, sent = played(game, doors, blocks_table, vids_table, objects, kfgs)
+    views, films = reachable({i: cryo.Kfg(d) for i, d in kfgs.items()}, doors, sent)
     jobs = {}
-    films = sorted({*films} | played(game, doors, blocks_table, vids_table, objects, kfgs)) + [DEATH_FILM] * bool(foe_banks and arms_banks)
+    films = sorted({*films} | shown) + [DEATH_FILM] * bool(foe_banks and arms_banks)
     for n in films:
         name = gam['animations'][n - 1].split('.')[0]
         film_file, gld = game.read(f'A4\\{name}.HNM'), game.read(f'A4\\{name}.GLD')
@@ -1671,8 +1732,8 @@ def main():
     loop_bank = sound_bank + -(-len(sound) // BANK)
     voice_bank = loop_bank + LOOP_BANKS
     film_bank = voice_bank + FILM_BANKS      # (one for a film's or a line's first sector)
-    code_bank = film_bank + 1                # (FIGHT.BIN, RULES.BIN with WORLD.BIN, COND.BIN)
-    arms_bank = code_bank + 3
+    code_bank = film_bank + 1                # (FIGHT.BIN, RULES.BIN with WORLD.BIN, COND.BIN, SEEN.BIN)
+    arms_bank = code_bank + 4
     foe_bank = arms_bank + arms_banks
     if DEATH_FILM in jobs:
         foe_banks = max(foe_banks, LONG_BANKS)       # what is heard in it goes there
@@ -1705,7 +1766,7 @@ def main():
         step_size=[t[3] for t in steps],
         head_first=head_first, head_count=head_count, head_banks=[head_bank + a[0] for a in head_at],
         head_at=[a[1] << 8 | a[2] for a in head_at], sets=sets, table=[a + f[:4] for a, f in zip(at, frames)]))
-    program = [os.path.join(HERE, n) for n in ('FARM.PRG', 'FIGHT.BIN', 'RULES.BIN', 'OLD.BIN')]
+    program = [os.path.join(HERE, n) for n in ('FARM.PRG', 'FIGHT.BIN', 'RULES.BIN', 'SEEN.BIN', 'OLD.BIN')]
     if all(map(os.path.exists, program)):
         if os.path.abspath(out) != HERE:
             for name in program:

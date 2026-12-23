@@ -378,10 +378,12 @@ static void Step(void)
         return;
     if(scriptKind == COND_DOOR) {
         d = &world.doors[scriptOf];
+        if(truth.doors[scriptOf])
+            return;
         if(!i && d->film) {
             act = ACT_FILM;
             actN = d->film;
-        } else if(i < 2 && !truth.doors[scriptOf]) {
+        } else if(i < 2) {
             ended = 2;
             act = ACT_GO;
             actTo = d->to;
@@ -418,7 +420,9 @@ static void Settle(void)
             view.exits[i] = 0;
     for(i = 0, s = view.spot; i < view.spots; i++, s++) {
         n = (uint8_t)s->to;
-        if((KIND(s->to) == BY_DOOR && truth.doors[n]) || (KIND(s->to) == A_VID && truth.vids[n]) || (KIND(s->to) == A_BLOCK && !truth.blocks[n]))
+        if(KIND(s->to) == BY_DOOR && truth.doors[n])
+            s->cursor = PLAIN;               /* (nothing shows it, but it has its script) */
+        if((KIND(s->to) == A_VID && truth.vids[n]) || (KIND(s->to) == A_BLOCK && !truth.blocks[n]))
             s->cursor = CLOSED;
     }
     leadTo = view.exits[AHEAD];
@@ -472,9 +476,9 @@ static void Useful(void)
         canSelf = 1;
         useFilm = wouldFilm;
     }
-    for(i = 0; i < view.spots; i++)
-        if(view.spot[i].cursor != CLOSED && (KIND(view.spot[i].to) == A_VID || KIND(view.spot[i].to) == A_BLOCK) &&
-           Would(KIND(view.spot[i].to) & 0x7F, (uint8_t)view.spot[i].to)) {
+    for(i = 0; i < view.spots; i++)          /* (of a door: only if it is shut, and for what you hold) */
+        if(view.spot[i].cursor != CLOSED && view.spot[i].to & 0x8000u && (KIND(view.spot[i].to) != BY_DOOR || !view.spot[i].cursor) &&
+           Would(KIND(view.spot[i].to) & 0x7F, (uint8_t)view.spot[i].to) > (KIND(view.spot[i].to) == BY_DOOR)) {
             useSpot = i;
             useFilm = wouldFilm;
             return;
