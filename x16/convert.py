@@ -5,8 +5,8 @@
 
 GAME is the game's first CD: its drive or folder, an image of it (.iso or .bin), its file DRAGON1, or a
 folder with files that came out of that. OUTDIR (build, if left out) then has all that the test needs:
-FARM.PRG, which holds none of the game, and PAL.BIN, FONT.BIN, SCENE.BIN, ANIM.BIN, SOUND.BIN, HEAD.BIN,
-TALK*.BIN, LOOP*.BIN, WORN*.BIN, MENU.BIN, FILM*.BIN, FILM*.SND and PLACE*/*.BIN, which are made of it: they are yours, not to be shared.
+FARM.PRG and FIGHT.BIN, which hold none of the game, and PAL.BIN, FONT.BIN, SCENE.BIN, ANIM.BIN, SOUND.BIN, HEAD.BIN,
+TALK*.BIN, LOOP*.BIN, WORN*.BIN, ARMS*.BIN, FOE*.BIN, MENU.BIN, FILM*.BIN, FILM*.SND and PLACE*/*.BIN, which are made of it: they are yours, not to be shared.
 Without CAB1.KFG, FARM0001.HNM, TMP.GAM or VARIABLE.POR there is no test; of the rest, what is missing is left out.
 Needs numpy.
 
@@ -31,6 +31,8 @@ OBJECTS.BIN  for the RAM banks before the head: for each object that can be take
            as it looks in the satchel, and at 2048 its name, 128x16 at 4 bits. FIGURE.BIN is yours: 6 sprites
            of 64x64 at 8 bits. WORN00.BIN up are what you can wear, by the object's number there (the one after the last is
            a bare hand): x, y, width, height, then its pixels, 0 where there is none.
+ARMS04.BIN...  a weapon, by the object's number: its pictures before you, and the blood (pack_weapon() below).
+FOE0.BIN...  who can be fought in a place: his numbers, the ground he can't walk on, his frames and what is heard (pack_foe() below).
 MENU.BIN   the words of the menu for saved games, as the objects' names are.
 HEAD.BIN   for the RAM banks after the sounds: colours 0-63 while he talks and else, his head's frames, each
            two bytes for every tile, and from a new bank the tiles (pack_head() below).
@@ -78,7 +80,7 @@ DOG_HEADER = 1024
 MAX_PATCHES = 3              # of the cow and her rope in a view
 MAX_THINGS = 5               # objects lying in a view
 MAX_OBJECTS = 16
-VERSION = 7                  # of SCENE.BIN: main.c has it too
+VERSION = 8                  # of SCENE.BIN: main.c has it too
 MAX_FRAMES, MAX_HEADS, MAX_LINES = 90, 45, 16
 RATE = 48828.125 * 29 / 128  # samples a second (sound.s has the 29)
 LOOP = 44                    # seconds of a place's sounds, at least: enough for all of them to be heard
@@ -97,7 +99,17 @@ WEAR = (0x1C, 0x17, 0x21, 0x26, 0x12)
 FIGURE = 20, 4               # where the picture of you is on the screen
 # The menu's words: main.c has them in this order. Then the places'.
 MENU = ('Game 1', 'Game 2', 'Game 3', 'Game 4', 'Save', 'Load', 'Back', 'Quit', 'Empty', 'Not saved')
+DEAD_WORDS = ('You are dead',)      # after the places'
 PLACE_NAMES = ('The farm', 'The cabin', 'The kennel', 'The farm road', 'The pasture', 'The stones')
+# Fighting. Who can be hit in which of the places, by his type; his animations: which are kept, one frame of so many
+# (2-4 he strikes, 5 taunts, 6 dies, 7 lies there, 8 is hurt, 13 parries, 1 walks; the dog walks, taunts and stands with DOG.BIN's).
+FOES = {0: TYPE, 2: 12, 3: 12}
+FIGHTS = {TYPE: {7: 1, 1: 3, 2: 2, 3: 2, 4: 2, 5: 2, 6: 2, 8: 2, 13: 2}, 12: {7: 1, 2: 3, 3: 3, 4: 2, 6: 3, 8: 2, 13: 2}}
+FOE_FRAMES, FOE_CUES, FOE_HEADER, FOE_BOX = 160, 16, 2 * BANK, 424      # (a frame's box is after its map: main.c's Pack)
+KNIFE = 48                   # what else he has, if you kill him
+DEATH_FILM = 177
+ARMS_TILES = 318             # most a picture of a weapon may have
+SPLASH = 4                   # pictures of the blood
 LED_ITEM = bytes(10)         # (hides nothing)
 LED = 'AR\\VACH0001.HNM'     # she walks beside you: a picture over the view's
 # Where she is, main.c's `cow`: on the road, led, loose in the pasture, tied there. What is seen for
@@ -238,6 +250,12 @@ def pack_character(frames, colours, start=0):
     to = np.zeros((SETS, 256), np.uint8)
     for g, p in enumerate(palettes):
         to[g, used] = distances(rgb, p).argmin(1) + 1
+    data, at = pack_frames(cut, group, to, start)
+    return bytes(data[start:]), at, sets
+
+
+def pack_frames(cut, group, to, start, boxes=None):
+    """(the frames' data after `start` bytes, [(bank, page)]). group: each tile's set; to: the colours in it."""
     data, at = bytearray(start), []
     for f, t in enumerate(cut):
         g = group[f * len(t):(f + 1) * len(t)]
@@ -257,8 +275,233 @@ def pack_character(frames, colours, start=0):
         if len(data) % BANK == BANK - 256:      # the header's two pages stay in one bank
             data += bytes(256)
         at.append((1 + len(data) // BANK, len(data) % BANK // 256))
-        data += (tmap.tobytes() + bytes(counts)).ljust(HEADER, b'\0') + b''.join(order)
-    return bytes(data[start:]), at, sets
+        data += (tmap.tobytes() + bytes(counts)).ljust(FOE_BOX, b'\0') + (bytes(boxes[f]) if boxes else b'').ljust(HEADER - FOE_BOX, b'\0') \
+            + b''.join(order)
+    return data, at
+
+
+def pack_foe(game, gam, here, kfg, sets, colours, own):
+    """FOE*.BIN: who can be fought in place `here`: main.c's Pack, his frames' banks and pages, in the second bank which of
+    the ground he can't walk on, then the frames, at half their size and in the sets of colours he has already, and what is heard."""
+    kind = FOES[here]
+    name = gam['monster_types'][kind - 1][:13].split(b'\0')[0].decode()
+    hnm, mon = game.read('MO\\' + name), game.read('VARIABLE.MON')
+    arms, details = game.read('VARIABLE.ARM'), game.read('VARIABLE.OBJ')
+    if not (hnm and mon and arms and details):
+        return b''
+    hnm, rec = cryo.Hnm(hnm), gam['monster_types'][kind - 1]
+    frames, first, keep, count, event, walk = [], [255] * 16, [1] * 16, [0] * 16, [255] * 16, [255] * 8
+    for anim in range(1, 16):
+        count[anim] = actors.frame_number(rec, anim, 0, 0)[1]
+        if 2 <= anim <= 4:
+            event[anim] = struct.unpack_from('<H', rec, 0x5F + 4 * (anim - 1))[0]
+    for anim, each in FIGHTS[kind].items():
+        first[anim], keep[anim] = len(frames), each
+        for d in range(8) if anim in (1, 7) else (0,):
+            if anim == 1:
+                walk[d] = len(frames)
+            n, _ = actors.frame_number(rec, anim, d, 0)
+            for i in range(0, count[anim], each):
+                x, y, a, rgb = look(hnm, n - 1 + i)
+                rows, cols = np.flatnonzero(a.any(1)), np.flatnonzero(a.any(0))
+                part = np.s_[rows[0]:rows[-1] + 1:2, cols[0]:cols[-1] + 1:2]
+                a, rgb = a[part], rgb[part]
+                frames.append((x + int(cols[0]), y + int(rows[0]), own[a] if own is not None else eight_bits(a, rgb, colours)))
+    assert len(frames) <= FOE_FRAMES
+    cut, boxes = [], []
+    for x, y, a in frames:
+        z = np.zeros((MAP_H * 8, MAP_W * 8), np.uint8)
+        z[:a.shape[0], :a.shape[1]] = a
+        cut.append(blocks(z))
+        boxes.append((x, y, a.shape[1], a.shape[0]))
+    rgb = np.array(colours, float)
+    hist = histograms(np.concatenate(cut)).astype(float)
+    hist[:, 0] = 0
+    far = np.stack([distances(rgb, rgb[p[1:]]) for p in sets])
+    group = (hist @ far.min(2).T).argmin(1)
+    to = far.argmin(2) + 1
+    to[:, 0] = 0
+    data, at = pack_frames(cut, group, to, FOE_HEADER, boxes)
+    cues, known = [], {}         # (animation, frame, bank, page, blocks of 128)
+    bank = game.read('SD\\' + name[:4] + '.SND')
+    heard = []
+    for anim in FIGHTS[kind] if bank else ():
+        some = gam['monster_animations'][kind - 1][anim - 1]
+        for i, cue in enumerate(some):       # each ends the one before
+            end = some[i + 1][0] if i + 1 < len(some) else 99
+            heard.append((anim, cue[0], cue[2], min(254 * 128, int((end - cue[0]) * RATE / 25) + 256)))
+    for anim, frame, sound, most in heard:
+        p, size = struct.unpack_from('<II', bank, 2 + 8 * (sound - 1))
+        if sound not in known:
+            a = signed(samples(bank[p:p + size])[:max(h[3] for h in heard if h[2] == sound)])
+            data += bytes(-len(data) % 256)
+            known[sound] = len(data) // BANK, 0xA0 + len(data) % BANK // 256, -(-len(a) // 128)
+            data += a + bytes(-len(a) % 256)
+        cues.append((anim, frame) + known[sound][:2] + (min(known[sound][2], most // 128),))
+    assert len(cues) <= FOE_CUES
+    cues += [(0, 0, 0, 0, 0)] * (FOE_CUES - len(cues))
+    m = mon[2 + 45 * (list(PLACES)[here] - 1):][:45]
+    held = details[2 + 11 * 142 + 41 * (m[0x1F] - 1):][:41] if m[0x1F] else bytes(41)
+    damage = struct.unpack_from('<H', arms, 2 + 8 * (struct.unpack_from('<H', held, 0x1F)[0] - 1) + 2)[0] if held[0x1C] else 20
+    part = lambda k: kfg.d[kfg.globals[k] + 4:][:cryo.u32(kfg.d, kfg.globals[k])]
+    _, scale = actors.read_paths(kfg)
+    x0, x1, z0, z1 = [actors.scaled(v, scale) for v in struct.unpack_from('<4h', part(0), 2)]
+    reach, speed = struct.unpack_from('<HH', rec, 13)
+    head = bytes(first) + bytes(keep) + bytes(count) + bytes(event) + bytes(walk) + struct.pack(
+        '<BBBBHhhBB', m[0x11], m[0x13], min(damage, 255), speed, reach, x0, z0, max(1, (x1 - x0 & 0xFFFF) // 320), max(1, (z1 - z0 & 0xFFFF) // 200)) \
+        + b''.join(bytes(c[i] for c in cues) for i in range(5))
+    data[:len(head)] = head
+    data[0x100:0x100 + len(at)] = bytes(b - 1 for b, _ in at)
+    data[0x200:0x200 + len(at)] = bytes(p for _, p in at)
+    ground = part(2)[:8000]
+    data[BANK:BANK + len(ground)] = ground
+    print(f'({name[:4].lower()} in place {here}: {len(frames)} frames, {len(data) // 1024} KB)')
+    return bytes(data)
+
+
+def weapon_frame(hnm, n):
+    """Frame n on the whole screen: (0 where nothing is, its colours)."""
+    a, rgb = np.zeros((H, W), np.uint8), np.zeros((H, W, 3))
+    x, y, b, c = look(hnm, n)
+    x0, y0 = max(x, 0), max(y, 0)
+    b, c = b[y0 - y:, x0 - x:][:H - y0, :W - x0], c[y0 - y:, x0 - x:][:H - y0, :W - x0]
+    a[y0:y0 + b.shape[0], x0:x0 + b.shape[1]], rgb[y0:y0 + b.shape[0], x0:x0 + b.shape[1]] = b, c
+    return a, rgb
+
+
+def weapons(game, gam, objects):
+    """{number in OBJECTS.BIN: (its animation, its record, its damage and reach)} of those that can be struck with."""
+    details, arms = game.read('VARIABLE.OBJ'), game.read('VARIABLE.ARM')
+    out = {}
+    for i, o in enumerate(objects):
+        d = details[2 + 11 * 142 + 41 * (o - 1):][:41]
+        k = struct.unpack_from('<H', d, 0x1F)[0]
+        if d[0x1C] and k and arms:
+            rec = bytes(gam['table113'][k - 1])
+            hnm = game.read('AR\\' + rec[:13].split(b'\0')[0].decode())
+            if hnm:
+                _, damage, _, reach = struct.unpack_from('<4H', arms, 2 + 8 * (k - 1))
+                out[i] = cryo.Hnm(hnm), rec, damage, reach
+    return out
+
+
+def swings(rec):
+    """[(where a click starts it: x, y, w, h; which frames, from 0, every second; which of them hits; where)]"""
+    out = []
+    for k in range(4):
+        first, count, *zone = struct.unpack_from('<HHhhhh', rec, 13 + 12 * k)
+        hit, *box = struct.unpack_from('<Hhhhh', rec, 0x3D + 10 * k)
+        kept = list(range((hit - 2 - first - 1) % 2 + first, first + count, 2)) if count else []
+        out.append((zone, kept, kept.index(hit - 3) if hit - 3 in kept else 255, box))
+    return out
+
+
+def arrange(colours, arms):
+    """The farmer's colours in another order, so that a weapon's tiles do well with one of VERA's palettes 1-3 (the first
+    colour of each is none): (new number of each)."""
+    some = []
+    for hnm, rec, _, _ in arms.values():
+        for _, kept, _, _ in swings(rec):
+            for n in kept[::2]:
+                a, rgb = weapon_frame(hnm, n)
+                v = np.where(a > 0, a, 0)
+                some.append((histograms(blocks(v)), np.array([rgb[a == i][0] if (a == i).any() else (0, 0, 0) for i in range(256)])))
+    order = np.arange(256)
+    if not some:
+        return order
+    hist = np.concatenate([h for h, _ in some]).astype(float)
+    hist[:, 0] = 0
+    rgb = np.max([c for _, c in some], 0)
+    used = np.flatnonzero(hist.sum(0))
+    hist = hist[hist.any(1)][:, used]
+    rng = np.random.default_rng(1)
+    if len(hist) > 500:
+        hist = hist[rng.choice(len(hist), 500, replace=False)]
+    dist = distances(bright(rgb[used]), bright(np.array(colours[16:63], float)))
+    slots = np.arange(47)        # which colour is in 16 + i
+    cost = lambda p: hist @ dist[:, slots[p * 16 + 1:min(47, p * 16 + 16)]].min(1)
+    each = np.stack([cost(p) for p in range(3)])
+    for _ in range(6000):
+        i, k = rng.integers(47, size=2)
+        if i // 16 == k // 16 and i % 16 and k % 16:
+            continue
+        slots[[i, k]] = slots[[k, i]]
+        new = each.copy()
+        for p in {i // 16, k // 16}:
+            new[p] = cost(p)
+        if new.min(0).sum() < each.min(0).sum():
+            each = new
+        else:
+            slots[[i, k]] = slots[[k, i]]
+    order[16 + slots] = 16 + np.arange(47)
+    return order
+
+
+def pack_weapon(hnm, rec, damage, reach, colours):
+    """ARMS*.BIN: main.c's Arms; from $A100 the bank, $A180 the page of each picture: at rest, then the swings' (as HEAD.BIN's are, but
+    with where each row starts and how many it has before it); the tiles; the blood."""
+    ways = swings(rec)
+    pals = [np.array(colours[16 * p:16 * p + 16], float) for p in range(4)]
+    shown = [0] + [n for _, kept, _, _ in ways for n in kept]
+
+    def cut(a, rgb):             # (its tiles, the palette of each)
+        t, c = blocks(a), bright(rgb).reshape(a.shape[0] // 8, 8, a.shape[1] // 8, 8, 3).swapaxes(1, 2).reshape(-1, 3)
+        d = np.stack([distances(c, bright(p[1:])).reshape(len(t), 64, 15) for p in pals])
+        return t, d
+    known, lists = {bytes(32): 0}, []
+    for n in shown:
+        t, d = cut(*weapon_frame(hnm, n))
+        there = t.any(1).reshape(25, 40)
+        p = (d.min(3) * (t > 0)).sum(2).argmin(0)
+        px = nibbles(np.where(t > 0, d[p, np.arange(1000)].argmin(2) + 1, 0))
+        first, count, low, high = [], [], [], []
+        for r, row in enumerate(there):
+            c = np.flatnonzero(row)
+            first.append(int(c[0]) if len(c) else 0)
+            count.append(int(c[-1] - c[0] + 1) if len(c) else 0)
+            for k in range(r * 40 + first[-1], r * 40 + first[-1] + count[-1]):
+                i = known.setdefault(px[k].tobytes(), len(known))
+                low.append(i & 255)
+                high.append(i >> 8 | int(p[k]) << 5)
+        assert len(low) <= ARMS_TILES
+        lists.append(bytes(first) + bytes(count) + struct.pack('<H', len(low)) + bytes(low) + bytes(high))
+    assert len(known) <= 32 * 256
+    data, at = bytearray(0x200), []
+    for one in lists:
+        data += bytes(-len(data) % 256)
+        if len(data) % BANK + len(one) > BANK:
+            data += bytes(-len(data) % BANK)
+        at.append((len(data) // BANK, 0xA0 + len(data) % BANK // 256))
+        data += one
+    data += bytes(-len(data) % BANK)
+    tiles = len(data) // BANK
+    data += b''.join(known)
+    data += bytes(-len(data) % BANK)
+    blood = len(data) // BANK
+    first, count = struct.unpack_from('<HH', rec, 0x3D + 40)
+    drops = []
+    for i in range(SPLASH):      # in the middle of 64 x 64
+        a, rgb = np.zeros((64, 64), np.uint8), np.zeros((64, 64, 3))
+        if first:
+            _, _, b, c = look(hnm, first - 1 + i * (count - 1) // (SPLASH - 1))
+            y, x = max(0, (b.shape[0] - 64) // 2), max(0, (b.shape[1] - 64) // 2)
+            b, c = b[y:y + 64, x:x + 64], c[y:y + 64, x:x + 64]
+            y, x = (64 - b.shape[0]) // 2, (64 - b.shape[1]) // 2
+            a[y:y + b.shape[0], x:x + b.shape[1]], rgb[y:y + b.shape[0], x:x + b.shape[1]] = b, c
+        drops.append((a, np.stack([distances(bright(rgb).reshape(-1, 3), bright(p[1:])).reshape(64, 64, 15) for p in pals])))
+    bloody = int(np.argmin([sum((d[p].min(-1) * (a > 0)).sum() for a, d in drops) for p in range(4)]))    # the set of colours for it
+    for a, d in drops:
+        data += nibbles(np.where(a > 0, d[bloody].argmin(-1) + 1, 0)).tobytes()
+    head, place = bytearray(b'AR'), 1
+    for zone, kept, hit, box in ways:
+        head += bytes(corners(*zone) + corners(*box) + (place, len(kept), hit)) if kept else bytes((255, 255, 0, 0) + (0,) * 7)
+        place += len(kept)
+    head += struct.pack('<BBBHB', tiles, blood, min(damage, 255), reach, bloody)
+    data[:len(head)] = head
+    data[0x100:0x100 + len(at)] = bytes(b for b, _ in at)
+    data[0x180:0x180 + len(at)] = bytes(p for _, p in at)
+    print(f'(a weapon: {len(shown)} pictures, {len(known)} different tiles, {len(data) // 1024} KB)')
+    return bytes(data)
 
 
 def bright(c):
@@ -562,6 +805,7 @@ def pack_head(game, gam, colours):
         first.append(int(c[0]) if len(c) else 0)
         count.append(int(c[-1] - c[0] + 1) if len(c) else 0)
     places = np.concatenate([np.arange(c, c + n) + r * (W // 8) for r, (c, n) in enumerate(zip(first, count))]).astype(int)
+    assert len(places) <= 576    # fx.s's LIST_SIZE
     t = full[:, places].reshape(-1, 64)
     rgb = np.zeros((256, 3))
     hp = hnm.palette
@@ -659,7 +903,7 @@ def pack_dog(game, gam, colours):
     Walking he is only seen from afar: those frames are half as large. The other three directions are mirrored."""
     hnm = game.read('MO\\DOGI0001.HNM')
     if not hnm:
-        return b''
+        return b'', None
     hnm = cryo.Hnm(hnm)
     rec = gam['monster_types'][DOG - 1]
     frames = []
@@ -699,7 +943,7 @@ def pack_dog(game, gam, colours):
     assert len(head) <= DOG_HEADER
     data[:len(head)] = head
     print(f'(the dog: {len(frames)} frames, {len(data) // 1024} KB)')
-    return bytes(data)
+    return bytes(data), sets
 
 
 def more_colours(images, colours):
@@ -791,18 +1035,24 @@ def pack_cursors(pictures, colours):
     return bytes(data), first, [len(f) for f in pictures]
 
 
-def pack_objects(game, places, colours, pointers):
+def lying(game, places):
+    """The objects lying in the places, and what the farmer has."""
+    table = game.read('VARIABLE.OBJ')
+    if not table:
+        return []
+    objects = sorted({o for kfg in places.values() for n in range(len(kfg.nodes)) for o in kfg.object_sprites(n)
+                      if table[2 + 11 * (o - 1)] == 3})
+    return objects + [*GIFTS, KNIFE] * (ROPE in objects)     # (main.c's saved games go by this order)
+
+
+def pack_objects(game, places, colours, pointers, arms):
     """(the objects lying in the places, OBJECTS.BIN's data, FIGURE.BIN's), and colours 3-15 for them."""
     table, icons, names, spr = [game.read(n) for n in ('VARIABLE.OBJ', 'OBJE0001.HNM', 'SMALLENG.BIN', 'FONT.SPR')]
     figure = game.read('INVE0001.HNM')
     if None in (table, icons, names, spr, figure):
         print('so there is nothing to take')
         return [], b'', b'', []
-    lying = lambda o: table[2 + 11 * (o - 1)] == 3
-    objects = sorted({o for kfg in places.values() for n in range(len(kfg.nodes)) for o in kfg.object_sprites(n)
-                      if lying(o)})
-    if ROPE in objects:
-        objects += GIFTS
+    objects = lying(game, places)
     icons, figure, names, spr = cryo.Hnm(icons), cryo.Hnm(figure), save.item_names(names), cryo.Spr(spr)
     small = [tuple(v[::2, ::2] for v in look(icons, o - 1)[2:]) for o in objects]      # as the game does
     x, y, body, body_rgb = look(figure, 0)
@@ -816,7 +1066,8 @@ def pack_objects(game, places, colours, pointers):
         worn.append(next(((k, look(figure, struct.unpack_from('<H', details, at + 1)[0] - 1)) for k, at in enumerate(WEAR)
                           if details[at]), (255, None)))
     worn.append((0, look(figure, 37)))
-    more_colours(small * 4 + [(whole, whole_rgb)] + [t[2:] for _, t in worn if t] + [p for f in pointers for p in f[::3]], colours)
+    more_colours(small * 4 + [(whole, whole_rgb)] + [t[2:] for _, t in worn if t] + [p for f in pointers for p in f[::3]]
+                 + [weapon_frame(hnm, n) for hnm, rec, _, _ in arms.values() for _, kept, _, _ in swings(rec)[:2] for n in kept[2::4]], colours)
     data = bytearray()
     for o, (a, rgb) in zip(objects, small):
         a, rgb = a[:32, :64], rgb[:32, :64]
@@ -1146,6 +1397,8 @@ def scene(**n):
     b('dog_slots', 'dog_speed', 'dog_height', 'bone')
     h('dog_reach')
     array('<h', n['dog_points'], 12)
+    b('code_bank', 'arms_bank', 'foe_bank', 'knife')
+    array('<B', n['guard'], MAX_OBJECTS)
     b('objects', 'object_bank', 'cursor_bank', 'bowl')
     b('rope')
     array('<B', n['gifts'], 2)
@@ -1188,6 +1441,12 @@ def main():
             f.write(data)
     print('The farmer...', flush=True)
     frames, count, colours = character(hnm, gam)
+    opened = {i: cryo.Kfg(d) for i, d in kfgs.items()}
+    objects = lying(game, opened)
+    arms = weapons(game, gam, objects) if objects else {}
+    order = arrange(colours, arms).astype(np.uint8)
+    frames = [f[:4] + (order[np.frombuffer(bytes(f[4]), np.uint8)].tobytes(),) for f in frames]
+    colours = [colours[k] for k in np.argsort(order, kind='stable')]
     anim, at, sets = pack_character(frames, colours)
     write('ANIM.BIN', anim)
     write('FONT.BIN', font())
@@ -1198,7 +1457,7 @@ def main():
         write(f'LOOP{i}.BIN', signed(background(game, list(PLACES)[i])))
     print('What he says...', flush=True)
     pointers = cursors(game)
-    objects, object_data, figure, worn = pack_objects(game, {i: cryo.Kfg(d) for i, d in kfgs.items()}, colours, pointers)
+    objects, object_data, figure, worn = pack_objects(game, opened, colours, pointers, arms)
     cursor_data, cursor_first, cursor_count = pack_cursors(pointers, colours)
     cow = led_cow(game)
     led_bank = 0
@@ -1220,11 +1479,24 @@ def main():
     spr = game.read('FONT.SPR')
     if spr:
         spr = cryo.Spr(spr)
-        write('MENU.BIN', b''.join(label(t, spr) for t in MENU + PLACE_NAMES))
+        write('MENU.BIN', b''.join(label(t, spr) for t in MENU + PLACE_NAMES + DEAD_WORDS))
     write('PAL.BIN', vera(colours[:64]))
-    dog = pack_dog(game, gam, colours)
+    dog, dog_sets = pack_dog(game, gam, colours)
     if dog:
         write('DOG.BIN', dog)
+    print('Fighting...', flush=True)
+    foe_banks = arms_banks = 0
+    if objects:
+        for i, a in arms.items():
+            data = pack_weapon(*a, colours)
+            write(f'ARMS{i:02}.BIN', data)
+            arms_banks = max(arms_banks, -(-len(data) // BANK))
+        for i, kind in FOES.items():
+            if i in opened and (not i or dog):
+                data = pack_foe(game, gam, i, opened[i], dog_sets if i else sets, colours, None if i else order)
+                if data:
+                    write(f'FOE{i}.BIN', data)
+                    foe_banks = max(foe_banks, -(-len(data) // BANK))
     head = pack_head(game, gam, colours)
     if head:
         write('HEAD.BIN', head[0])
@@ -1237,7 +1509,7 @@ def main():
     doors = cryo.read_state_table(por, 6)
     views, films = reachable({i: cryo.Kfg(d) for i, d in kfgs.items()}, doors)
     jobs = {}
-    for n in films + [DOG_FILM, BOWL_FILM] * quest + [LED_FILM, PASTURE_FILM, TIED_FILM] * (ROPE in objects) + [WHISTLE_FILM] * whistle:
+    for n in films + [DOG_FILM, BOWL_FILM] * quest + [LED_FILM, PASTURE_FILM, TIED_FILM] * (ROPE in objects) + [WHISTLE_FILM] * whistle + [DEATH_FILM] * bool(foe_banks and arms_banks):
         name = gam['animations'][n - 1].split('.')[0]
         film_file, gld = game.read(f'A4\\{name}.HNM'), game.read(f'A4\\{name}.GLD')
         if film_file:
@@ -1262,7 +1534,12 @@ def main():
     loop_bank = sound_bank + -(-len(sound) // BANK)
     voice_bank = loop_bank + LOOP_BANKS
     film_bank = voice_bank + FILM_BANKS      # (one for a film's or a line's first sector)
-    object_bank = film_bank + 1
+    code_bank = film_bank + 1                # (FIGHT.BIN)
+    arms_bank = code_bank + 1
+    foe_bank = arms_bank + arms_banks
+    object_bank = foe_bank + foe_banks
+    details = game.read('VARIABLE.OBJ') or bytes(9999)
+    guard = [d[0x15] if d[0x12] else d[0x1A] if d[0x17] else 0 for o in objects for d in [details[2 + 11 * 142 + 41 * (o - 1):][:41]]]
     cursor_bank = object_bank + -(-len(object_data) // BANK)
     head_bank = cursor_bank + -(-len(cursor_data) // BANK)
     first = head_bank + (-(-len(head[0]) // BANK) if head else 0)
@@ -1281,6 +1558,7 @@ def main():
         dog_points=dog_points, bone=objects.index(BONE) if BONE in objects else 255,
         sound_bank=sound_bank, loop_bank=loop_bank, film_bank=film_bank, head_bank=head_bank, voice_bank=voice_bank,
         head_tile_bank=head_bank + tile_bank, head_tiles=places,
+        code_bank=code_bank, arms_bank=arms_bank, foe_bank=foe_bank, knife=objects.index(KNIFE) if KNIFE in objects else 255, guard=guard,
         objects=len(objects), object_bank=object_bank, cursor_bank=cursor_bank, bowl=objects.index(BOWL) if quest else 255,
         rope=objects.index(ROPE) if ROPE in objects else 255, gifts=[objects.index(o) if o in objects else 255 for o in GIFTS],
         led_bank=cursor_bank + led_bank, whistle=objects.index(WHISTLE) if whistle else 255, wear=[k for k, _ in worn[:-1]], homes=[v for path in dog_paths(cryo.Kfg(kfgs[0]))[:2] for v in path[0]],
@@ -1290,10 +1568,11 @@ def main():
         talk_lines=[n for t in TALKS for n in t], talk_count=[len(t) for t in TALKS],
         head_first=head_first, head_count=head_count, head_banks=[head_bank + a[0] for a in head_at],
         head_at=[a[1] << 8 | a[2] for a in head_at], sets=sets, table=[a + f[:4] for a, f in zip(at, frames)]))
-    program = os.path.join(HERE, 'FARM.PRG')
-    if os.path.exists(program):
+    program = [os.path.join(HERE, n) for n in ('FARM.PRG', 'FIGHT.BIN')]
+    if all(map(os.path.exists, program)):
         if os.path.abspath(out) != HERE:
-            shutil.copy(program, out)
+            for name in program:
+                shutil.copy(name, out)
     else:
         print('There is no FARM.PRG here: make it with cc65 ("make"), and put it with the rest.')
     if game.missing:

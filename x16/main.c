@@ -25,6 +25,9 @@
  *
  * What lies in a view is drawn over its picture's tiles. You can take it, and look in your satchel.
  *
+ * With a weapon in your hand you can fight him, and the dogs. The weapon is on layer 1 too, in the hidden picture's place.
+ * The rules, and what they do in peace, are in fight.c, which runs in a RAM bank.
+ *
  * What is seldom needed (the start, the satchel, the menu for saved games) is not in memory all the time: OverIn().
  *
  * All of it goes with the mouse, whose cursor shows what a click would do, or with keys.
@@ -66,7 +69,7 @@
 #define L0_TILE    0x9F2F
 
 /* ---- What convert.py's SCENE.BIN says of all the other files. scene() there has the same. */
-#define VERSION     7
+#define VERSION     8
 #define MAX_FRAMES  90
 #define MAX_HEADS   45
 #define MAX_LINES   16
@@ -103,6 +106,10 @@ static struct {
     uint8_t bone;                /* the object he wants */
     uint16_t dogReach;
     int16_t dogPoints[2][3][2];  /* in the places 2 and 3 where he waits; goes from, goes to: x, z */
+    uint8_t codeBank;            /* FIGHT.BIN: see InBank() */
+    uint8_t armsBank, foeBank;   /* what is in your hand, and who may be fought here: Arms, Pack */
+    uint8_t knife;               /* what else the farmer has, if you kill him */
+    uint8_t guard[MAX_OBJECTS];  /* what a thing worn takes off a blow */
     uint8_t objects, objectBank, cursorBank;
     uint8_t bowl;                /* the object the farmer wants (255: the doors are all open, and he says all he can) */
     uint8_t rope, gifts[2];      /* what the cow is led with, what he gives you for her */
@@ -127,6 +134,36 @@ typedef struct {                 /* the start of dog.bin */
 } Dog;
 #define dog (*(Dog *)0x0400)     /* (the 1 KB the X16 leaves programs there, which it nearly fills) */
 
+#define ANIMS 16
+#define FOE_CUES 16
+typedef struct {                 /* the start of FOE*.BIN: who can be fought in a place */
+    uint8_t first[ANIMS], keep[ANIMS], count[ANIMS], event[ANIMS];   /* by animation: its first frame here (255: dog.bin has */
+    uint8_t walk[8];             /* it), one kept of so many, how many it has, when he strikes */
+    uint8_t life, skill, damage, speed;
+    uint16_t reach;
+    int16_t minX, minZ;          /* where its map of the ground begins, and the size of a cell */
+    uint8_t cellW, cellH;
+    uint8_t cueAnim[FOE_CUES], cueFrame[FOE_CUES], cueBank[FOE_CUES], cuePage[FOE_CUES], cueSize[FOE_CUES];
+} Pack;
+#define FRAME_BANKS 0xA100u      /* and further on in that bank, for each frame */
+#define FRAME_PAGES 0xA200u
+#define FRAME_BOX 424            /* where in a frame his x, y, width and height are */
+
+typedef struct {                 /* the start of ARMS*.BIN: a thing to strike with */
+    char magic[2];               /* "AR" */
+    struct {
+        uint8_t left, top, right, bottom;    /* a click here starts it (as a Thing's), */
+        uint8_t hitLeft, hitTop, hitRight, hitBottom;        /* it hits here, */
+        uint8_t first, count, hit;           /* its pictures; and with that one */
+    } swing[4];
+    uint8_t tiles, blood;        /* their banks */
+    uint8_t damage;
+    uint16_t reach;
+    uint8_t bloody;              /* the blood's colours */
+} Arms;
+#define ARMS_BANKS 0xA100u
+#define ARMS_PAGES 0xA180u
+
 /* A view is its place x 256 + its number there. */
 #define PLACE(v) ((uint8_t)((v) >> 8))
 #define KENNEL 2                 /* where he can be fed */
@@ -146,6 +183,7 @@ uint8_t headFirst[25], headCount[25];        /* (for fx.s) */
 #define FOCAL 220                /* the depth a frame is drawn 1:1 at */
 #define NEAR  110                /* nearer, he would not fit the sprites */
 #define WHOLE 134                /* the farmer is drawn no larger than he is here, where he just fits */
+#define WHOLE_DOG 230            /* and the dog than here */
 #define FAR   2420
 #define FONT  0xC400u            /* $1C400 */
 #define MAP_MID  0xC0u           /* $1C000 */
@@ -153,9 +191,10 @@ uint8_t headFirst[25], headCount[25];        /* (for fx.s) */
 #define SETS_AT  0x2000u         /* $12000 */
 #define SET_SIZE 0x5000u
 #define CURSOR 1                 /* the sprites: 0 is the KERNAL's for the mouse, 1-4 its cursor or what you hold, */
-#define BODY   5                 /* his, */
+#define BLOOD  5
+#define BODY   6                 /* his, */
 #define BODY_SPRITES 16          /* most a set needs, */
-#define HUD    21
+#define HUD    22
 #define HUD_SPRITES  18          /* "25 FPS", "TALK", "TAKE", an arrow, a name (4) */
 #define LARGE_AT   0xD000u       /* $1D000, in the satchel: what you hold */
 #define BOX_AT     0xD800u       /* and the frame around a place, 64 x 64 */
@@ -186,6 +225,7 @@ uint8_t StreamFrame(void);
 uint8_t KeyWaiting(void);
 void FilmMap(void);
 void HeadFrame(void);
+void ArmsFrame(void);
 uint16_t StepLeft(void);
 void MouseOn(void);
 void MouseNow(void);
@@ -285,8 +325,20 @@ typedef struct {
     uint8_t taken[MAX_OBJECTS];  /* an object by its number in OBJECTS.BIN; else it is where it lay */
     uint8_t satchel[20], held;   /* object + 1, 0: none */
     uint8_t worn[5];             /* the same */
+    /* (all that the games of version 1 had) */
+    uint8_t life, maxLife, skill, maxSkill;
+    uint16_t seed;               /* of the dice */
+    uint8_t robbed;              /* what you took from the farmer, dead: 1 << that */
+    struct Foe {
+        uint8_t life;            /* (if he is not FRESH) */
+        uint8_t how;
+        int16_t x, z;
+        uint8_t facing;
+    } foes[3];                   /* the farmer, the dog at the kennel, the one on the road */
 } Game;
-#define SAVE_VERSION 1
+#define SAVE_VERSION 2
+#define OLD_SIZE 54
+enum { FRESH, CALM, ANGRY, DEAD };           /* CALM: he fought, and is not where he was at first */
 static Game game;
 #define shown    game.at
 #define talked   game.talked
@@ -312,7 +364,9 @@ static uint8_t wants;
 static uint8_t lastWay = LEFT;
 
 /* ---- The farmer. */
-static int16_t *actor = scene.homes[0];      /* where he stands: x, z */
+static int16_t hisX, hisZ;       /* where he is, or the dog */
+static uint8_t anim, facing;     /* the game's number for what he does: 1 walks, STANDS, and in a fight others; and which way */
+#define STANDS 15
 static uint8_t frame;
 static uint8_t pacing, paceWay;  /* frame is of a step that way */
 #define PACE 4                   /* frames that takes, or one less */
@@ -324,8 +378,10 @@ static uint16_t setEnd;
 static uint8_t top = 200, topShown = 200;    /* his first row */
 static uint8_t paused, flatOut, hud = 1, sound = 1;
 static uint8_t fps;
-static uint8_t canTalk;          /* 1: he is near enough to talk, 2: he or the dog to be given what you hold, 3: the rope to be used, 4: the whistle */
+static uint8_t canTalk;          /* 1: he is near enough to talk, 2: he or the dog to be given what you hold, 3: the rope to be used, 4: the whistle, 5: he is dead, and has something */
+static uint8_t isNear;           /* what it is to be */
 #define bowlGiven (talked > 2)
+#define GONE(n) (game.foes[n].how == DEAD)
 enum { ON_ROAD, LED, LOOSE, TIED };          /* where the cow is: led along by you, in the pasture, tied to the post there */
 static uint8_t bodyLeft, bodyTop, bodyRight, bodyBottom;     /* where he is on the screen (/ 2, and not) */
 
@@ -335,9 +391,9 @@ enum { NOTHING, SOMEONE, SOMETHING, SOMEWHERE, THE_BAG };
 static uint8_t pointing;         /* you use it, not the keys */
 static uint8_t over, overWhich;  /* what it is on */
 static uint8_t inSatchel;
+static uint8_t look;             /* the cursor for it */
 
 /* ---- The dog. */
-static int16_t dogX, dogZ;
 static uint8_t dogFrame;         /* 0-39 */
 #define DOG_FRAMES 40
 
@@ -376,6 +432,39 @@ static void Load(const char *name, uint8_t flag, uint16_t to)
     cbm_k_load(flag, to);
 }
 
+/* ---- fight.c needs no bank but its own, and so runs in one. */
+static void InBank(void (*what)(void))
+{
+    uint8_t bank = PEEK(BANK_REG);
+
+    POKE(BANK_REG, scene.codeBank);
+    what();
+    POKE(BANK_REG, bank);
+}
+static void HudIn(void);
+#define Hud() InBank(HudIn)
+static void NewFoe(void);
+static void Arm(void);
+static void Rob(void);
+
+/* ---- Fighting. */
+static struct Foe *foe;          /* who can be fought here, 0: nobody */
+static Pack pack;
+static uint8_t packPlace = 255;  /* whose it is, */
+static uint8_t foeOpen;          /* and is it here? 0: no, 1: being read, 2: yes, 3: there is none */
+static uint8_t foeBanks, *foeTo;
+static uint8_t paces;            /* still to go of the farmer's step to one side */
+static Arms arms;
+static uint8_t inHand;           /* object + 1, of which arms is, */
+static uint8_t canStrike;        /* and it can */
+#define ARMED (canStrike && cow != LED)
+static uint8_t swing, swingAt;   /* the one that is on, + 1, and its picture */
+static uint8_t bloodStep, bloodX, bloodY;    /* (x / 2) */
+static uint8_t jolt;             /* he hit you */
+static uint8_t lifeShown;        /* 0: it is not */
+#define FOE_FILE 7
+#define FOE_WANTED (foe && foeOpen < 2 && (canStrike || foe->how >= ANGRY))
+
 static void VramAt(uint8_t bank, uint16_t addr)
 {
     POKE(VERA_CTRL, 0);
@@ -405,7 +494,7 @@ static uint8_t Wanted(uint16_t v)
 
 static void Want(uint16_t v)
 {
-    if((v & SHUT && !dogFed) || (v & LOCKED && !bowlGiven) || (v & BARRED && !whistled))
+    if((v & SHUT && !dogFed && !GONE(1)) || (v & LOCKED && !bowlGiven && !GONE(0)) || (v & BARRED && !whistled && !GONE(2)))
         return;
     v = VIEW(v);
     if(v && wants < scene.slots - firstSlot - 1 && !Wanted(v))     /* (one is always free to replace) */
@@ -631,6 +720,7 @@ static void NewGuest(void)
     uint8_t i;
     uint8_t who = PLACE(shown) ? guest : HEAD;
 
+    NewFoe();
     if(DOGS(shown))
         who = DOG;
     if(who == guest)
@@ -659,33 +749,73 @@ static void NewGuest(void)
     cbm_k_open();
 }
 
-static void MoreGuest(void)
+/* 512 bytes more of a file, to *to in `bank`. 1: it has come to the next bank, 2: that is all. */
+static uint8_t MoreOf(uint8_t name, uint8_t bank, uint8_t **to)
 {
     uint8_t *keep = chunkTo;
-    uint16_t n, i;
-    uint8_t end;
+    uint16_t n;
+    uint8_t r = 0;
 
-    cbm_k_chkin(GUEST_FILE);
-    POKE(BANK_REG, scene.headBank + guestBanks);
-    chunkTo = guestTo;
+    cbm_k_chkin(name);
+    POKE(BANK_REG, bank);
+    chunkTo = *to;
     n = ReadChunk();
-    end = cbm_k_readst();
+    if(cbm_k_readst() || !n)
+        r = 2;
     cbm_k_clrch();
-    guestTo += n;
+    chunkTo += n;
+    if((uint16_t)chunkTo >= 0xC000) {
+        chunkTo -= 0x2000;
+        r |= 1;
+    }
+    *to = chunkTo;
     chunkTo = keep;
-    if((uint16_t)guestTo >= 0xC000) {
-        guestTo -= 0x2000;
-        if(++guestBanks == 1 && guest == DOG) {
-            POKE(BANK_REG, scene.headBank);
-            for(i = 0; i < sizeof dog; i++)
-                ((uint8_t *)&dog)[i] = ((uint8_t *)0xA000)[i];
-            Tables();
-        }
+    if(r & 2)
+        cbm_k_close(name);
+    return r;
+}
+
+static void MoreGuest(void)
+{
+    uint8_t r = MoreOf(GUEST_FILE, scene.headBank + guestBanks, &guestTo);
+
+    if(r & 1 && ++guestBanks == 1 && guest == DOG) {
+        POKE(BANK_REG, scene.headBank);
+        memcpy(&dog, (void *)0xA000, sizeof dog);
+        Tables();
     }
-    if(end || !n) {
-        cbm_k_close(GUEST_FILE);
+    if(r & 2)
         guestBanks = 255;
+}
+
+/* And of him who can be fought here. */
+static void MoreFoe(void)
+{
+    static char name[] = "foe0.bin";
+    uint8_t r;
+
+    if(!foeOpen) {
+        name[3] = '0' + packPlace;
+        cbm_k_setlfs(FOE_FILE, 8, FOE_FILE);
+        cbm_k_setnam(name);
+        cbm_k_open();
+        foeOpen = 1;
+        foeBanks = 0;
+        foeTo = (uint8_t *)0xA000;
+        return;
     }
+    r = MoreOf(FOE_FILE, scene.foeBank + foeBanks, &foeTo);
+    if(r & 1 && ++foeBanks == 1) {
+        POKE(BANK_REG, scene.foeBank);
+        memcpy(&pack, (void *)0xA000, sizeof pack);
+    }
+    if(r & 2)
+        foeOpen = foeBanks ? 2 : 3;
+}
+
+static uint8_t FoeHas(uint8_t bank)          /* it and the next are here? */
+{
+    return foeOpen == 2 || (foeOpen == 1 && bank + 1 < foeBanks);
 }
 
 /* Between the farmer's steps: get on with the views round about. */
@@ -699,8 +829,11 @@ static void Prefetch(void)
         MoreLoop();
         return;
     }
-    if(guestBanks != 255 && (turn ^= 1)) {   /* (the two take turns) */
-        MoreGuest();
+    if((guestBanks != 255 || FOE_WANTED) && (turn ^= 1)) {   /* (the two take turns) */
+        if(guestBanks != 255)
+            MoreGuest();
+        else
+            MoreFoe();
         return;
     }
     if(loading) {
@@ -777,6 +910,71 @@ static void Things(uint8_t first)    /* those in the view, and the cow */
             Over(first, &view.patch[i].tiles);
 }
 
+/* ---- What you strike with is on layer 1, two pictures of it by turns, in the place of the hidden picture: when that is
+ * needed for something else, it has to go. */
+#define ARMS_TWO   0x2800u       /* the second's tiles, after 319 and an empty one */
+#define ARMS_MAP   0x5000u       /* and its map: the first has the picture's */
+#define BLOOD_AT   0x6000u       /* (two, by turns too) */
+#define HIDDEN (picture ? 0 : 0x9000u)
+static uint8_t armsOn, armsNew;  /* it is to be seen; there is a new picture for the next Swap */
+static uint8_t armsTwo, armsMap, armsTile;
+
+static void ArmsOff(void)
+{
+    if(armsOn)
+        POKE(DC_VIDEO, PEEK(DC_VIDEO) & ~0x20);
+    armsOn = armsNew = swing = bloodStep = 0;
+    VramAt(1, 0xFC00 + BLOOD * 8 + 6);
+    POKE(VERA_DATA0, 0);
+}
+
+static void ArmsPicture(uint8_t i)           /* 0: at rest */
+{
+    uint16_t at = HIDDEN;
+    uint8_t k;
+    uint8_t *p;
+
+    if(!armsOn) {                /* what is around them, and the map's edge, which shows */
+        VramAt(at + ARMS_MAP + 25 * 128 < at, at + ARMS_MAP + 25 * 128);
+        for(k = 0; k < 64; k++) {
+            POKE(VERA_DATA0, 319 & 0xFF);
+            POKE(VERA_DATA0, 319 >> 8);
+        }
+        for(p = (uint8_t *)at; ; p += ARMS_TWO) {
+            VramAt(0, (uint16_t)p + 319 * 32u);
+            for(k = 0; k < 32; k++)
+                POKE(VERA_DATA0, 0);
+            if((uint16_t)p != at)
+                break;
+        }
+    }
+    POKE(BANK_REG, scene.armsBank);
+    srcBank = scene.armsBank + PEEK(ARMS_BANKS + i);
+    p = (uint8_t *)((uint16_t)PEEK(ARMS_PAGES + i) << 8);
+    POKE(BANK_REG, srcBank);
+    for(k = 0; k < 25; k++) {
+        headFirst[k] = p[k];
+        headCount[k] = p[k + 25];
+    }
+    headTiles = *(uint16_t *)(p + 50);
+    srcPtr = p + 52;
+    headTileBank = scene.armsBank + arms.tiles;
+    armsTwo ^= 1;
+    headMapHi = 0;
+    if(armsTwo) {
+        headMap = (at + ARMS_MAP) >> 8;
+        at += ARMS_TWO;
+    } else {
+        headMap = picture ? 0x80 : 0x10;
+        headMapHi = !picture;
+    }
+    armsMap = headMap >> 1 | headMapHi << 7;
+    armsTile = at >> 11 << 2;
+    VramAt(0, at);
+    ArmsFrame();
+    armsNew = 1;
+}
+
 /* Make view `v` ready in VERA's other picture. The next Swap shows it. */
 static void GoTo(uint16_t v)
 {
@@ -800,6 +998,7 @@ static void GoTo(uint16_t v)
     slotUsed[slot] = ++uses;
 
     first = scene.slotBank + slot * scene.slotBanks;
+    ArmsOff();
     VramAt(0, picture ? 0 : 0x9000);
     upBank = first;              /* 500 x 64 bytes */
     upPage = 0;
@@ -903,7 +1102,7 @@ static uint16_t Column(uint16_t at, uint8_t code, uint16_t x, uint8_t y, uint8_t
         s[3] = x >> 8;
         s[4] = sy;
         s[5] = 0;
-        s[6] = 0x0C;
+        s[6] = 0x08;             /* (behind layer 1) */
         s[7] = size << 6 | code << 4;
         s += 8;
         ++spriteCount;
@@ -937,15 +1136,28 @@ static int16_t Project(int16_t v, uint32_t scale)
 }
 
 /* Whose frames, how high he is, and are they half his size, and to be mirrored? */
-static const Cast *cast;
-static uint8_t castHeight, half, mirror;
+static struct {
+    uint8_t bank, page, x, y, w, h;
+} pose;
+static uint8_t dogs, castHeight, half, mirror;
 
-/* Draw frame `f` of his into the hidden set, `depth` ahead and `lateral` to
- * the side of the view: no sprites if he is out of it. */
-static void DrawActor(uint16_t depth, int16_t lateral, uint8_t f)
+static void Pose(const Cast *cast, uint8_t f, uint8_t first)
 {
-    uint16_t fw = cast->frameW[f];
-    uint16_t fh = cast->frameH[f];
+    pose.bank = first + cast->frameBank[f];
+    pose.page = cast->framePage[f];
+    pose.x = cast->frameX[f];
+    pose.y = cast->frameY[f];
+    pose.w = cast->frameW[f];
+    pose.h = cast->frameH[f];
+}
+
+/* Draw that into the hidden set, `depth` ahead and `lateral` to
+ * the side of the view: no sprites if he is out of it. */
+static void DrawActor(uint16_t depth, int16_t lateral)
+{
+    uint16_t fw = pose.w;
+    uint16_t fh = pose.h;
+    uint16_t least;
     uint16_t end = (fw << 8) - 1;            /* where a mirrored one starts */
     uint32_t scale;
     int16_t x, y, w, h;
@@ -957,18 +1169,27 @@ static void DrawActor(uint16_t depth, int16_t lateral, uint8_t f)
     top = 200;
     if(depth < NEAR || depth > FAR)
         return;
-    if(cast == &scene.farmer && depth < WHOLE)
-        depth = WHOLE;
-    scale = ((uint32_t)FOCAL << 16) / depth + 1;
     if(half) {
         fw <<= 1;
         fh <<= 1;
     }
-    x = cast->frameX[f];
+    if(depth < (dogs ? WHOLE_DOG : WHOLE))
+        depth = dogs ? WHOLE_DOG : WHOLE;
+    if(fw > 128) {               /* most a set has room for: 192 x 96, or 128 x 160 */
+        least = fw * (FOCAL / 4) / (192 / 4);
+        if(least < fh * (FOCAL / 4) / (96 / 4))
+            least = fh * (FOCAL / 4) / (96 / 4);
+        if(least > fw * (FOCAL / 4) / (128 / 4))
+            least = fw * (FOCAL / 4) / (128 / 4);
+        if(depth < least)
+            depth = least;
+    }
+    scale = ((uint32_t)FOCAL << 16) / depth + 1;
+    x = pose.x;
     if(mirror)
         x = 320 - x - fw;
     x = 160 + Project(lateral - (160 - x), scale);
-    y = 100 + Project(castHeight - 200 + view.height + (int16_t)cast->frameY[f], scale);
+    y = 100 + Project(castHeight - 200 + view.height + (int16_t)pose.y, scale);
     w = (fw * scale) >> 16;
     h = (fh * scale) >> 16;
     if(x >= 320 || x + w <= 0 || y >= 200 || y < 0)
@@ -1002,7 +1223,7 @@ static void DrawActor(uint16_t depth, int16_t lateral, uint8_t f)
         if(skip)
             startXHi = 7;
     }
-    if(cast == &scene.farmer && h > 96 && w > 128) {     /* a step, arms swinging: their ends don't fit */
+    if(!dogs && h > 96 && w > 128) {     /* a step, arms swinging: their ends don't fit */
         part = (uint8_t)(w - 128) >> 1 & ~3;
         x += part;
         startX += part * stepY;
@@ -1017,10 +1238,8 @@ static void DrawActor(uint16_t depth, int16_t lateral, uint8_t f)
     }
 
     PHASE(0)
-    upBank = cast->frameBank[f];
-    if(cast != &scene.farmer)
-        upBank += scene.headBank;
-    upPage = cast->framePage[f];
+    upBank = pose.bank;
+    upPage = pose.page;
     CopyFrame();
     PHASE(1)
 
@@ -1032,7 +1251,7 @@ static void DrawActor(uint16_t depth, int16_t lateral, uint8_t f)
     while(w > 0) {
         part = w > 64 ? 3 : SizeFor((uint8_t)w);
         if(setEnd - at < (uint16_t)tall << (part + 3)) {
-            if(cast != &scene.farmer)        /* (half a dog is worse than none) */
+            if(dogs)             /* (half a dog is worse than none) */
                 spriteCount = 0;
             break;
         }
@@ -1053,83 +1272,28 @@ static void DrawActor(uint16_t depth, int16_t lateral, uint8_t f)
 static const int8_t stepsX[8] = {0, 1, 1, 1, 0, -1, -1, -1};
 static const int8_t stepsZ[8] = {1, 1, 0, -1, -1, -1, 0, 1};
 
+/* May he not go to that cell of the ground? */
+static uint8_t Wall(uint16_t col, uint16_t row)
+{
+    static uint8_t bank, here;
+    static uint16_t at;
+
+    at = row * 40 + (col >> 3);
+    if(at >= 8000)
+        return 1;
+    bank = PEEK(BANK_REG);
+    POKE(BANK_REG, scene.foeBank + 1);
+    here = PEEK(0xA000 + at);
+    POKE(BANK_REG, bank);
+    return here & 0x80 >> (col & 7);
+}
+
 static uint16_t Away(int16_t a, int16_t b)
 {
     a -= b;
     return a < 0 ? -a : a;
 }
 
-static void Idle(void)
-{
-    static uint8_t left;
-    int8_t dx, dz;
-    int16_t x, z;
-    uint16_t off;
-
-    if(left) {
-        if(pacing)
-            ++frame;
-        else
-            frame = 0;
-        pacing = 1;
-        --left;
-        dx = stepsX[paceWay];
-        dz = stepsZ[paceWay];
-        if(dx > 0) actor[0] += scene.speed; else if(dx) actor[0] -= scene.speed;
-        if(dz > 0) actor[1] += scene.speed; else if(dz) actor[1] -= scene.speed;
-        return;
-    }
-    if(pacing) {
-        pacing = frame = 0;
-        return;
-    }
-    if(++frame < scene.frames)
-        return;
-    frame = 0;
-    if(PLACE(shown))
-        return;
-    paceWay = (uint8_t)(rand() >> 3) % 11;
-    if(paceWay > 6)
-        return;
-    dx = stepsX[paceWay];
-    dz = stepsZ[paceWay];
-    off = dx && dz ? 126 : 168;
-    x = actor[0];
-    z = actor[1];
-    if(dx > 0) x += off; else if(dx) x -= off;
-    if(dz > 0) z += off; else if(dz) z -= off;
-    off = Away(x, view.x);
-    if(off < 440 || off >= 800)
-        return;
-    off = Away(z, view.z);
-    if(off > 220 && off < 800)
-        left = dx && dz ? PACE - 1 : PACE;
-}
-
-/* The dog stands snarling at the gate till he has his bone, and then goes off to the barn. (In the PC game he also
- * paces up and down a little while you are near. From the side he is too long for the sprites.) */
-static void WalkDog(void)
-{
-    int16_t *to = scene.dogPoints[PLACE(shown) - KENNEL][0];
-
-    if(++dogFrame == DOG_FRAMES)
-        dogFrame = 0;
-    if(PLACE(shown) != KENNEL || !dogFed) {
-        dogX = to[0];
-        dogZ = to[1];
-    } else if(dogFed == 2) {     /* (you may have been where the other is) */
-        dogX = to[4];
-        dogZ = to[5];
-    } else if(dogFed == 1) {
-        dogZ += scene.dogSpeed;
-        if(dogZ >= to[5]) {
-            dogFed = 2;
-            dogFrame = 0;
-        }
-    }
-}
-
-#define DOG_WALKS (dogFed == 1 && PLACE(shown) == KENNEL)
 
 static uint8_t GuestHas(uint8_t bank)        /* his bank and the next are here? */
 {
@@ -1152,19 +1316,25 @@ static void SoundAt(int16_t x, int16_t z, uint8_t bank, uint8_t page, uint8_t bl
     StepSound();
 }
 
-/* The farmer's work is heard, or the dog. */
+/* The farmer's work is heard, or the dog, or how he fights. */
 static void Steps(void)
 {
     uint8_t i;
 
+    if(!foe || foe->how == DEAD)
+        return;
+    if(foe->how == ANGRY)
+        for(i = 0; i < FOE_CUES; i++)
+            if(pack.cueAnim[i] == anim && pack.cueFrame[i] == frame && FoeHas(pack.cueBank[i]))
+                SoundAt(hisX, hisZ, scene.foeBank + pack.cueBank[i], pack.cuePage[i], pack.cueSize[i]);
     if(DOGS(shown)) {
         for(i = 0; i < MAX_CUES; i++)
-            if(dog.cueFrame[i] == dogFrame && dog.cueKind[i] == (DOG_WALKS ? 0 : 5) && GuestHas(dog.cueBank[i]))
-                SoundAt(dogX, dogZ, scene.headBank + dog.cueBank[i], dog.cuePage[i], dog.cueSize[i]);
-    } else if(!PLACE(shown)) {
+            if(dog.cueFrame[i] == dogFrame && (dog.cueKind[i] ? anim == STANDS || anim == 5 : anim == 1) && GuestHas(dog.cueBank[i]))
+                SoundAt(hisX, hisZ, scene.headBank + dog.cueBank[i], dog.cuePage[i], dog.cueSize[i]);
+    } else if(anim == STANDS) {
         for(i = 0; i < scene.steps; i++)
             if(scene.stepFrame[i] == (pacing ? frame | 128 : frame))
-                SoundAt(actor[0], actor[1], scene.soundBank + scene.stepBanks[i], scene.stepPages[i], scene.stepSize[i]);
+                SoundAt(hisX, hisZ, scene.soundBank + scene.stepBanks[i], scene.stepPages[i], scene.stepSize[i]);
     }
 }
 
@@ -1184,28 +1354,32 @@ static void Draw(void)
     static const int16_t sines[10] = {0, 11585, 16384, 11585, 0, -11585, -16384, -11585, 0, 11585};
     int16_t sine = sines[view.facing];
     int16_t cosine = sines[view.facing + 2];
-    uint8_t dogs = DOGS(shown);
-    int16_t dx = (dogs ? dogX : actor[0]) - view.x;
-    int16_t dz = (dogs ? dogZ : actor[1]) - view.z;
+    int16_t dx = hisX - view.x;
+    int16_t dz = hisZ - view.z;
     int16_t depth = High(dx, sine) + High(dz, cosine);
-    uint8_t way = (4 - view.facing) & 7;
-    uint8_t f = frame;
+    uint8_t way = (facing - view.facing) & 7;
+    uint8_t f;
+    uint8_t *p;
 
-    if(depth < 0)
+    dogs = DOGS(shown);
+    if(depth < 0 || !foe)
         depth = 0;
-    half = mirror = 0;
-    if(dogs) {
-        if(!DOG_WALKS) {
+    mirror = 0;
+    half = 1;
+    if(!dogs && (anim == STANDS || pacing)) {
+        half = 0;
+        f = frame;
+        if(pacing)
+            f += scene.frames + ((paceWay - view.facing + 4) & 7) * PACE;
+        Pose(&scene.farmer, f, 0);
+    } else if(dogs && (anim == 1 || anim == STANDS || anim == 5)) {
+        if(anim != 1) {
+            half = 0;
             way = 5;
-        } else {
-            half = 1;
-            if(way > 4) {
-                way = 8 - way;
-                mirror = 1;
-            }
+        } else if(way > 4) {
+            way = 8 - way;
+            mirror = 1;
         }
-        cast = &dog.cast;
-        castHeight = scene.dogHeight;
         f = 0;
         if(guest != DOG || !guestBanks)
             depth = 0;
@@ -1213,15 +1387,28 @@ static void Draw(void)
             f = dog.first[way] + dogFrame / dog.keep[way];
         if(!GuestHas(dog.cast.frameBank[f]))
             depth = 0;
-    } else {
-        cast = &scene.farmer;
-        castHeight = scene.height;
-        if(pacing)
-            f += scene.frames + ((paceWay + way) & 7) * PACE;
-        if(PLACE(shown))         /* (he is in the first) */
+        Pose(&dog.cast, f, scene.headBank);
+    } else if(!FoeHas(1)) {
+        depth = 0;
+    } else {                     /* he fights, or lies there */
+        f = anim == 7 ? pack.first[7] + way : (anim == 1 ? pack.walk[way] : pack.first[anim]) + frame / pack.keep[anim];
+        POKE(BANK_REG, scene.foeBank);
+        pose.bank = PEEK(FRAME_BANKS + f);
+        pose.page = PEEK(FRAME_PAGES + f);
+        if(FoeHas(pose.bank)) {
+            pose.bank += scene.foeBank;
+            POKE(BANK_REG, pose.bank);
+            p = (uint8_t *)(((uint16_t)(0xA0 + pose.page) << 8) + FRAME_BOX);
+            pose.x = p[0];
+            pose.y = p[1];
+            pose.w = p[2];
+            pose.h = p[3];
+        } else {
             depth = 0;
+        }
     }
-    DrawActor(depth, High(dx, cosine) - High(dz, sine), f);
+    castHeight = dogs ? scene.dogHeight : scene.height;
+    DrawActor(depth, High(dx, cosine) - High(dz, sine));
 }
 
 static uint16_t Line(void)       /* the one VERA is drawing: 0-524, the blank from 480 */
@@ -1237,7 +1424,7 @@ static void WaitForBeam(void)
     uint8_t first = top < topShown ? top : topShown;
     uint16_t line = Line();
 
-    if(moved) {
+    if(moved || armsNew) {
         if(line < 480)
             waitvsync();
         return;
@@ -1267,6 +1454,14 @@ static void Swap(void)
 
     if(moved)                    /* the new picture first: it has to be in time */
         ShowPicture();
+    if(armsNew) {
+        POKE(L1_CONFIG, 0x12);
+        POKE(L1_MAP, armsMap);
+        POKE(L1_TILE, armsTile);
+        POKE(DC_VIDEO, PEEK(DC_VIDEO) | 0x20);
+        armsOn = 1;
+        armsNew = 0;
+    }
     VramAt(1, 0xFC00 + BODY * 8);
     CopySprites(n);
     for(i = spriteCount; i < spritesShown; i++) {
@@ -1429,58 +1624,13 @@ static void KeysNow(void)
 /* May you go to exit `v`? Its view, or 0. */
 static uint16_t Open(uint16_t v)
 {
-    if(v & LOCKED && !bowlGiven)
+    if(v & LOCKED && !bowlGiven && !GONE(0))
         return 0;
-    if(v & SHUT && dogFed != 2 && !(dogFed && dogZ > scene.dogPoints[0][1][1] + 1000))   /* he is out of the way? */
+    if(v & SHUT && !GONE(1) && dogFed != 2 && !(dogFed && hisZ > scene.dogPoints[0][1][1] + 1000))   /* he is out of the way? */
         return 0;
-    if(v & BARRED && !whistled)
+    if(v & BARRED && !whistled && !GONE(2))
         return 0;
     return VIEW(v);
-}
-
-/* What the mouse is on, in the order of the PC game: `over`, and which; and its cursor. */
-static void Look(void)
-{
-    uint8_t x = mouseX >> 1;
-    uint8_t y = mouseY;
-    uint8_t i;
-    uint8_t was = over == SOMETHING ? overWhich : 0xFF;
-    uint8_t n = PLAIN;
-
-    over = NOTHING;
-    if(!pointing)
-        return;
-    if(ON_BAG && scene.objects) {
-        over = THE_BAG;
-        n = BAG;
-    } else if(canTalk && canTalk != 3 && spriteCount && x >= bodyLeft && x <= bodyRight && y >= bodyTop && y <= bodyBottom && x >= 16 && x < 144) {
-        /* (at the sides you turn, whoever is there) */
-        over = SOMEONE;
-        n = TALK;
-    } else {
-        for(i = 0; i < view.things; i++) {
-            Thing *t = &view.thing[i];
-            if(!taken[t->object] && x >= t->left && x <= t->right && y >= t->top && y <= t->bottom) {
-                over = SOMETHING;
-                n = TAKE;
-                break;
-            }
-        }
-        if(!over)
-            for(i = 0; i < view.spots; i++) {
-                Spot *s = &view.spot[i];
-                if(x >= s->left && x <= s->right && y >= s->top && y <= s->bottom &&
-                   (s->cursor == ROPED ? s->to >> cow & 1 : Open(s->to))) {
-                    over = SOMEWHERE;
-                    n = s->cursor;
-                    break;
-                }
-            }
-        overWhich = i;
-    }
-    if(was != (over == SOMETHING ? overWhich : 0xFF))
-        pickNew = 1;
-    Cursor(n);
 }
 
 /* What there is to take. */
@@ -1504,21 +1654,6 @@ static void NewPick(void)
         HudSprite(9 + i, take[i], 4 + i * 7, 14, on);
     Name(HUD + 14, 36, 11, on ? t->object + 1 : 0);
     HudSprite(13, 18, x, y, on && !pointing);
-}
-
-static void Hud(void)
-{
-    static const uint8_t words[16] = {13, 14, 15, 16, 13, 14, 15, 16, 19, 20, 21, 17, 22, 12, 17, 9};
-    uint8_t i;
-    uint8_t word = canTalk == 4 ? 3 : canTalk;
-
-    HudSprite(0, fps / 10, 4, 4, hud);
-    HudSprite(1, fps % 10, 11, 4, hud);
-    HudSprite(2, 10, 22, 4, hud);
-    HudSprite(3, 11, 29, 4, hud);
-    HudSprite(4, 12, 36, 4, hud);
-    for(i = 0; i < 4; i++)
-        HudSprite(5 + i, words[word * 4 + i], 54 + i * 7, 4, word && word + i != 6);
 }
 
 static void AllHud(void)         /* after they were all hidden */
@@ -1759,6 +1894,7 @@ static void MakeGrey(void)
 static void Grey(void)
 {
     StopLoad();
+    ArmsOff();
     MakeGrey();
     NoFarmer();
     srcBank = scene.filmBank;
@@ -1938,6 +2074,10 @@ static void Talk(uint8_t n)
     filmTiles[0] = filmTiles[2] = picture ? 0 : 0x9000 >> 11 << 2;
     filmMaps[1] = filmMaps[3] = (0x10000 + HEAD_MAP) >> 9;
     filmTiles[1] = filmTiles[3] = (0x10000 + HEAD_AT) >> 11 << 2;
+    for(i = 0; i < 25; i++) {
+        headFirst[i] = scene.headFirst[i];
+        headCount[i] = scene.headCount[i];
+    }
     headTiles = scene.headTiles;
     headTileBank = scene.headTileBank;
     HeadMaps();
@@ -2035,7 +2175,7 @@ static void Dress(void)
 {
     static const uint8_t order[5] = {LEGS, BODY_ON, HAND, HEAD_ON, ARM};
     static char name[] = "worn00.bin";
-    static uint8_t i, n, r, c, x, y;
+    static uint8_t i, n, r, c, x, y, skipped;
     static uint16_t to;
     static uint8_t *p;
 
@@ -2070,8 +2210,8 @@ static void Dress(void)
                 }
                 if(*p)
                     POKE(VERA_DATA0, *p);
-                else
-                    PEEK(VERA_DATA0);
+                else             /* only on to the next (cc65 leaves a PEEK out that is for nothing) */
+                    skipped = PEEK(VERA_DATA0);
                 ++p;
             }
         }
@@ -2199,6 +2339,15 @@ static struct {
     Game game;
 } file;
 
+static uint8_t dead;             /* the menu is there because of that */
+#define DEATH_FILM 177
+
+static void Fresh(Game *g)       /* you, as you begin */
+{
+    g->life = g->maxLife = g->skill = g->maxSkill = 64;
+    g->seed = 25656;
+}
+
 static uint8_t ReadGame(uint8_t i)           /* into `file`. 0: there is none */
 {
     static char name[] = "save1.bin";
@@ -2206,6 +2355,12 @@ static uint8_t ReadGame(uint8_t i)           /* into `file`. 0: there is none */
     name[4] = '1' + i;
     file.game.magic[0] = 0;
     Load(name, 0, (uint16_t)&file);
+    if(file.game.version == 1) { /* from before there was any fighting */
+        memset((uint8_t *)&file.game + OLD_SIZE, 0, sizeof game - OLD_SIZE);
+        Fresh(&file.game);
+        file.game.version = SAVE_VERSION;
+        file.game.objects = scene.objects;   /* (there is one more, the last) */
+    }
     return file.game.magic[0] == 'd' && file.game.magic[1] == 's' && file.game.version == SAVE_VERSION &&
            file.game.objects == scene.objects;
 }
@@ -2225,7 +2380,7 @@ static uint8_t WriteGame(uint8_t i)          /* 0: it isn't there when read agai
     return ReadGame(i) && !memcmp(&file.game, &game, sizeof game);
 }
 
-enum { SAVE_WORD = 4, LOAD_WORD, BACK_WORD, QUIT_WORD, EMPTY_WORD, FAILED_WORD, PLACE_WORDS };      /* of MENU.BIN, 1 KB each */
+enum { SAVE_WORD = 4, LOAD_WORD, BACK_WORD, QUIT_WORD, EMPTY_WORD, FAILED_WORD, PLACE_WORDS, DEAD_WORD = PLACE_WORDS + 6 };      /* of MENU.BIN, 1 KB each */
 #define ROWS_AT 28
 
 static void Word(uint8_t n, uint8_t word, uint16_t x, uint8_t y, uint8_t bright)
@@ -2259,6 +2414,10 @@ static uint8_t Menu(void)
     for(i = 0; i < 4; i++) {
         Word(16 + i, i, 16, ROWS_AT + i * 32, 0);
         Where(i, ReadGame(i) ? PLACE_WORDS + PLACE(file.game.at) : EMPTY_WORD);
+    }
+    if(dead) {
+        Word(22, DEAD_WORD, 126, 8, 1);
+        Sprite(SATCHEL_SPRITES + 23, BLOCK(1, SETS_AT) + DEAD_WORD * 32 + 16, 190, 8, 0x70, 1);
     }
     k = 0xFF;
     held = 0;                    /* (what you hold would be in the way) */
@@ -2309,7 +2468,7 @@ static uint8_t Menu(void)
     }
     held = hand;
     waitvsync();
-    HideSprites(SATCHEL_SPRITES, SATCHEL_SPRITES + 22);
+    HideSprites(SATCHEL_SPRITES, SATCHEL_SPRITES + 24);
     Load("pal.bin", 3, 0xFA00);
     UnGrey();
     return result;
@@ -2335,6 +2494,7 @@ static uint8_t Saved(void)
 
     OverIn();
     i = Menu();
+    dead = 0;
     Tables();
     if(i == 2) {
         Trade();
@@ -2347,9 +2507,8 @@ static uint8_t Saved(void)
         }
         if(dogFed == 1)
             dogFed = 2;          /* he has arrived */
-        actor = scene.homes[scene.bowl != 255 && bowlGiven];
-        frame = dogFrame = 0;
         lastWay = LEFT;
+        Arm();
         NewLoop();
         NewGuest();
         i = 0;
@@ -2423,6 +2582,7 @@ static void Whistle(void)        /* wherever you are on the road; it is gone the
     held = 0;
     whistled = 1;
     canTalk = 0;
+    NewFoe();
     GoTo(shown);
     Film(WHISTLE_FILM);
 }
@@ -2444,11 +2604,17 @@ static void Give(void)
         Film(film);
         return;
     }
+    if(canTalk == 5) {
+        Rob();
+        Held();
+        return;
+    }
     if(!DOGS(shown)) {
         held = 0;
         talked = 2;
         Speak();
-        actor = scene.homes[1];
+        game.foes[0].how = FRESH;            /* he goes with you */
+        NewFoe();
         GoTo(shown);
         Film(BOWL_FILM);
         return;
@@ -2457,33 +2623,147 @@ static void Give(void)
         return;
     held = 0;
     dogFed = 1;
+    foe->how = FRESH;
     dogFrame = 0;
-    dogX = scene.dogPoints[0][1][0];
-    dogZ = scene.dogPoints[0][1][1];
+    hisX = scene.dogPoints[0][1][0];
+    hisZ = scene.dogPoints[0][1][1];
     canTalk = 0;
     GoTo(shown);                 /* (for the film to end with) */
     Film(DOG_FILM);
 }
 
-/* Someone on the screen, and near enough: 1 to talk to, 2 to be given what you hold. 3: something here for the rope,
- * 4: it is the whistle. (scene.bowl + 1 is 256 if there is none.) */
-static uint8_t Near(void)
+/* What he has, dead: which, 255: nothing (more). */
+static uint8_t Loot(void)
 {
-    int16_t dx, dz;
-    uint8_t dogs = DOGS(shown);
+    uint8_t i;
 
-    if(held == scene.rope + 1 && view.spot[0].cursor == ROPED && view.spot[0].to >> cow & 1)
-        return 3;
-    if(HOLD_WHISTLE)
-        return 4;
-    if(!spriteCount)
-        return 0;
-    if(dogs ? !held || dogFed || PLACE(shown) != KENNEL : !scene.talks || guest != HEAD || guestBanks != 255)
-        return 0;
-    dx = (dogs ? dogX : actor[0]) - view.x;
-    dz = (dogs ? dogZ : actor[1]) - view.z;
-    return dx < TALK_REACH && dx > -TALK_REACH && dz < TALK_REACH && dz > -TALK_REACH ?
-        1 + (dogs || (held == scene.bowl + 1 && !bowlGiven)) : 0;
+    for(i = 0; i < 3; i++)
+        if(!(game.robbed >> i & 1) && (i ? talked < 4 && scene.gifts[i - 1] != 255 : scene.knife != 255))
+            return i;
+    return 255;
+}
+
+static void Rob(void)
+{
+    uint8_t i = Loot();
+
+    if(i == 255)
+        return;
+    game.robbed |= 1 << i;
+    i = i ? scene.gifts[i - 1] : scene.knife;
+    taken[i] = 1;
+    if(pointing && !held)
+        held = i + 1;
+    else
+        Keep(i);
+}
+
+#include "fight.c"
+
+static void NewFoe(void)         /* you are in another place */
+{
+    InBank(WhoIsHere);
+    if(foe && packPlace != PLACE(shown)) {
+        if(foeOpen == 1)
+            cbm_k_close(FOE_FILE);
+        foeOpen = 0;
+        packPlace = PLACE(shown);
+    }
+}
+
+/* What is in your hand now: can it strike? Then read how it does. */
+static void Arm(void)
+{
+    static char name[] = "arms00.bin";
+    uint8_t n = worn[HAND];
+
+    if(n == inHand)
+        return;
+    inHand = n;
+    canStrike = 0;
+    if(!n)
+        return;
+    --n;
+    name[4] = '0' + n / 10;
+    name[5] = '0' + n % 10;
+    POKE(BANK_REG, scene.armsBank);
+    POKE(0xA000, 0);
+    Load(name, 0, 0xA000);
+    POKE(BANK_REG, scene.armsBank);
+    memcpy(&arms, (void *)0xA000, sizeof arms);
+    canStrike = arms.magic[0] == 0x41 && arms.magic[1] == 0x52;
+}
+
+/* A step of the swing, 15 pictures in nine tenths of a second, and of the blood. */
+static void Strike(void)
+{
+    static uint8_t part;
+    uint16_t at;
+
+    if(swing) {
+        if(swingAt == 255)
+            part = 1;
+        part += 2;
+        if(part >= 3) {
+            part -= 3;
+            if(++swingAt == arms.swing[swing - 1].count) {
+                swing = 0;
+                ArmsPicture(0);
+            } else {
+                ArmsPicture(arms.swing[swing - 1].first + swingAt);
+                if(swingAt == arms.swing[swing - 1].hit && foe) {
+                    while(foeOpen < 2)       /* (it is nearly always here by now) */
+                        MoreFoe();
+                    if(foeOpen == 2)
+                        InBank(Hit);
+                }
+            }
+        }
+    } else if(!armsOn && !armsNew && !moved && ARMED) {
+        ArmsPicture(0);
+    }
+    if(bloodStep) {
+        if(bloodStep & 1 && bloodStep < 9) {
+            at = HIDDEN + BLOOD_AT + (bloodStep & 2) * 1024;
+            VramAt(0, at);
+            upBank = scene.armsBank + arms.blood;
+            upPage = (bloodStep >> 1) * 8;
+            upTiles = 32;
+            Upload();
+            Sprite(BLOOD, BLOCK(0, at), (bloodX * 2 - 32) & 0x3FF, bloodY - 32, 0xF0 | arms.bloody, 1);
+            VramAt(1, 0xFC00 + BLOOD * 8 + 6);
+            POKE(VERA_DATA0, 0x08);          /* (you see it behind the weapon) */
+        }
+        if(++bloodStep == 10) {
+            bloodStep = 0;
+            VramAt(1, 0xFC00 + BLOOD * 8 + 6);
+            POKE(VERA_DATA0, 0);
+        }
+    }
+}
+
+static void NewGame(void)
+{
+    memset(&game, 0, sizeof game);
+    Fresh(&game);
+    shown = scene.startView;
+}
+
+/* He has killed you: the game's film, then it is as at the start, and the menu has the games you saved. 1: you want to stop. */
+static uint8_t Died(void)
+{
+    NewGame();
+    Arm();
+    GoTo(shown);
+    Film(DEATH_FILM);
+    if(moved) {                  /* there was none */
+        waitvsync();
+        ShowPicture();
+    }
+    NewLoop();
+    NewGuest();
+    dead = 1;
+    return Saved();
 }
 
 #pragma code-name(push, "OVER")
@@ -2511,10 +2791,6 @@ static uint8_t SetUp(void)
         printf("scene.bin is missing or not this version's: run convert.py\n");
         return 0;
     }
-    for(i = 0; i < 25; i++) {
-        headFirst[i] = scene.headFirst[i];
-        headCount[i] = scene.headCount[i];
-    }
     POKE(BANK_REG, scene.filmBank);          /* this, for OverIn() */
     memcpy((void *)OVER_AT, OVER, OVER_SIZE);
     printf("\nloading the farmer...\n");
@@ -2532,6 +2808,9 @@ static uint8_t SetUp(void)
     }
     POKE(BANK_REG, scene.cursorBank);
     Load("cursors.bin", 0, 0xA000);
+    POKE(BANK_REG, scene.codeBank);
+    POKE(0xA000, 0);
+    Load("fight.bin", 0, 0xA000);
     StampTables();
     tableBank = scene.soundBank;
     loopBank = scene.loopBank;
@@ -2601,7 +2880,7 @@ static uint8_t TimeLeft(clock_t next)
 
 int main(void)
 {
-    clock_t next, now, second;
+    clock_t next, now, second, rested = 0;
     uint8_t drawn = 0;
     uint8_t part = 0;
     uint8_t key, way, film, place, hand;
@@ -2611,7 +2890,9 @@ int main(void)
     if(!SetUp())
         return 1;
     Tables();
-    GoTo(scene.startView);
+    NewGame();
+    GoTo(shown);
+    NewFoe();
     Draw();
     waitvsync();
     Swap();
@@ -2629,13 +2910,16 @@ int main(void)
         if(key)
             KeysNow();
         to = hand = 0;
+        byKey = key == 'a';
         if(mouseHit == 2 && ON_BAG) {
             key = 'm';
+        } else if(ARMED && (mouseHit == 2 || (mouseHit && foe && foe->how == ANGRY && !over))) {
+            key = 'a';           /* (while you fight either button will do) */
         } else if(mouseHit == 2 || (mouseHit && over == THE_BAG)) {
             key = 'i';
         } else if(mouseHit) {
             if(over == SOMEONE)
-                key = canTalk == 2 ? 'g' : 't';
+                key = canTalk == 2 || canTalk == 5 ? 'g' : 't';
             if(over == SOMETHING) {
                 chosen = overWhich;
                 hand = key = 'g';
@@ -2650,6 +2934,10 @@ int main(void)
             }
         }
         mouseHit = 0;
+        if(key == 'a' && ARMED && !swing) {
+            InBank(Choose);
+            swingAt = 255;
+        }
         if(key == 'q' || key == 0x03)
             break;
         if(key == ' ')  paused ^= 1;
@@ -2678,6 +2966,7 @@ int main(void)
             OverIn();
             hand = Satchel();
             Tables();
+            Arm();
             AllHud();
             if(hand)
                 Whistle();
@@ -2727,12 +3016,25 @@ int main(void)
             MoreGuest();         /* talk till his head is here */
         if(LoopFill() < 128)     /* a second and a half: there was no time to spare */
             MoreLoop();
+        for(way = 2; way && guestBanks == 255 && FOE_WANTED; --way)
+            MoreFoe();
+        Strike();
         if(!paused) {
-            Idle();
-            if(DOGS(shown))
-                WalkDog();
+            InBank(Live);
             if(sound)
                 Steps();
+        }
+        if(foe && foe->how == ANGRY) {
+            if(!game.life) {
+                if(Died())
+                    break;
+                next = second = clock();
+                drawn = 0;
+            } else if(lifeShown != game.life) {
+                Hud();
+            }
+        } else if(lifeShown) {
+            Hud();
         }
         Draw();
         if(!flatOut) {           /* the PC game's 25 steps a second: 2 or 3 frames each */
@@ -2757,16 +3059,28 @@ int main(void)
         Swap();
         if(sound)
             POKE(VERA_IEN, PEEK(VERA_IEN) | AFLOW);
+        if(jolt) {               /* (the PC game draws the picture a little smaller, for as many) */
+            --jolt;
+            way = !jolt ? 64 : jolt == 2 ? 59 : 62;
+            POKE(DC_HSCALE, way);
+            POKE(DC_VSCALE, way);
+        }
         Mouse();
-        Look();
+        InBank(Look);
+        Cursor(look);
         if(pickNew)
             NewPick();
-        if(canTalk != Near()) {
-            canTalk = Near();
+        InBank(Near);
+        if(canTalk != isNear) {
+            canTalk = isNear;
             Hud();
         }
         ++drawn;
         now = clock();
+        if(game.skill < game.maxSkill && now - rested >= 45) {
+            ++game.skill;
+            rested = now;
+        }
         if(now - second >= 60) {
             fps = drawn > 99 ? 99 : drawn;
             drawn = 0;
@@ -2776,6 +3090,8 @@ int main(void)
     }
     StopLoad();
     CloseGuest();
+    if(foeOpen == 1)
+        cbm_k_close(FOE_FILE);
     cbm_k_close(3);
     if(sound)
         SoundOff();

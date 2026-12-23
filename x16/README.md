@@ -30,7 +30,10 @@ the dog on the farm road.
 
 What can be worn you can put on, and the game can be saved: Esc, or the right button in the top left corner.
 
-That is as far as it goes yet. There is no putting things down, and no fighting: hit him in the PC game and he fights back. It has been
+And you can fight. Put a sword on your right hand and it is there before you: the right button strikes, or A. The farmer and both dogs
+fight back, by the PC game's rules, and who dies stays where he fell. So can you: then there is the menu, with the games you saved.
+
+That is as far as it goes yet. There is no putting things down. It has been
 run on a real machine (before it had sound) as well as in the emulator, x16emu; the figures below are the
 emulator's, and the real one's loading and speed agreed with them.
 
@@ -55,14 +58,14 @@ py convert.py D:\
 It takes the CD's drive or folder, an image of it (`.iso` or `.bin`), the file `DRAGON1` that is on it, or a folder
 of files you took out of that. A second argument says where the result goes, `build` if there is none.
 
-`build` then has the program, `FARM.PRG`, with its `.BIN` and `.SND` files and a `PLACE` directory for each place, 37 MB in all. `FARM.PRG`
-has nothing of the game in it and can be passed on, as can the rest of this repository. **The other files are made of
+`build` then has the program, `FARM.PRG` and `FIGHT.BIN`, with its other `.BIN` and `.SND` files and a `PLACE` directory for each place, 37 MB in all. Those two
+have nothing of the game in them and can be passed on, as can the rest of this repository. **The other files are made of
 the game's pictures, sounds and words: keep them to yourself.** Whoever wants them can make them from their own CD.
 
 If some of the game's files are missing `convert.py` names them and leaves out what needs them: sounds are silent, a
 door without its film is a cut, a place that isn't there can't be gone to, and the farmer doesn't talk unless all he needs is there.
 
-To change the program you also need [cc65](https://github.com/cc65/cc65): `make` builds `FARM.PRG`, and
+To change the program you also need [cc65](https://github.com/cc65/cc65): `make` builds `FARM.PRG` and `FIGHT.BIN`, and
 `make GAME=/path/to/the/CD` all of it.
 
 ## Running
@@ -78,8 +81,9 @@ From an SD card it takes about 11 seconds to load.
 | Mouse | |
 |---|---|
 | left button | what the cursor shows: turn (at the sides), go on, step back, take, talk; with something in your hand, give it or use it. Ends a film, or what he is saying |
-| in the top left corner | the satchel. In it: take in your hand, or put there, or on yourself; the corner again closes it |
-| right button | the satchel, and closes it; in the top left corner, the menu |
+| in the top left corner, left button | the satchel. In it: take in your hand, or put there, or on yourself; the corner again closes it |
+| right button | with a weapon in your hand: strike. Where you click is which of its four swings. With none: the satchel, and closes it. In the top left corner: the menu |
+| left button on who fights you | strike |
 
 The cursor is there from when the mouse first moves till you press a key.
 
@@ -90,6 +94,7 @@ The cursor is there from when the mouse first moves till you press a key.
 | T or return | talk to the farmer, when `TALK` shows |
 | G | take the thing under the arrow (return too, when the farmer is not there to talk to) |
 | G or return | give the dog or the farmer what you hold, when `GIVE` shows, or use the rope or the whistle, when `USE` does |
+| A | strike, with a swing that reaches him if there is one |
 | Tab | the arrow to the next thing |
 | I | the satchel: arrows to move (left of the first column is you), G to take in your hand or put back, E to put on what you hold, I to close it |
 | Esc or M | the menu: save, load, quit |
@@ -132,13 +137,34 @@ after the pictures' tiles and maps, and its name in four more: VRAM is full.
 
 As in the PC game you put a thing on by clicking yourself in the satchel with it: a weapon on your right hand, the shield
 on the other arm, armour on your chest, the rope at your waist. With an empty hand you take it off. What goes where, and the picture of
-it on you, is in the game's `VARIABLE.OBJ`; the pictures are read from the card when they are needed. There is no
-fighting here yet, so it makes no difference to anything else.
+it on you, is in the game's `VARIABLE.OBJ`; the pictures are read from the card when they are needed. In a fight
+the shield and the armour take something off each blow.
+
+## Fighting
+
+`fight.c` has the rules, those of the PC game: its dice, what a blow does, and how he parries, strikes, steps aside, comes after you
+and finds his way round what stands between, on the game's map of the ground. Compiled on a PC and run beside the main port's own code, 400,000 steps of 1200 fights
+came out the same but for three, all odd cases. What the PC game's characters can do and these three never do is left out: draw a weapon, throw things, fetch them.
+
+Where you are hit the picture jumps, as on the PC: VERA's scaling does that. What is left of your life is in place of the counter.
+With each blow that lands the most your life and your skill can be goes up by one. Skill comes back as time goes by. Life doesn't.
+
+The farmer has twice your life and twice your skill, so that first fight is lost, nearly always. A dog has as much life as you and half the skill. Kill the
+farmer and the cabin is open, and he has a knife and whatever he had not given you yet (`TAKE`). Kill a dog and the way he guarded is free.
+
+The weapon is a picture over the whole view, on VERA's other layer, in the room of the hidden picture: up to 318 tiles, and two of them by turns.
+Every second picture of a swing is kept, 15 of them, at half the PC's rate and so as long. The sword takes 128 KB. The farmer's
+other frames, for fighting, take 308 KB and a dog's 278 KB, half size. They are read in the background when you come to his place, and only while there.
+
+Not every weapon can strike: in the PC game the farmer's staff can't either. Without a weapon's own file from the CD (`AR\*.HNM`) it can be worn, no more. If you
+die and the film of that is there (`MORT01`), you see it.
+
+The rules are 8 KB in a RAM bank, and run there: `FIGHT.BIN`.
 
 ## Saved games
 
-The menu has four, `SAVE1.BIN` to `SAVE4.BIN`, next to the program: 54 bytes each with where you are, what you have and
-wear, what is gone from where it lay, and how far things are with the farmer, his cow and the dogs. They are not the PC game's. After
+The menu has four, `SAVE1.BIN` to `SAVE4.BIN`, next to the program: 82 bytes each with where you are, what you have and
+wear, what is gone from where it lay, how far things are with the farmer, his cow and the dogs, and how you and they are after a fight. Those from before there was fighting (54 bytes) can still be loaded. They are not the PC game's. After
 saving the file is read again, and if it isn't right the menu says `Not saved`. `convert.py` leaves them alone.
 
 ## The cow
@@ -221,7 +247,8 @@ played, through 64 KB of RAM: it can be 5.9 seconds ahead.
 | The objects | none | 56 KB |
 | The cursors, and the mask of the cow led along | none | 96 KB |
 | The dog | none | 362 KB, in the head's place and 3 views' |
-| Views in memory at a time | 6 | 18 (15 where the dogs are) |
+| Fighting: the weapon, and who you fight | none | 128 KB, and up to 308 KB |
+| Views in memory at a time | 6 | 11 (8 where the dogs are) |
 
 The views fill whatever RAM is left. In the time left over between his steps the program reads the ones you could
 go to next, then the ones next to those. Six are enough to turn without waiting, so there

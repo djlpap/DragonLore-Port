@@ -6,7 +6,7 @@
         .export _startX, _startXHi, _stepX, _stepY, _startY
         .export _srcPtr, _srcBank, _stride, _width, _ReadChunk, _RamBanks, _chunkTo
         .import _sprites
-        .export _HeadFrame, _headMap, _headMapHi, _headTileBank, _headTiles
+        .export _ArmsFrame, _HeadFrame, _headMap, _headMapHi, _headTileBank, _headTiles
         .import _headFirst, _headCount
         .export _StreamFrame, _KeyWaiting, _FilmMap, _filmLeft, _filmTo
         .export _Stamp, _StampTables
@@ -66,7 +66,7 @@ _headTileBank: .res 1
 _headTiles: .res 2          ; in a frame
 many:      .res 2
 high:      .res 1
-LIST_SIZE = 768             ; most tiles a frame has
+LIST_SIZE = 576             ; most tiles a frame has
 lows:      .res LIST_SIZE
 highs:     .res LIST_SIZE
 
@@ -652,6 +652,121 @@ _KeyWaiting:
 ; their numbers, then the high ones, with 32 x the palette. The tiles, 256 to a bank, go
 ; where ADDR0 points, and the palettes into the map. About 430 cycles a tile.
 _HeadFrame:
+        jsr HeadTiles
+        lda #>highs         ; the map's high bytes
+        sta pal+2
+        stz high            ; of the tile's number in VRAM
+        stz row
+        ldx #0
+headRow:   ldy row
+        lda _headCount,y
+        beq headNext
+        sta left
+        tya
+        lsr                 ; 128 bytes a row
+        php
+        clc
+        adc _headMap
+        sta ADDR_M
+        lda _headFirst,y
+        asl
+        inc
+        plp
+        bcc :+
+        ora #$80
+:       sta ADDR_L
+        lda _headMapHi
+        ora #$20
+        sta ADDR_H
+headCol:
+pal:    lda highs,x
+        and #$60
+        lsr
+        ora high
+        sta DATA0
+        inx
+        bne :+
+        inc pal+2
+        inc high
+:       dec left
+        bne headCol
+headNext:  inc row
+        lda row
+        cmp #25
+        bne headRow
+        rts
+
+; A picture of what is in your hand: as a head's, but all of the map is written, for it is another shape each time.
+BLANK = 319                 ; the empty tile
+_ArmsFrame:
+        lda _headTiles
+        ora _headTiles+1
+        beq :+
+        jsr HeadTiles
+:       lda #>highs
+        sta armsPal+2
+        stz number
+        stz high
+        stz row
+        ldx #0
+armsRow: lda row
+        lsr                 ; 128 bytes a row
+        php
+        clc
+        adc _headMap
+        sta ADDR_M
+        lda #0
+        plp
+        bcc :+
+        lda #$80
+:       sta ADDR_L
+        lda _headMapHi
+        ora #$10
+        sta ADDR_H
+        ldy row
+        lda _headFirst,y
+        jsr Blanks
+        ldy row
+        lda _headCount,y
+        beq armsEnd
+        sta left
+armsCell: lda number
+        sta DATA0
+armsPal: lda highs,x
+        and #$60
+        lsr
+        ora high
+        sta DATA0
+        inx
+        bne :+
+        inc armsPal+2
+:       inc number
+        bne :+
+        inc high
+:       dec left
+        bne armsCell
+armsEnd: ldy row
+        lda #40
+        sec
+        sbc _headFirst,y
+        sbc _headCount,y
+        jsr Blanks
+        inc row
+        lda row
+        cmp #25
+        bne armsRow
+        rts
+Blanks: tay
+        beq :++
+:       lda #<BLANK
+        sta DATA0
+        lda #>BLANK
+        sta DATA0
+        dey
+        bne :-
+:       rts
+
+HeadTiles:
         lda _srcBank
         sta RAM_BANK
         lda #<lows
@@ -708,47 +823,6 @@ hi:     lda highs,x
         beq :+
         jmp headTile
 :
-        lda #>highs         ; the map's high bytes
-        sta pal+2
-        stz high            ; of the tile's number in VRAM
-        stz row
-        ldx #0
-headRow:   ldy row
-        lda _headCount,y
-        beq headNext
-        sta left
-        tya
-        lsr                 ; 128 bytes a row
-        php
-        clc
-        adc _headMap
-        sta ADDR_M
-        lda _headFirst,y
-        asl
-        inc
-        plp
-        bcc :+
-        ora #$80
-:       sta ADDR_L
-        lda _headMapHi
-        ora #$20
-        sta ADDR_H
-headCol:
-pal:    lda highs,x
-        and #$60
-        lsr
-        ora high
-        sta DATA0
-        inx
-        bne :+
-        inc pal+2
-        inc high
-:       dec left
-        bne headCol
-headNext:  inc row
-        lda row
-        cmp #25
-        bne headRow
         rts
 
 Count:                      ; many = headTiles, to be counted down byte by byte
