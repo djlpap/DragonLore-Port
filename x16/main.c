@@ -711,15 +711,19 @@ static void MakeWants(void)
 static void Sprite(uint8_t n, uint16_t at, uint16_t x, uint8_t y, uint8_t size, uint8_t on);
 
 /* LOADING, at the bottom: what you see, or are to see, isn't here yet. */
-#define WAIT_AT 0xF800u          /* $1F800, 64 x 8 */
+#define WAIT_AT 0xF9C0u          /* $1F9C0, the 64 bytes behind the frame's tiles: D and N, which the counter's font lacks */
 #define WAIT_SPRITE 80
 static uint8_t waiting;
 
 static void Waiting(uint8_t on)
 {
+    static const uint16_t at[7] = {FONT + 15 * 32, FONT, FONT + 14 * 32, WAIT_AT, FONT + 20 * 32, WAIT_AT + 32, FONT + 19 * 32};
+    uint8_t i;
+
     if(on != waiting) {
         waiting = on;
-        Sprite(WAIT_SPRITE, BLOCK(1, WAIT_AT), 128, 184, 0x30, on);
+        for(i = 0; i < 7; i++)
+            Sprite(WAIT_SPRITE + i, BLOCK(1, at[i]), 132 + i * 8, 184, 0, on);
     }
 }
 

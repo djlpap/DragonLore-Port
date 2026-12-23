@@ -90,7 +90,7 @@ py convert.py D:\
 It takes the CD's drive or folder, an image of it (`.iso` or `.bin`), the file `DRAGON1` that is on it, or a folder
 of files you took out of that. A second argument says where the result goes, `build` if there is none.
 
-`build` then has all of it, about 190 MB:
+`build` then has all of it, about 210 MB:
 
 | | |
 |---|---|
@@ -338,7 +338,7 @@ They go where the farmer's sprites were: four pictures' room, so two or three ar
 interrupt shows them as they fall due. The view behind the door is put in VERA's other picture first, and is there
 as soon as the film ends.
 
-A film's sound has 12 banks, 8.9 seconds. Four films are longer, up to the 25.7 seconds of the one when you die (`MORT01`): the rest of their sound is a file of its own (`.SN2`)
+A film's sound has 12 banks, 8.9 seconds. Nine films are longer, up to the 25.7 seconds of the one when you die (`MORT01`): the rest of their sound is a file of its own (`.SN2`)
 and goes where three of the views were, which are read again after it. When the background's 9 seconds in RAM run low on the way, more is read whenever the film is three pictures ahead.
 
 ## Talking

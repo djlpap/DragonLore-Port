@@ -17,7 +17,7 @@ tile choosing one of a few sets of 15: half the size of 8 bits, and hardly to be
 SCENE.BIN  the numbers the program needs about all this: main.c's `scene`.
 WORLD.BIN  what has which script, where the doors go, and how all is as the game begins (pack_world() below).
 COND.BIN   the game's scripts (pack_scripts() below).
-WAIT.BIN   the word LOADING, a sprite.
+WAIT.BIN   D and N, for the word LOADING: the rest of it is in FONT.BIN.
 PAL.BIN    colours 0-63, the counter's (3-15: what the objects lack of the character's) and the character's, as VERA has them (12 bits: the PC's have 18).
 The farmer, standing, is in FOE054.BIN from the third bank on. A frame starts on a page: 23 rows of 18 tile
            numbers (0 is empty), how many of its tiles use each of the 8 sets, then at 448 the tiles in
@@ -1978,10 +1978,8 @@ def font():
 
 
 def loading():
-    """LOADING, a sprite of 64x8 in the same letters."""
-    letters = b''.join(map(glyph, ('1818181818181f', '0e1b1b1b1b1b0e', '0e1b1b1f1b1b1b', '1e1b1b1b1b1b1e', '1e0c0c0c0c0c1e', '1b1b1f1f1f1b1b', '0f18181b1b1b0f')))
-    return b''.join(
-        bytes(2) + b''.join(letters[k + y * 4:k + y * 4 + 4] for k in range(0, 7 * 32, 32)) + bytes(2) for y in range(8))
+    """The letters of LOADING that font() lacks: D and N."""
+    return glyph('1e1b1b1b1b1b1e') + glyph('1b1b1f1f1f1b1b')
 
 
 def glyph(g):
