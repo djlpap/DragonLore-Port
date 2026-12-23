@@ -2045,8 +2045,11 @@ again:
         if(filmReading != n)
             StartFilmSound(n);
         Waiting(1);
-        while(filmReading)
+        while(filmReading) {
             MoreFilmSound();
+            if(LoopFill() < 128)
+                MoreLoop();
+        }
         if(filmBlocks == FILM_BANKS * 64) {
             for(k = scene.slots - REST_SLOTS; (uint8_t)(SlotOf(shown) - k) < REST_SLOTS; --k)
                 ;
@@ -2099,7 +2102,13 @@ again:
     filmShown = filmLoaded = 0;
     for(i = 0; i < count; i++) {
         while(filmOn && (uint8_t)((uint8_t)i - filmShown) > 2)  /* 3 ahead of the one on the screen */
-            ;
+            if(LoopFill() < 128) {               /* (a long one: the loop would run out) */
+                r = PEEK(BANK_REG);
+                cbm_k_clrch();
+                MoreLoop();
+                cbm_k_chkin(2);
+                POKE(BANK_REG, r);
+            }
         at = FILM_AT + ((uint8_t)i & 3) * 0x2000u;
         VramAt(1, at);
         filmLeft = FRAME;

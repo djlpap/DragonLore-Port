@@ -75,7 +75,7 @@ branch's history: one view that fitted a 512 KB machine, and the farm at 256 col
 ## Making it
 
 You need your own copy of the game, and Python 3 with numpy (`python3 -m pip install numpy`). One command makes
-everything from the first CD, in about six minutes on a computer with four cores:
+everything from the first CD, in five to fifteen minutes on a computer with four cores:
 
 ```bash
 python3 convert.py /path/to/the/CD
@@ -339,7 +339,7 @@ interrupt shows them as they fall due. The view behind the door is put in VERA's
 as soon as the film ends.
 
 A film's sound has 12 banks, 8.9 seconds. Four films are longer, up to the 25.7 seconds of the one when you die (`MORT01`): the rest of their sound is a file of its own (`.SN2`)
-and goes where three of the views were, which are read again after it. The background's 9 seconds in RAM can run out on the way, and the film's sound goes on without it.
+and goes where three of the views were, which are read again after it. When the background's 9 seconds in RAM run low on the way, more is read whenever the film is three pictures ahead.
 
 ## Talking
 
@@ -349,7 +349,7 @@ and who says them where, `convert.py` finds in the game's scripts. The head of h
 The view turns grey by its palettes alone. The farmer's head is on VERA's other layer, 539 tiles with three palettes,
 15 pictures a second by the game's own lip-sync, and what is around it is transparent. Two of them are in VRAM, one
 in the hidden picture's place and one where his sprites were. The game's lines use 21 of his 45 frames, and those
-about 4700 different tiles: they stay in RAM. A head can be as large as the screen, 1000 tiles (the fairies' have about 850). The Dragon Knight's has 687, and would need 255 KB for the 184 KB there are, so where a tile hardly
+about 4700 different tiles: they stay in RAM. A head can be as large as the screen, 1000 tiles (the fairies' have about 850). The Dragon Knight's has 686, and would need 255 KB for the 184 KB there are, so where a tile hardly
 changes from one picture to the next it stays as it was (`alike()`). The giant's two heads are in memory together, the second where three of the views would be, so that one can answer the other at once. A line is shown at the rate the game has for it: some have 10 pictures a second. A picture takes 57% of its time at most.
 
 The words are 5 sprites, drawn by the converter in the game's letters. The voice comes from the card as it is
