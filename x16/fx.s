@@ -102,6 +102,13 @@ _Stamp:
         sta _srcPtr
         bcc :+
         inc _srcPtr+1
+        lda _srcPtr+1
+        cmp #$C0                ; on in the next bank
+        bne :+
+        lda #$A0
+        sta _srcPtr+1
+        inc _srcBank
+        inc RAM_BANK
 :       dec left
         bne @tile
         rts

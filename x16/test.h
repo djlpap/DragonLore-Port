@@ -20,7 +20,7 @@ static void Test(void)
 
     for(n = 0; n < sizeof cases / sizeof *cases; n++) {
         while(ticks < cases[n].ticks) {
-            Walk();
+            Idle();
             ++ticks;
         }
         start = Cycles();

@@ -3,10 +3,10 @@
 An experiment, kept on its own branch: can an 8 MHz 65C02 with a VERA draw Dragon Lore as the PC does?
 It has the farm (`CAB1.KFG`) with the cabin on it, and the places round it: out of the gate to the fork in the road
 (`CAB2`), from there to the dog's kennel (`NICH`) and past it the pasture (`PAT1`), or to the farm road (`RDOG`). They
-are 664 views, to turn and step between as in the game, with its films of the doors and roads between. The farmer walks a round of the
-middle of the farm, and you see him from wherever you stand: scaled by his distance, turned the right way, hidden by whatever is in front of him.
+are 664 views, to turn and step between as in the game, with its films of the doors and roads between. The farmer stands
+where he does there, at his work beside the cabin's door, and you see him from wherever you stand: scaled by his distance, hidden by whatever is in front of him.
 
-You hear his footsteps, louder the nearer he is, over each place's own animals, background and music.
+You hear him, louder the nearer he is, over each place's own animals, background and music.
 
 It is played with the mouse, as the PC game is, or with keys. The cursor is the game's little dragon, and shows what a
 click would do: turn, go on, step back, take, talk, open the satchel.
@@ -21,10 +21,14 @@ The dog guards the kennel's gate, and what is behind it. Hold the thing he wants
 takes it, with the game's film, and goes off to the barn. The way in is then open. Another like him stands by the farm road.
 
 The farmer wants something too, and the cabin is locked till he has it. Then he takes you there and opens it, in the
-game's film. What he says goes by what you have done for him, by the game's script.
+game's film, and from then on he is inside. There, close to you, he takes a step to one side now and then, as in the game. What he says goes by what you have done for him, by the game's script.
 
-That is as far as it goes yet: he sends you for the cow, and there is none. There is nothing else to do with what you hold, no putting it
-down, no wearing it, and his round is made up for the test. It has been
+Next he wants his cow in the pasture. She is by the farm road. Take the rope from the cabin, hold it, and where `USE` shows click her or press G: she
+comes along beside you, wherever you go. In the pasture tie her to the tree with the same rope. If you leave before you have, she goes back to where she was.
+Then the farmer has more to say, and two things to give you, which you find in your satchel.
+
+That is as far as it goes yet. There is nothing else to do with what you hold, no putting it
+down, no wearing it, and no fighting: hit him in the PC game and he fights back. It has been
 run on a real machine (before it had sound) as well as in the emulator, x16emu; the figures below are the
 emulator's, and the real one's loading and speed agreed with them.
 
@@ -71,7 +75,7 @@ From an SD card it takes about 11 seconds to load.
 
 | Mouse | |
 |---|---|
-| left button | what the cursor shows: turn (at the sides), go on, step back, take, talk; with something in your hand, give it. Ends a film, or what he is saying |
+| left button | what the cursor shows: turn (at the sides), go on, step back, take, talk; with something in your hand, give it or use it. Ends a film, or what he is saying |
 | in the top left corner | the satchel. In it: take in your hand, or put there; the corner again closes it |
 | right button | the satchel, and closes it |
 
@@ -83,7 +87,7 @@ The cursor is there from when the mouse first moves till you press a key.
 | up, down | step forward, step back (where the game lets you) |
 | T or return | talk to the farmer, when `TALK` shows |
 | G | take the thing under the arrow (return too, when the farmer is not there to talk to) |
-| G or return | give the dog or the farmer what you hold, when `GIVE` shows |
+| G or return | give the dog or the farmer what you hold, when `GIVE` shows, or use the rope, when `USE` does |
 | Tab | the arrow to the next thing |
 | I | the satchel: arrows to move, G to take in your hand or put back, I to close it |
 | space | the farmer stops, or goes on; ends a film, or what he is saying |
@@ -107,6 +111,9 @@ The farmer is drawn into sprites, two sets of them, one shown while the other is
 3. where scenery stands in front of him, masked FX writes clear his pixels, so the picture shows through;
 4. in the vertical blank the sprites are swapped, and the picture with its palettes if you moved.
 
+A set of sprites has 20 KB. In the cabin he can come nearer than that is enough for, so he is drawn no larger than fits: up to
+18% smaller than on the PC. In the four pictures of a step his arms swing too wide even so, and their ends are left off.
+
 ## Objects
 
 What lies in a view is kept apart from its picture, as in the game: tiles of the same palettes, with nothing where
@@ -118,6 +125,13 @@ The satchel's things and you are sprites of 8 bits a pixel, in the farmer's colo
 where the hidden picture was, they where his sprites were. What you hold in a view is in four strips, in the gaps
 after the pictures' tiles and maps, and its name in four more: VRAM is full.
 
+## The cow
+
+By the road and in the pasture she is part of the picture, as the things that lie about are: her tiles are drawn over the view's when it is made
+ready, if she is there. The rope round the tree is a second lot over her. Led along she is one picture for all views, the game's (`AR\VACH0001.HNM`), but each view has
+it in its own palettes: 4.4 KB of its file. Whoever is behind her then is hidden by a mask, as by a tree. All of it changes only with the
+view, so it costs nothing in between.
+
 ## The mouse
 
 The KERNAL reads it (`MOUSE_CONFIG`, `MOUSE_GET`), and in every frame's interrupt `sound.s` puts the cursor where it is, so that
@@ -127,7 +141,7 @@ moves smoothly whatever else is going on. VERA's address and FX registers are ke
 is a box too; the PC game goes by his pixels. At the sides of the picture you always turn.
 
 The cursors are the game's (`SP\*.SPR`), every second picture, 48x32 with 8 bits a pixel in the farmer's colours and those of
-the things. One is in the same four strips of VRAM as what you hold, since it is always one or the other. All 50 take 80 KB of RAM. The KERNAL insists on moving
+the things. One is in the same four strips of VRAM as what you hold, since it is always one or the other. All of them take 88 KB of RAM. The KERNAL insists on moving
 sprite 0 itself, so that one is empty.
 
 ## The dog
@@ -147,7 +161,7 @@ you in only when he is a little way off, about a second and a half after the fil
 
 The PC game mixes recorded sounds, and so does this: signed 8-bit samples at 11 kHz (half the PC's rate). Each place's music, background and animals are thrown by the game's own dice when the files are
 made, and mixed into a loop of about 47 seconds, a whole number of times its music. That is read from the card as it plays, up to 8.9 seconds ahead,
-and nothing else is read while it runs low. His two footsteps, which are in RAM, are mixed in as he walks, at a volume
+and nothing else is read while it runs low. The farmer's sounds, which are in RAM, are mixed in as he works, at a volume
 from the game's sum.
 
 VERA interrupts when its audio buffer is under a quarter full, and `sound.s` adds 128 samples. That touches
@@ -181,14 +195,14 @@ played, through 64 KB of RAM: it can be 5.9 seconds ahead.
 
 | | 8 bits a pixel | Now |
 |---|---|---|
-| His walk in 8 directions | 1432 KB | 730 KB |
+| The farmer: standing, and a step in 8 directions | (his whole walk: 1432 KB) | 328 KB |
 | A view, with its masks (the largest) | 96 KB | 64 KB |
-| Sound: his steps, and what is ahead of the card | none | 216 KB |
+| Sound: his, and what is ahead of the card | none | 216 KB |
 | His head | none | 184 KB |
-| The objects | none | 48 KB |
-| The cursors | none | 80 KB |
+| The objects | none | 56 KB |
+| The cursors, and the mask of the cow led along | none | 96 KB |
 | The dog | none | 362 KB, in the head's place and 3 views' |
-| Views in memory at a time | 6 | 12 (9 where the dogs are) |
+| Views in memory at a time | 6 | 18 (15 where the dogs are) |
 
 The views fill whatever RAM is left. In the time left over between his steps the program reads the ones you could
 go to next, then the ones next to those. Six are enough to turn without waiting, so there
@@ -196,7 +210,7 @@ is room for what the farmer needs and, where he isn't, for another character by 
 
 ## What it costs
 
-A step of the farmer, in cycles:
+A step of the farmer, in cycles, measured when he still walked about the farm:
 
 | | On average (48 places) | The worst found (200 close up) |
 |---|---|---|
@@ -216,9 +230,8 @@ if VERA is drawing the lines he is on.
 | One that is in memory | 0.05 s, with no blink |
 | One that is not | about 0.45 s more, from an SD card by the KERNAL's routines (about 100 KB a second) |
 
-Indoors he is not drawn: no part of his round can be seen from there, through the windows either.
-
 His place on screen, his size and what hides him match the PC renderer. The source pixels picked when
 shrinking can be one off.
 
 `test.h` is what measures: build with `FLAGS=-DTEST` and a `cases.h` naming the views and moments.
+The program has since grown so that the two no longer fit in memory together: something has to come out first.
