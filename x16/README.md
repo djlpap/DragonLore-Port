@@ -58,7 +58,7 @@ py convert.py D:\
 It takes the CD's drive or folder, an image of it (`.iso` or `.bin`), the file `DRAGON1` that is on it, or a folder
 of files you took out of that. A second argument says where the result goes, `build` if there is none.
 
-`build` then has the program, `FARM.PRG` and `FIGHT.BIN`, with its other `.BIN` and `.SND` files and a `PLACE` directory for each place, 37 MB in all. Those two
+`build` then has the program, `FARM.PRG` and `FIGHT.BIN`, with its other `.BIN` and `.SND` files and a `PLACE` directory for each place, about 45 MB in all. Those two
 have nothing of the game in them and can be passed on, as can the rest of this repository. **The other files are made of
 the game's pictures, sounds and words: keep them to yourself.** Whoever wants them can make them from their own CD.
 
