@@ -16,9 +16,20 @@
         .export _ringFrom, _ringEnd, _filmLayer
         .export _LoopReset, _LoopAdd, _LoopFill
         .export _filmOn, _filmWait, _filmDue, _filmShown, _filmLoaded, _filmMaps, _filmTiles
+        .export _MouseOn, _MouseNow, _CursorPicture, _pointer, _mouseX, _mouseY, _mouseHit
+        .import _srcBank
         .export _loopBank, _stepBank, _stepPage, _stepBlocks, _tableBank, _tablePage
 
 RAM_BANK   = $00
+MOUSE_CONFIG = $FF68
+MOUSE_GET  = $FF6B
+VERA_L     = $9F20
+VERA_M     = $9F21
+VERA_H     = $9F22
+VERA_DATA0 = $9F23
+VERA_CTRL  = $9F25
+FX_CTRL    = $9F29
+CURSOR_AT  = $FC08          ; its 4 sprites, 64 x 8 each, of which the middle is where it points
 IRQ_VECTOR = $0314
 VERA_IEN   = $9F26
 VERA_ISR   = $9F27
@@ -34,8 +45,18 @@ RATE       = 29             ; x 48828 / 128: 11063 a second. convert.py has it t
         .zeropage
 loop:      .res 2
 step:      .res 2
+mouse:     .res 4           ; x, y
+from48:    .res 2
 
         .bss
+_pointer:    .res 1         ; 1: the cursor's sprites go where the mouse is
+_mouseX:     .res 2         ; as MouseNow found it, or where it was when a button went down
+_mouseY:     .res 1
+_mouseHit:   .res 1         ; 1: the left one has since the last time, 2: the right
+buttons:     .res 1
+hit:         .res 1
+hitX:        .res 2
+hitY:        .res 1
 _loopBank:   .res 1         ; its first bank
 read:        .res 2         ; how many 128s of it have been read from the card
 played:      .res 2         ; and played (both go round)
@@ -86,6 +107,176 @@ _UnhookIrq:
         sta IRQ_VECTOR+1
         plp
         rts
+
+_MouseOn:                   ; over 320 x 200. The KERNAL moves sprite 0 with it: that one is empty
+        lda #$FF
+        ldx #40
+        ldy #25
+        jmp MOUSE_CONFIG
+
+_MouseNow:
+        php
+        sei
+        lda hit
+        sta _mouseHit
+        beq :+
+        stz hit
+        ldx #2
+@was:   lda hitX,x
+        sta _mouseX,x
+        dex
+        bpl @was
+        plp
+        rts
+:       lda mouse
+        sta _mouseX
+        lda mouse+1
+        sta _mouseX+1
+        lda mouse+2
+        sta _mouseY
+        plp
+        rts
+
+Mouse:  ldx #mouse
+        jsr MOUSE_GET
+        and #3
+        tax
+        eor buttons
+        stx buttons
+        and buttons         ; those that have just gone down
+        beq :+
+        ldx hit
+        bne :+              ; (the one before hasn't been seen to yet)
+        sta hit
+        lda mouse
+        sta hitX
+        lda mouse+1
+        sta hitX+1
+        lda mouse+2
+        sta hitY
+:       lda _pointer
+        bne :+
+        rts
+:       lda VERA_CTRL       ; whatever was being written goes on as it was
+        pha
+        lda #2 << 1
+        sta VERA_CTRL
+        lda FX_CTRL
+        pha
+        stz FX_CTRL
+        stz VERA_CTRL
+        lda VERA_L
+        pha
+        lda VERA_M
+        pha
+        lda VERA_H
+        pha
+        lda #$11
+        sta VERA_H
+        lda #>CURSOR_AT
+        sta VERA_M
+        ldx #0
+one:    lda lows,x
+        sta VERA_L
+        sec
+        lda mouse
+        sbc #32
+        sta VERA_DATA0
+        lda mouse+1
+        sbc #0
+        and #3
+        sta VERA_DATA0
+        clc
+        lda mouse+2         ; - 16, + 8 for each one before
+        adc ups,x
+        sta VERA_DATA0
+        lda #0
+        adc upsHi,x
+        and #3
+        sta VERA_DATA0
+        inx
+        cpx #4
+        bne one
+        pla
+        sta VERA_H
+        pla
+        sta VERA_M
+        pla
+        sta VERA_L
+        lda #2 << 1
+        sta VERA_CTRL
+        pla
+        sta FX_CTRL
+        pla
+        sta VERA_CTRL
+        rts
+
+lows:   .byte <CURSOR_AT + 2, <CURSOR_AT + 10, <CURSOR_AT + 18, <CURSOR_AT + 26
+ups:    .byte <-16, <-8, 0, 8
+upsHi:  .byte $FF, $FF, 0, 0
+
+; Picture A (0-4, + 128: mirrored) of bank _srcBank, 48 x 32, to VRAM where the sprites have it.
+_CursorPicture:
+        sta flip+1
+        and #7
+        tax
+        lda fives,x
+        sta from48+1
+        stz from48
+        lda _srcBank
+        sta RAM_BANK
+        stz VERA_CTRL
+        ldx #0
+rows:   txa
+        and #7
+        bne :+
+        txa
+        lsr
+        lsr
+        lsr
+        tay
+        stz VERA_L          ; the next sprite's
+        lda strips,y
+        sta VERA_M
+        lda stripsHi,y
+        sta VERA_H
+:       ldy #8
+:       stz VERA_DATA0
+        dey
+        bne :-
+flip:   lda #0
+        bmi back
+:       .repeat 4
+        lda (from48),y
+        sta VERA_DATA0
+        iny
+        .endrepeat
+        cpy #48
+        bne :-
+        bra side
+back:   ldy #48
+:       dey
+        lda (from48),y
+        sta VERA_DATA0
+        tya
+        bne :-
+side:   ldy #8
+:       stz VERA_DATA0
+        dey
+        bne :-
+        clc
+        lda from48
+        adc #48
+        sta from48
+        bcc :+
+        inc from48+1
+:       inx
+        cpx #32
+        bne rows
+        rts
+fives:  .byte $A0, $A6, $AC, $B2, $B8
+strips: .byte $7E, $8E, $0E, $1E      ; as Held() in main.c has them
+stripsHi: .byte $10, $10, $11, $11
 
 _LoopReset:                 ; nothing is read yet
         php
@@ -205,7 +396,8 @@ Handler:                    ; the KERNAL has saved A, X and Y
 :       lda VERA_ISR
         lsr
         bcc notMine
-screen: lda _filmOn
+screen: jsr Mouse
+        lda _filmOn
         beq notMine
         dec _filmWait
         bne :+

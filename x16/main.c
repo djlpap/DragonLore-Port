@@ -25,12 +25,14 @@
  *
  * What lies in a view is drawn over its picture's tiles. You can take it, and look in your satchel.
  *
+ * All of it goes with the mouse, whose cursor shows what a click would do, or with keys.
+ *
  * What is heard in a place comes from the card as it plays, and goes to VERA in the background (sound.s).
  *
  * VRAM: $00000 and $09000 the pictures' tiles, $08000 and $11000 their maps,
  * $12000 and $17000 the two sprite sets, $1C000 the frame's map, $1C400 the
- * counter's digits, $1C800 the frame's tiles (up to 198). A name and what you
- * hold are in what is left at the end of the pictures' tiles and maps, a quarter in each.
+ * counter's digits, $1C800 the frame's tiles (up to 198). A name and the cursor
+ * are in what is left at the end of the pictures' tiles and maps, a quarter in each.
  * Colours: 0-15 the counter's, 16-63 the farmer's, 64-255 the picture's. */
 
 #include <cbm.h>
@@ -60,7 +62,7 @@
 #define L0_TILE    0x9F2F
 
 /* ---- What convert.py's SCENE.BIN says of all the other files. scene() there has the same. */
-#define VERSION     4
+#define VERSION     5
 #define MAX_FRAMES  136
 #define MAX_HEADS   45
 #define MAX_LINES   16
@@ -69,6 +71,8 @@
 #define MAX_CUES    5            /* of the dog's sounds */
 #define MAX_THINGS  5            /* objects lying in a view */
 #define MAX_OBJECTS 16
+#define MAX_SPOTS   5            /* ways out of a view */
+#define CURSORS     7
 #define LOOP_BANKS  12           /* 8.9 seconds of the place's sounds, */
 #define VOICE_BANKS 8            /* and in FILM_BANKS a film's, or 5.9 of what he says */
 #define FILM_BANKS  12
@@ -94,7 +98,9 @@ static struct {
     uint8_t bone;                /* the object he wants */
     uint16_t dogReach;
     int16_t dogPoints[2][3][2];  /* in the places 2 and 3 where he waits; goes from, goes to: x, z */
-    uint8_t objects, objectBank;
+    uint8_t objects, objectBank, cursorBank;
+    uint8_t bowl;                /* the object the farmer wants (255: the doors are all open, and he says all he can) */
+    uint8_t cursorFirst[CURSORS], cursorCount[CURSORS];      /* their pictures, 5 a bank */
     uint8_t indoorsFirst, indoorsLast;
     uint8_t legs, steps, talks;
     uint8_t stepFrame[4], stepBanks[4], stepPages[4], stepSize[4];
@@ -108,18 +114,21 @@ static struct {
     Cast farmer;
 } scene;
 
-static struct {                  /* the start of dog.bin */
+typedef struct {                 /* the start of dog.bin */
     Cast cast;
     uint8_t first[6], keep[6];   /* of his animations: walking 0-4 eighths of a turn away, standing */
     uint8_t cueKind[MAX_CUES], cueFrame[MAX_CUES], cueBank[MAX_CUES], cuePage[MAX_CUES], cueSize[MAX_CUES];
-} dog;
+} Dog;
+#define dog (*(Dog *)0x0400)     /* (the 1 KB the X16 leaves programs there, which it nearly fills) */
 
 /* A view is its place x 256 + its number there. */
 #define PLACE(v) ((uint8_t)((v) >> 8))
 #define KENNEL 2                 /* where he can be fed */
 #define DOGS(v) (scene.dogSlots != 255 && (PLACE(v) == KENNEL || PLACE(v) == KENNEL + 1))
-#define SHUT 0x8000u             /* in an exit: till he is */
+#define SHUT 0x8000u             /* in an exit: till he is, */
+#define LOCKED 0x4000u           /* and till the farmer has his bowl */
 #define DOG_FILM 254
+#define BOWL_FILM 206
 #define INDOORS(v) ((v) >= scene.indoorsFirst && (v) <= scene.indoorsLast)
 uint8_t headFirst[25], headCount[25];        /* (for fx.s) */
 
@@ -131,8 +140,11 @@ uint8_t headFirst[25], headCount[25];        /* (for fx.s) */
 #define TILE_MID 0xC8u           /* $1C800 */
 #define SETS_AT  0x2000u         /* $12000 */
 #define SET_SIZE 0x5000u
-#define BODY_SPRITES 16          /* most a set needs */
-#define HUD_SPRITES  22          /* "25 FPS", "TALK", "TAKE", an arrow, a name (4), what you hold (4) */
+#define CURSOR 1                 /* the sprites: 0 is the KERNAL's for the mouse, 1-4 its cursor or what you hold, */
+#define BODY   5                 /* his, */
+#define BODY_SPRITES 16          /* most a set needs, */
+#define HUD    21
+#define HUD_SPRITES  18          /* "25 FPS", "TALK", "TAKE", an arrow, a name (4) */
 #define LARGE_AT   0xD000u       /* $1D000, in the satchel: what you hold */
 #define BOX_AT     0xD800u       /* and the frame around a place, 64 x 64 */
 #define L1_CONFIG  0x9F34
@@ -163,6 +175,11 @@ uint8_t KeyWaiting(void);
 void FilmMap(void);
 void HeadFrame(void);
 uint16_t StepLeft(void);
+void MouseOn(void);
+void MouseNow(void);
+void __fastcall__ CursorPicture(uint8_t n);
+extern uint8_t pointer, mouseY, mouseHit;
+extern uint16_t mouseX;
 extern uint8_t ringFrom, ringEnd, filmLayer, headMap, headMapHi, headTileBank;
 extern uint16_t headTiles;
 void LoopReset(void);
@@ -204,7 +221,15 @@ typedef struct {
     uint8_t col, row, cols, rows;/* the tiles it is on */
     uint8_t bank;                /* from the view's first */
     uint16_t at;
+    uint8_t left, top, right, bottom;        /* where the mouse is on it (the first and third / 2) */
 } Thing;
+
+typedef struct {
+    uint8_t cursor;
+    uint8_t left, top, right, bottom;        /* (as a Thing's) */
+    uint8_t film;
+    uint16_t to;
+} Spot;
 
 enum { LEFT, RIGHT, AHEAD, BEHIND };
 
@@ -213,6 +238,8 @@ static struct {
     uint8_t facing;
     uint16_t exits[4];
     uint8_t films[4];            /* on the way there; 0: none */
+    uint8_t spots;               /* the same ways, and a few more, for the mouse */
+    Spot spot[MAX_SPOTS];
     uint8_t things;
     Thing thing[MAX_THINGS];
     uint8_t items;
@@ -247,8 +274,17 @@ static uint16_t setEnd;
 static uint8_t top = 200, topShown = 200;    /* his first row */
 static uint8_t paused, flatOut, hud = 1, sound = 1;
 static uint8_t fps;
-static uint8_t canTalk;          /* 1: he is near enough to talk, 2: the dog to be given what you hold */
+static uint8_t canTalk;          /* 1: he is near enough to talk, 2: he or the dog to be given what you hold */
 static uint8_t talked;           /* how many times */
+static uint8_t bowlGiven;
+static uint8_t bodyLeft, bodyTop, bodyRight, bodyBottom;     /* where he is on the screen (/ 2, and not) */
+
+/* ---- The mouse. */
+enum { PLAIN, TALK, TAKE, ON, TURN, BACK, BAG, TURN_RIGHT };  /* the cursors, as convert.py has them */
+enum { NOTHING, SOMEONE, SOMETHING, SOMEWHERE, THE_BAG };
+static uint8_t pointing;         /* you use it, not the keys */
+static uint8_t over, overWhich;  /* what it is on */
+static uint8_t inSatchel;
 
 /* ---- The dog. */
 static int16_t dogX, dogZ;
@@ -322,8 +358,9 @@ static uint8_t Wanted(uint16_t v)
 
 static void Want(uint16_t v)
 {
-    if(v & SHUT)
-        v = dogFed ? v & ~SHUT : 0;
+    if((v & SHUT && !dogFed) || (v & LOCKED && !bowlGiven))
+        return;
+    v &= ~(SHUT | LOCKED);
     if(v && wants < scene.slots - firstSlot - 1 && !Wanted(v))     /* (one is always free to replace) */
         want[wants++] = v;
 }
@@ -625,8 +662,12 @@ static void Prefetch(void)
         MoreFilmSound();
         return;
     }
-    film = canTalk == 2 && held == scene.bone + 1 ? DOG_FILM : view.films[AHEAD];
-    if(film && filmHeard != film && (film == DOG_FILM || SlotOf(view.exits[AHEAD]) != 0xFF)) {
+    film = view.films[AHEAD];
+    if(film && SlotOf(view.exits[AHEAD] & ~(SHUT | LOCKED)) == 0xFF)
+        film = 0;
+    if(canTalk == 2 && held == scene.bone + 1)
+        film = DOG_FILM;
+    if(film && filmHeard != film) {
         StartFilmSound(film);
         return;
     }
@@ -866,6 +907,10 @@ static void DrawActor(uint16_t depth, int16_t lateral, uint8_t f)
     top = (uint8_t)y;
     if(x + w > 320)
         w = 320 - x;
+    bodyLeft = x < 0 ? 0 : x >> 1;
+    bodyRight = (x + w - 1) >> 1;
+    bodyTop = top;
+    bodyBottom = top + h - 1;
 
     stepX = depth * 2 + depth * 18 / 55;         /* depth * 512 / FOCAL, in 16 bits */
     if(half)
@@ -1099,10 +1144,10 @@ static void Swap(void)
 
     if(moved)                    /* the new picture first: it has to be in time */
         ShowPicture();
-    VramAt(1, 0xFC00);
+    VramAt(1, 0xFC00 + BODY * 8);
     CopySprites(n);
     for(i = spriteCount; i < spritesShown; i++) {
-        POKE(VERA_L, i * 8 + 6);
+        POKE(VERA_L, (BODY + i) * 8 + 6);
         POKE(VERA_DATA0, 0);
     }
     spritesShown = spriteCount;
@@ -1112,7 +1157,7 @@ static void Swap(void)
 
 static void HudSprite(uint8_t n, uint8_t glyph, uint16_t x, uint8_t y, uint8_t on)
 {
-    VramAt(1, 0xFC00 + (BODY_SPRITES + n) * 8);
+    VramAt(1, 0xFC00 + (HUD + n) * 8);
     POKE(VERA_DATA0, (uint8_t)((FONT >> 5) + glyph));
     POKE(VERA_DATA0, 0x08 | (FONT + glyph * 32u) >> 13);
     POKE(VERA_DATA0, (uint8_t)x);
@@ -1166,26 +1211,159 @@ static void Name(uint8_t n, uint16_t x, uint8_t y, uint8_t object)   /* object +
     }
 }
 
-/* What you hold, 4 sprites of 64 x 8: there is room for them behind the pictures' tiles and maps. */
+/* What you hold, or the mouse's cursor: 4 sprites of 64 x 8, for which there is room behind the pictures' tiles and
+ * maps. As in the PC game what you hold is the cursor, but if you use the keys it is in the corner. */
+static uint8_t cursor;           /* the one shown, 0xFF none yet */
 static void Held(void)
 {
     static const uint8_t banks[4] = {0, 0, 1, 1};
     static const uint16_t at[4] = {0x7E00, 0x8E00, 0x0E00, 0x1E00};
     uint8_t i;
 
+    pointer = pointing;          /* (from here sound.s has them where the mouse is) */
+    cursor = 0xFF;
     for(i = 0; i < 4; i++) {
         if(held)
             ObjectTo(banks[i], at[i], held - 1, i * 2, 8);
-        Sprite(BODY_SPRITES + 18 + i, EIGHT | BLOCK(banks[i], at[i]), 252, 164 + i * 8, 0x30, held);
+        Sprite(CURSOR + i, EIGHT | BLOCK(banks[i], at[i]), pointing ? (mouseX - 32) & 0x3FF : 252,
+               pointing ? mouseY - 16 + i * 8 : 164 + i * 8, 0x30, held && (pointing || !inSatchel));
     }
+}
+
+/* The mouse's cursor is `n`, which moves; if you hold something, that. */
+static void Cursor(uint8_t n)
+{
+    static uint8_t step, back;
+    static clock_t since;
+    uint8_t i, count, new;
+
+    if(!pointing || held)
+        return;
+    new = cursor;
+    if(n != cursor) {
+        cursor = n;
+        step = back = 0;
+        count = 0;
+    } else {
+        if(clock() - since < 5)
+            return;
+        count = 1;
+    }
+    since = clock();
+    i = n == TURN_RIGHT ? TURN : n;
+    if(count && scene.cursorCount[i] > 1) {  /* the next: there and back */
+        if(step == scene.cursorCount[i] - 1)
+            back = 1;
+        if(!step)
+            back = 0;
+        if(back)
+            --step;
+        else
+            ++step;
+    }
+    i = scene.cursorFirst[i] + step;
+    srcBank = scene.cursorBank + i / 5;
+    CursorPicture(i % 5 | (n == TURN_RIGHT ? 0x80 : 0));
+    if(new == 0xFF)              /* there was nothing to see */
+        for(i = CURSOR; i < CURSOR + 4; i++) {
+            VramAt(1, 0xFC00 + i * 8 + 6);
+            POKE(VERA_DATA0, 0x0C);
+        }
+}
+
+/* Where is the mouse, and has a button gone down (mouseHit)? It is there from when it first moves till you use a key. */
+static void Mouse(void)
+{
+    static uint16_t x;
+    static uint8_t y, known;
+
+    MouseNow();
+    if(!known) {
+        known = 1;
+        x = mouseX;
+        y = mouseY;
+    }
+    if(!pointing && (mouseHit || mouseX != x || mouseY != y)) {
+        pointing = 1;
+        pickNew = 1;
+        Held();
+    }
+    x = mouseX;
+    y = mouseY;
+}
+
+static void KeysNow(void)
+{
+    if(!pointing)
+        return;
+    pointing = 0;
+    pickNew = 1;
+    Held();
+}
+
+#define ON_BAG (mouseX < 48 && mouseY < 32)
+
+/* May you go to exit `v`? Its view, or 0. */
+static uint16_t Open(uint16_t v)
+{
+    if(v & LOCKED && !bowlGiven)
+        return 0;
+    if(v & SHUT && dogFed != 2 && !(dogFed && dogZ > scene.dogPoints[0][1][1] + 1000))   /* he is out of the way? */
+        return 0;
+    return v & ~(SHUT | LOCKED);
+}
+
+/* What the mouse is on, in the order of the PC game: `over`, and which; and its cursor. */
+static void Look(void)
+{
+    uint8_t x = mouseX >> 1;
+    uint8_t y = mouseY;
+    uint8_t i;
+    uint8_t was = over == SOMETHING ? overWhich : 0xFF;
+    uint8_t n = PLAIN;
+
+    over = NOTHING;
+    if(!pointing)
+        return;
+    if(ON_BAG && scene.objects) {
+        over = THE_BAG;
+        n = BAG;
+    } else if(canTalk && x >= bodyLeft && x <= bodyRight && y >= bodyTop && y <= bodyBottom && x >= 16 && x < 144) {
+        /* (at the sides you turn, whoever is there) */
+        over = SOMEONE;
+        n = TALK;
+    } else {
+        for(i = 0; i < view.things; i++) {
+            Thing *t = &view.thing[i];
+            if(!taken[t->object] && x >= t->left && x <= t->right && y >= t->top && y <= t->bottom) {
+                over = SOMETHING;
+                n = TAKE;
+                break;
+            }
+        }
+        if(!over)
+            for(i = 0; i < view.spots; i++) {
+                Spot *s = &view.spot[i];
+                if(x >= s->left && x <= s->right && y >= s->top && y <= s->bottom && Open(s->to)) {
+                    over = SOMEWHERE;
+                    n = s->cursor;
+                    break;
+                }
+            }
+        overWhich = i;
+    }
+    if(was != (over == SOMETHING ? overWhich : 0xFF))
+        pickNew = 1;
+    Cursor(n);
 }
 
 /* What there is to take. */
 static void NewPick(void)
 {
     static const uint8_t take[4] = {13, 14, 16, 17};
-    Thing *t = &view.thing[chosen];
-    uint8_t on = chosen != 0xFF;
+    uint8_t which = !pointing ? chosen : over == SOMETHING ? overWhich : 0xFF;
+    Thing *t = &view.thing[which];
+    uint8_t on = which != 0xFF;
     uint8_t i;
     uint16_t x = 0;
     uint8_t y = 0;
@@ -1198,8 +1376,8 @@ static void NewPick(void)
     }
     for(i = 0; i < 4; i++)
         HudSprite(9 + i, take[i], 4 + i * 7, 14, on);
-    Name(BODY_SPRITES + 14, 36, 11, on ? t->object + 1 : 0);
-    HudSprite(13, 18, x, y, on);
+    Name(HUD + 14, 36, 11, on ? t->object + 1 : 0);
+    HudSprite(13, 18, x, y, on && !pointing);
 }
 
 static void Hud(void)
@@ -1214,6 +1392,11 @@ static void Hud(void)
     HudSprite(4, 12, 36, 4, hud);
     for(i = 0; i < 4; i++)
         HudSprite(5 + i, canTalk == 2 ? give[i] : 13 + i, 54 + i * 7, 4, canTalk);
+}
+
+static void AllHud(void)         /* after they were all hidden */
+{
+    Hud();
     NewPick();
     Held();
 }
@@ -1251,15 +1434,18 @@ static void HideSprites(uint8_t first, uint8_t end)
 static void NoFarmer(void)       /* his sprites make way */
 {
     waitvsync();
-    HideSprites(0, spritesShown);
+    HideSprites(BODY, BODY + spritesShown);
     spriteCount = spritesShown = 0;
     top = topShown = 200;
 }
 
-static uint8_t Skip(void)        /* the space bar, while channel 2 is being read */
+static uint8_t Skip(void)        /* the space bar or the mouse's button, while channel 2 is being read */
 {
     uint8_t k;
 
+    MouseNow();
+    if(mouseHit)
+        return 1;
     if(!KeyWaiting())
         return 0;
     cbm_k_clrch();
@@ -1331,7 +1517,7 @@ static void Film(uint8_t n)      /* space ends it */
             POKE(L0_TILE, filmTiles[0]);
             POKE(DC_HSCALE, 32);
             POKE(DC_VSCALE, 31);
-            HideSprites(BODY_SPRITES, BODY_SPRITES + HUD_SPRITES);
+            HideSprites(CURSOR, HUD + HUD_SPRITES);
             filmLayer = 0;
             filmShown = filmDue = 1;
             filmWait = 4;
@@ -1357,7 +1543,7 @@ static void Film(uint8_t n)      /* space ends it */
     POKE(L0_CONFIG, 0x12);
     POKE(DC_HSCALE, 64);
     POKE(DC_VSCALE, 64);
-    Hud();
+    AllHud();
     stepBlocks = 0;
     StepSound();
 }
@@ -1454,7 +1640,7 @@ static void Words(uint8_t on)
     uint8_t i;
 
     for(i = 0; i < 5; i++) {
-        VramAt(1, 0xFC00 + i * 8);
+        VramAt(1, 0xFC00 + (BODY + i) * 8);
         POKE(VERA_DATA0, (uint8_t)((0x10000 + TEXT_AT + i * 2048u) >> 5));
         POKE(VERA_DATA0, (0x10000 + TEXT_AT + i * 2048u) >> 13);     /* 4 bpp */
         POKE(VERA_DATA0, (uint8_t)(i * 64));
@@ -1564,8 +1750,21 @@ end:
     cbm_k_close(2);
 }
 
-/* What he says goes by what you have done for him. Here that can't be: each time is the next. */
-static void Talk(void)
+/* VERA shows the edge of the row after picture `n`'s last: it is tile 1000, which is empty. */
+static void LastRow(uint8_t n)
+{
+    uint8_t k;
+
+    VramAt(n, (n ? 0x1000 : 0x8000) + 25 * 128);
+    for(k = 0; k < 64; k++) {
+        POKE(VERA_DATA0, 1000 & 0xFF);
+        POKE(VERA_DATA0, 1000 >> 8);
+    }
+}
+
+/* What he says goes by what you have done for him: n is 0 the first time, 1 till he has his bowl, 2 as you give him it
+ * and 3 from then on. (If there is no bowl, each time is the next.) */
+static void Talk(uint8_t n)
 {
     uint8_t i, first;
 
@@ -1575,7 +1774,7 @@ static void Talk(void)
     srcBank = scene.filmBank;
     VramAt(1, 0xFA00 + 64 * 2);
     CopyPalettes();
-    HideSprites(BODY_SPRITES, BODY_SPRITES + HUD_SPRITES);
+    HideSprites(CURSOR, HUD + HUD_SPRITES);
     canTalk = 0;
     filmMaps[0] = filmMaps[2] = picture ? 0x08000 >> 9 : 0x11000 >> 9;       /* the hidden picture's */
     filmTiles[0] = filmTiles[2] = picture ? 0 : 0x9000 >> 11 << 2;
@@ -1586,12 +1785,10 @@ static void Talk(void)
     HeadMaps();
 
     first = 0;
-    for(i = 0; i < talked; i++)
+    for(i = 0; i < n; i++)
         first += scene.talkCount[i];
-    for(i = 0; i < scene.talkCount[talked]; i++)
+    for(i = 0; i < scene.talkCount[n]; i++)
         Say(scene.talkLines[first + i], !i);
-    if(talked < scene.talks - 1)
-        ++talked;
 
     waitvsync();
     POKE(DC_VIDEO, PEEK(DC_VIDEO) & ~0x20);
@@ -1599,7 +1796,8 @@ static void Talk(void)
     VramAt(1, 0xFA00 + 64 * 2);
     CopyPalettes();
     LowColours(0xA080);
-    Hud();
+    LastRow(!picture);           /* (his head was there) */
+    AllHud();
 }
 
 /* ---- The satchel: the view in grey, you, and 20 places. As in the PC game you take a thing in your hand from
@@ -1621,15 +1819,15 @@ static void Frame(uint8_t i)     /* place i is the one chosen */
 
     if(held)
         ObjectTo(1, LARGE_AT, held - 1, 0, 32);
-    Sprite(SATCHEL_SPRITES, EIGHT | BLOCK(1, LARGE_AT), x + 6, y + 10, WIDE, held);
+    Sprite(SATCHEL_SPRITES, EIGHT | BLOCK(1, LARGE_AT), x + 6, y + 10, WIDE, held && !pointing);
     Sprite(SATCHEL_SPRITES + 1, BLOCK(1, BOX_AT), x, y, 0xF0, 1);
     Name(SATCHEL_SPRITES + 2, 4, 184, held ? held : satchel[i]);
 }
 
-static void Satchel(void)
+static void Satchel(void)        /* (its corner, or the right button, closes it too) */
 {
     static uint8_t at;
-    uint8_t i, k, key;
+    uint8_t i, k, key, was;
 
     StopLoad();
     MakeGrey();
@@ -1637,7 +1835,7 @@ static void Satchel(void)
     srcBank = scene.filmBank;
     VramAt(1, 0xFA00 + 64 * 2);
     CopyPalettes();
-    HideSprites(BODY_SPRITES, BODY_SPRITES + HUD_SPRITES);
+    HideSprites(CURSOR, HUD + HUD_SPRITES);
     canTalk = 0;
     Load("figure.bin", 2, picture ? 0 : 0x9000);     /* in the hidden picture's place */
     VramAt(1, BOX_AT);           /* 48 x 38 of it */
@@ -1650,11 +1848,22 @@ static void Satchel(void)
     for(i = 0; i < 6; i++)
         Sprite(SATCHEL_SPRITES + 26 + i, EIGHT | (BLOCK(0, picture ? 0 : 0x9000) + i * 128),
                20 + (i & 1) * 64, 4 + (i >> 1) * 64, 0xF0, 1);
+    inSatchel = 1;
+    Held();
     Frame(at);
     for(;;) {
         waitvsync();
         MoreLoop();
+        was = pointing;
         key = cbm_k_getin();
+        if(key)
+            KeysNow();
+        Mouse();
+        Cursor(ON_BAG ? BAG : PLAIN);
+        if(was != pointing)
+            Frame(at);
+        if(mouseHit == 2 || (mouseHit && ON_BAG))
+            break;
         if(key == 'i' || key == 'q' || key == 0x1B || key == 0x03)
             break;
         i = at;
@@ -1662,35 +1871,49 @@ static void Satchel(void)
         if(key == 0x1D && (at & 3) != 3) ++at;
         if(key == 0x91 && at > 3)        at -= 4;
         if(key == 0x11 && at < 16)       at += 4;
+        if(pointing && mouseX >= 108 && mouseX < 308) {
+            at = (uint8_t)(mouseX - 108) / 50 + mouseY / 40 * 4;
+            if(mouseHit)
+                key = 'g';
+        }
         if(key == 'g' || key == 0x0D || key == ' ') {
             i = held;
             held = satchel[at];
             satchel[at] = i;
             Place(at);
+            Held();
             i = 0xFF;
         }
         if(i != at)
             Frame(at);
     }
+    inSatchel = 0;
     waitvsync();
     HideSprites(SATCHEL_SPRITES, SATCHEL_SPRITES + 32);
     srcBank = scene.slotBank + SlotOf(shown) * scene.slotBanks + RECORD_BANK;
     VramAt(1, 0xFA00 + 64 * 2);
     CopyPalettes();
-    Hud();
+    AllHud();
 }
 
-/* The thing chosen goes into the satchel's first free place. */
-static void Take(void)
+/* Thing `n` of the view goes into your hand if you clicked it and that is empty, as in the PC game, and else into the
+ * satchel's first free place. */
+static void Take(uint8_t n, uint8_t hand)
 {
-    uint8_t object = view.thing[chosen].object;
+    uint8_t object = view.thing[n].object;
     uint8_t i;
 
+    taken[object] = 1;
+    if(hand && !held) {
+        held = object + 1;
+        GoTo(shown);             /* the picture without it */
+        Held();
+        return;
+    }
     for(i = 0; satchel[i]; i++)  /* (there are more places than objects) */
         ;
     satchel[i] = object + 1;
-    taken[object] = 1;
-    GoTo(shown);                 /* the picture without it */
+    GoTo(shown);
 }
 
 static void NextThing(void)
@@ -1705,9 +1928,18 @@ static void NextThing(void)
     pickNew = 1;
 }
 
-/* What you hold is for the dog, if it is his bone. Else nothing comes of it. */
+/* What you hold is for the dog, if it is his bone. Else nothing comes of it. The farmer gets his bowl, and takes you
+ * to the cabin, which he opens. */
 static void Give(void)
 {
+    if(!DOGS(shown)) {
+        held = 0;
+        bowlGiven = 1;
+        Talk(2);
+        GoTo(shown);
+        Film(BOWL_FILM);
+        return;
+    }
     if(held != scene.bone + 1)
         return;
     held = 0;
@@ -1720,7 +1952,8 @@ static void Give(void)
     Film(DOG_FILM);
 }
 
-/* Someone on the screen, and near enough: 1 to talk to, 2 to be given what you hold. */
+/* Someone on the screen, and near enough: 1 to talk to, 2 to be given what you hold. (scene.bowl + 1 is 256 if there
+ * is none.) */
 static uint8_t Near(void)
 {
     int16_t dx, dz;
@@ -1732,7 +1965,8 @@ static uint8_t Near(void)
         return 0;
     dx = (dogs ? dogX : actorX) - view.x;
     dz = (dogs ? dogZ : actorZ) - view.z;
-    return dx < TALK_REACH && dx > -TALK_REACH && dz < TALK_REACH && dz > -TALK_REACH ? 1 + dogs : 0;
+    return dx < TALK_REACH && dx > -TALK_REACH && dz < TALK_REACH && dz > -TALK_REACH ?
+        1 + (dogs || (held == scene.bowl + 1 && !bowlGiven)) : 0;
 }
 
 /* For CopyFrame: the colours of a byte's two pixels, for each of the 8 sets. */
@@ -1797,6 +2031,8 @@ static uint8_t SetUp(void)
         POKE(BANK_REG, scene.objectBank);
         Load("objects.bin", 0, 0xA000);
     }
+    POKE(BANK_REG, scene.cursorBank);
+    Load("cursors.bin", 0, 0xA000);
     StampTables();
     tableBank = scene.soundBank;
     loopBank = scene.loopBank;
@@ -1819,16 +2055,11 @@ static uint8_t SetUp(void)
         for(k = 0; k < 16; k++)
             POKE(VERA_DATA0, 0);
     }
-    /* VERA shows the edge of the row after the last: tile 1000, empty */
     for(i = 0; i < 2; i++) {
         VramAt(i, i ? 0x0D00 : 0x7D00);
         for(k = 0; k < 32; k++)
             POKE(VERA_DATA0, 0);
-        VramAt(i, (i ? 0x1000 : 0x8000) + 25 * 128);
-        for(k = 0; k < 64; k++) {
-            POKE(VERA_DATA0, 1000 & 0xFF);
-            POKE(VERA_DATA0, 1000 >> 8);
-        }
+        LastRow(i);
     }
     Load("font.bin", 3, FONT);
     Load("pal.bin", 3, 0xFA00);
@@ -1843,6 +2074,10 @@ static uint8_t SetUp(void)
     POKE(DC_VSTART, 40 / 2);
     POKE(DC_VSTOP, 440 / 2);
     POKE(VERA_CTRL, 0);
+    Sprite(0, BLOCK(0, 0x7D00), 0, 0, 0, 0);
+    VramAt(1, 0xFC06);           /* the KERNAL's: empty, behind all, and on, or it puts it in front */
+    POKE(VERA_DATA0, 0x04);
+    MouseOn();
     GoTo(scene.startView);
     Draw();
     waitvsync();
@@ -1874,8 +2109,9 @@ int main(void)
     clock_t next, now, second;
     uint8_t drawn = 0;
     uint8_t part = 0;
-    uint8_t key, way, film, place;
+    uint8_t key, way, film, place, hand;
     uint16_t to;
+    static const uint8_t ways[8] = {0, 0, 0, AHEAD, LEFT, BEHIND, 0, RIGHT};     /* the cursors' */
 
     if(!SetUp())
         return 1;
@@ -1885,16 +2121,36 @@ int main(void)
     NewLoop();
     HookIrq();
     SoundOn();
+    AllHud();
     next = second = clock();
     for(;;) {
         key = cbm_k_getin();
+        if(key)
+            KeysNow();
+        to = hand = 0;
+        if(mouseHit == 2 || (mouseHit && over == THE_BAG)) {
+            key = 'i';
+        } else if(mouseHit) {
+            if(over == SOMEONE)
+                key = canTalk == 2 ? 'g' : 't';
+            if(over == SOMETHING) {
+                chosen = overWhich;
+                hand = key = 'g';
+            }
+            if(over == SOMEWHERE) {
+                to = view.spot[overWhich].to;
+                film = view.spot[overWhich].film;
+                way = ways[view.spot[overWhich].cursor];
+            }
+        }
+        mouseHit = 0;
         if(key == 'q' || key == 0x1B || key == 0x03)
             break;
         if(key == ' ')  paused ^= 1;
         if(key == 'f')  flatOut ^= 1;
         if(key == 's')  { sound ^= 1; if(sound) SoundOn(); else SoundOff(); }
         if(key == 'h')  { hud ^= 1; Hud(); }
-        if(canTalk == 2 && (key == 'g' || key == 0x0D)) {
+        if(canTalk == 2 && !hand && (key == 'g' || key == 0x0D || key == 't')) {
             Give();
             key = 0;
             next = second = clock();
@@ -1902,7 +2158,7 @@ int main(void)
         }
         if(chosen != 0xFF) {
             if(key == 'g' || (key == 0x0D && !canTalk))
-                Take();
+                Take(chosen, hand);
             else if(key == 0x09)
                 NextThing();
         }
@@ -1912,21 +2168,26 @@ int main(void)
             drawn = 0;
         }
         if((key == 't' || key == 0x0D) && canTalk == 1) {
-            Talk();
+            Talk(scene.bowl != 255 && bowlGiven ? 3 : talked);
+            if(talked < (scene.bowl == 255 ? scene.talks - 1 : 1))
+                ++talked;
             next = second = clock();
             drawn = 0;
         }
-        way = 0xFF;
-        if(key == 0x9D) way = LEFT;                  /* the arrow keys */
-        if(key == 0x1D) way = RIGHT;
-        if(key == 0x91) way = AHEAD;
-        if(key == 0x11) way = BEHIND;
-        to = way == 0xFF ? 0 : view.exits[way];
-        if(to & SHUT)            /* the dog's gate: once he is out of the way */
-            to = dogFed == 2 || (dogFed && dogZ > scene.dogPoints[0][1][1] + 1000) ? to & ~SHUT : 0;
+        if(!to) {
+            way = 0xFF;
+            if(key == 0x9D) way = LEFT;              /* the arrow keys */
+            if(key == 0x1D) way = RIGHT;
+            if(key == 0x91) way = AHEAD;
+            if(key == 0x11) way = BEHIND;
+            if(way != 0xFF) {
+                to = view.exits[way];
+                film = view.films[way];
+            }
+        }
+        to = Open(to);
         if(to) {
             lastWay = way;
-            film = view.films[way];
             place = PLACE(shown);
             GoTo(to);
             if(moved && film)
@@ -1973,6 +2234,8 @@ int main(void)
         Swap();
         if(sound)
             POKE(VERA_IEN, PEEK(VERA_IEN) | AFLOW);
+        Mouse();
+        Look();
         if(pickNew)
             NewPick();
         if(canTalk != Near()) {

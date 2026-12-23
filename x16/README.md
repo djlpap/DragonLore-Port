@@ -8,18 +8,23 @@ middle of the farm, and you see him from wherever you stand: scaled by his dista
 
 You hear his footsteps, louder the nearer he is, over each place's own animals, background and music.
 
-When `TALK` shows, press T to talk to him: his head, voice and words as in the game, before the view in grey.
+It is played with the mouse, as the PC game is, or with keys. The cursor is the game's little dragon, and shows what a
+click would do: turn, go on, step back, take, talk, open the satchel.
 
-What lies about can be taken: when `TAKE` shows, with its name and an arrow over it, press G. It is then in your satchel,
-the game's own with its 20 places, from which you can take one thing in your hand.
+When `TALK` shows, click him or press T to talk to him: his head, voice and words as in the game, before the view in grey.
 
-The dog guards the kennel's gate, and what is behind it. Hold the thing he wants, and when `GIVE` shows press G: he
+What lies about can be taken. Click it and it is in your hand, and is the cursor; click the top left corner for your
+satchel, the game's own with its 20 places, to put it away. With the keys, press G when `TAKE` shows, with the thing's name and an
+arrow over it, and it goes into the satchel.
+
+The dog guards the kennel's gate, and what is behind it. Hold the thing he wants, and when `GIVE` shows click him or press G: he
 takes it, with the game's film, and goes off to the barn. The way in is then open. Another like him stands by the farm road.
 
-There is not much of a game here yet: no cow, nothing else to do with what you hold, no putting it down, no
-wearing it; the cabin isn't locked as it is when the game starts,
-and his round is made up for the test. What he says goes by what you have done for him, in the game; here
-each time you talk is the next thing, as if you had done it. It has been
+The farmer wants something too, and the cabin is locked till he has it. Then he takes you there and opens it, in the
+game's film. What he says goes by what you have done for him, by the game's script.
+
+That is as far as it goes yet: he sends you for the cow, and there is none. There is nothing else to do with what you hold, no putting it
+down, no wearing it, and his round is made up for the test. It has been
 run on a real machine (before it had sound) as well as in the emulator, x16emu; the figures below are the
 emulator's, and the real one's loading and speed agreed with them.
 
@@ -64,13 +69,21 @@ x16emu -ram 2048 -fsroot . -prg FARM.PRG -run
 
 From an SD card it takes about 11 seconds to load.
 
+| Mouse | |
+|---|---|
+| left button | what the cursor shows: turn (at the sides), go on, step back, take, talk; with something in your hand, give it. Ends a film, or what he is saying |
+| in the top left corner | the satchel. In it: take in your hand, or put there; the corner again closes it |
+| right button | the satchel, and closes it |
+
+The cursor is there from when the mouse first moves till you press a key.
+
 | Key | |
 |---|---|
 | left, right | turn |
 | up, down | step forward, step back (where the game lets you) |
 | T or return | talk to the farmer, when `TALK` shows |
 | G | take the thing under the arrow (return too, when the farmer is not there to talk to) |
-| G or return | give the dog what you hold, when `GIVE` shows |
+| G or return | give the dog or the farmer what you hold, when `GIVE` shows |
 | Tab | the arrow to the next thing |
 | I | the satchel: arrows to move, G to take in your hand or put back, I to close it |
 | space | the farmer stops, or goes on; ends a film, or what he is saying |
@@ -104,6 +117,18 @@ if the mouse is right on them. The arrow would give those away, so here you have
 The satchel's things and you are sprites of 8 bits a pixel, in the farmer's colours and 12 more that they lack. You are
 where the hidden picture was, they where his sprites were. What you hold in a view is in four strips, in the gaps
 after the pictures' tiles and maps, and its name in four more: VRAM is full.
+
+## The mouse
+
+The KERNAL reads it (`MOUSE_CONFIG`, `MOUSE_GET`), and in every frame's interrupt `sound.s` puts the cursor where it is, so that
+moves smoothly whatever else is going on. VERA's address and FX registers are kept meanwhile. A click is noted with its place, for the next step.
+
+`convert.py` keeps the boxes the game has for each view's ways, in its order, and those of the things lying there. Whoever stands in front of them
+is a box too; the PC game goes by his pixels. At the sides of the picture you always turn.
+
+The cursors are the game's (`SP\*.SPR`), every second picture, 48x32 with 8 bits a pixel in the farmer's colours and those of
+the things. One is in the same four strips of VRAM as what you hold, since it is always one or the other. All 50 take 80 KB of RAM. The KERNAL insists on moving
+sprite 0 itself, so that one is empty.
 
 ## The dog
 
@@ -161,8 +186,9 @@ played, through 64 KB of RAM: it can be 5.9 seconds ahead.
 | Sound: his steps, and what is ahead of the card | none | 216 KB |
 | His head | none | 184 KB |
 | The objects | none | 48 KB |
+| The cursors | none | 80 KB |
 | The dog | none | 362 KB, in the head's place and 3 views' |
-| Views in memory at a time | 6 | 13 (10 where the dogs are) |
+| Views in memory at a time | 6 | 12 (9 where the dogs are) |
 
 The views fill whatever RAM is left. In the time left over between his steps the program reads the ones you could
 go to next, then the ones next to those. Six are enough to turn without waiting, so there
