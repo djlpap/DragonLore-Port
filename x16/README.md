@@ -4,7 +4,7 @@ An experiment, kept on its own branch: can an 8 MHz 65C02 with a VERA draw Drago
 It has the farm (`CAB1.KFG`) with the cabin on it, and the places round it: out of the gate to the fork in the road
 (`CAB2`), from there to the dog's kennel (`NICH`) and past it the pasture (`PAT1`), or to the farm road (`RDOG`), and beyond that the standing stones (`DOL1`), the avenue
 of them (`DOL2`) and the stone circle at its end (`DOL4`). From the avenue two tombs go down: a burial chamber (`CAT1`) and
-the catacombs (`CAT2`), under whose trapdoor is a passage (`TRAP`) to the tomb of a Dragon Knight (`TOMB`). And there are the village (`CARU`), its tavern (`OBRG`), the hive (`RUCH`) and, on the way to the castle, the ferry (`BAR1`) and the far bank (`BAR2`). The road from the avenue to the village is there too: past one more knight (`DOL3`) to a ruined tower (`MAGI`), through the tunnel under it (`TUNE`) and down the other side (`MAGU`). They are 2003 views, to turn and step between as in the game, with its films of the doors and roads between. The farmer stands
+the catacombs (`CAT2`), under whose trapdoor is a passage (`TRAP`) to the tomb of a Dragon Knight (`TOMB`). And there are the village (`CARU`), its tavern (`OBRG`), the hive (`RUCH`) and, on the way to the castle, the ferry (`BAR1`) and the far bank (`BAR2`). The road from the avenue to the village is there too: past one more knight (`DOL3`) to a ruined tower (`MAGI`), through the tunnel under it (`TUNE`) and down the other side (`MAGU`). Beyond the far bank are a valley with a flower that eats people (`CARN`), a field of toadstools (`CHAM`) and a fountain with a cross where the roads part (`CROI`). They are 2299 views, to turn and step between as in the game, with its films of the doors and roads between. The farmer stands
 where he does there, at his work beside the cabin's door, and you see him from wherever you stand: scaled by his distance, hidden by whatever is in front of him.
 
 You hear him, louder the nearer he is, over each place's own animals, background and music.
@@ -53,7 +53,11 @@ Beyond the tunnel is the village. In the tavern stands a giant with two heads, G
 it: only when she is dead can the ladle be filled. Bring it to the giant and he has three things for you.
 
 One is the page with the ball of fire, for the web in the village's gate. Beyond is the ferry. The ferryman isn't what he seems: talk to him, or strike him, and he turns into
-something else, and comes for you. He has the pole that the barge needs. Use it there, and it takes you to the far bank, where another knight is. The castle isn't here yet.
+something else, and comes for you. He has the pole that the barge needs. Use it there, and it takes you to the far bank, where another knight is.
+
+Beyond him the flower bars the valley. Touch it and it bites: twice, and you are dead. Over it hangs the branch of a tree. A skull lies beside it, and the giant gave
+you a rope: in the satchel, hold the one and click the other, and they are a grappling hook. Hold that and click the branch (`USE`). Past the flower is a Dragon Knight,
+then the toadstools with another, and the fountain. The roads on from there, and the castle, aren't here yet.
 
 And you can fight. Put a sword on your right hand and it is there before you: the right button strikes, or A. The farmer, both dogs, the
 skeleton, the giant and all whom you meet after that fight back, by the PC game's rules, and who dies stays where he fell. So can you: then there is the menu, with the games you saved.
@@ -83,7 +87,7 @@ py convert.py D:\
 It takes the CD's drive or folder, an image of it (`.iso` or `.bin`), the file `DRAGON1` that is on it, or a folder
 of files you took out of that. A second argument says where the result goes, `build` if there is none.
 
-`build` then has the program, `FARM.PRG`, `FIGHT.BIN`, `RULES.BIN`, `SEEN.BIN` and `OLD.BIN`, with its other `.BIN` and `.SND` files and a `PLACE` directory for each place, about 120 MB in all. Those five
+`build` then has the program, `FARM.PRG`, `FIGHT.BIN`, `RULES.BIN`, `SEEN.BIN` and `OLD.BIN`, with its other `.BIN` and `.SND` files and a `PLACE` directory for each place, about 140 MB in all. Those five
 have nothing of the game in them and can be passed on, as can the rest of this repository. **The other files are made of
 the game's pictures, sounds and words: keep them to yourself.** Whoever wants them can make them from their own CD.
 

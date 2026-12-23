@@ -69,7 +69,7 @@
 #define L0_TILE    0x9F2F
 
 /* ---- What convert.py's SCENE.BIN says of all the other files. scene() there has the same. */
-#define VERSION     14
+#define VERSION     15
 #define MAX_FRAMES  90
 #define MAX_HEADS   45
 #define MAX_SLOTS   24
@@ -77,7 +77,7 @@
 #define MAX_CUES    5            /* of the dog's sounds */
 #define MAX_THINGS  5            /* objects lying in a view */
 #define MAX_OBJECTS 48
-#define MAX_PLACES  24
+#define MAX_PLACES  32
 #define MAX_POINTS  10           /* of someone's round */
 #define MAX_PATCHES 6            /* of the obstacles there */
 #define MAX_SPOTS   10           /* ways out of a view, and what has a script */
@@ -1767,7 +1767,8 @@ static void ObjectTo(uint8_t bank, uint16_t at, uint8_t object, uint8_t page, ui
     upBank = scene.objectBank + (object >> 2);
     upPage = (object & 3) * 8 + page;
     if(page >= NAME_PAGE) {
-        upBank = scene.objectBank + ((scene.objects + 3) >> 2) + (object >> 3);
+        object += scene.objects * 2;         /* (a picture takes as much as two names) */
+        upBank = scene.objectBank + (object >> 3);
         upPage = (object & 7) * 4 + page - NAME_PAGE;
     }
     upTiles = tiles;
@@ -2970,10 +2971,12 @@ static void NewFoe(void)         /* you are in another place */
     InRules(Enter);
     InBank(WhoIsHere);
     InRules(Useful);
-    if(foe && packPlace != PACK_OF) {
-        CloseFoe();
-        packPlace = PACK_OF;
-        Tables();
+    if(foe) {
+        if(packPlace != PACK_OF) {
+            CloseFoe();
+            packPlace = PACK_OF;
+        }
+        Tables();                /* (his may be here still, but where nobody was the menu left the farmer's) */
     }
 }
 
@@ -3107,7 +3110,7 @@ static void NewGame(void)
     shown = START_VIEW;
 }
 
-/* He has killed you: the game's film, then it is as at the start, and the menu has the games you saved. 1: you want to stop. */
+/* You have been killed: the game's film, then it is as at the start, and the menu has the games you saved. 1: you want to stop. */
 static uint8_t Died(void)
 {
     NewGame();
@@ -3370,15 +3373,14 @@ int main(void)
             Do(SCRIPT(event));
             event = 0;
         }
-        if(foe && foe->how == ANGRY) {
-            if(!game.life) {
-                if(Died())
-                    break;
-                next = second = clock();
-                drawn = 0;
-            } else if(lifeShown != game.life) {
+        if(!game.life) {         /* (a script can take it too) */
+            if(Died())
+                break;
+            next = second = clock();
+            drawn = 0;
+        } else if(foe && foe->how == ANGRY) {
+            if(lifeShown != game.life)
                 Hud();
-            }
         } else if(lifeShown) {
             Hud();
         }
