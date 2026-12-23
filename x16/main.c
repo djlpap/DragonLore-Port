@@ -69,7 +69,7 @@
 #define L0_TILE    0x9F2F
 
 /* ---- What convert.py's SCENE.BIN says of all the other files. scene() there has the same. */
-#define VERSION     12
+#define VERSION     13
 #define MAX_FRAMES  90
 #define MAX_HEADS   45
 #define MAX_SLOTS   24
@@ -77,7 +77,7 @@
 #define MAX_CUES    5            /* of the dog's sounds */
 #define MAX_THINGS  5            /* objects lying in a view */
 #define MAX_OBJECTS 48
-#define MAX_PLACES  16
+#define MAX_PLACES  20
 #define MAX_POINTS  10           /* of someone's round */
 #define MAX_PATCHES 6            /* of the obstacles there */
 #define MAX_SPOTS   10           /* ways out of a view, and what has a script */
@@ -561,6 +561,8 @@ static void Rouse(void);
 /* ---- Fighting. */
 static Who *foe;          /* who can be fought here, 0: nobody */
 static Pack pack;
+#define TURNED 11                /* what the ferryman turns into: his file is by his place's number + 128 */
+#define PACK_OF ((uint8_t)(PLACE(shown) | (game.here.type == TURNED ? 128 : 0)))
 static uint8_t packPlace = 255;  /* whose it is, */
 static uint8_t foeOpen;          /* and is it here? 0: no, 1: being read, 2: yes, 3: there is none */
 static uint8_t foeBanks, *foeTo;
@@ -895,7 +897,7 @@ static void NewGuest(void)
         who = DOG;
     if(who == DOG)
         lent = scene.dogSlots;
-    if(firstSlot && guest != DOG && packPlace != PLACE(shown)) {
+    if(firstSlot && guest != DOG && packPlace != PACK_OF) {
         CloseFoe();                          /* he had them, and isn't here any more */
         packPlace = 255;
     }
@@ -1356,6 +1358,10 @@ static void Measure(void)        /* those of the picture on the screen, and how 
             least = fh * (FOCAL / 4) / (96 / 4);
         if(least > fw * (FOCAL / 4) / (128 / 4))
             least = fw * (FOCAL / 4) / (128 / 4);
+        if(depth < least)
+            depth = least;
+    } else if(half && !dogs && fw > 92) {    /* two columns: 160 high at most, too */
+        least = fh * (FOCAL / 4) / (160 / 4);
         if(depth < least)
             depth = least;
     }
@@ -2845,9 +2851,9 @@ static void NewFoe(void)         /* you are in another place */
     InRules(Enter);
     InBank(WhoIsHere);
     InRules(Useful);
-    if(foe && packPlace != PLACE(shown)) {
+    if(foe && packPlace != PACK_OF) {
         CloseFoe();
-        packPlace = PLACE(shown);
+        packPlace = PACK_OF;
         Tables();
     }
 }

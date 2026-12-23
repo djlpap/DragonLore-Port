@@ -4,7 +4,7 @@ An experiment, kept on its own branch: can an 8 MHz 65C02 with a VERA draw Drago
 It has the farm (`CAB1.KFG`) with the cabin on it, and the places round it: out of the gate to the fork in the road
 (`CAB2`), from there to the dog's kennel (`NICH`) and past it the pasture (`PAT1`), or to the farm road (`RDOG`), and beyond that the standing stones (`DOL1`), the avenue
 of them (`DOL2`) and the stone circle at its end (`DOL4`). From the avenue two tombs go down: a burial chamber (`CAT1`) and
-the catacombs (`CAT2`), under whose trapdoor is a passage (`TRAP`) to the tomb of a Dragon Knight (`TOMB`). And there are the village (`CARU`) and its tavern (`OBRG`). They are 1419 views, to turn and step between as in the game, with its films of the doors and roads between. The farmer stands
+the catacombs (`CAT2`), under whose trapdoor is a passage (`TRAP`) to the tomb of a Dragon Knight (`TOMB`). And there are the village (`CARU`), its tavern (`OBRG`), the hive (`RUCH`) and, on the way to the castle, the ferry (`BAR1`) and the far bank (`BAR2`). Between the avenue and the village is one more bit of road (`DOL3`). They are 1739 views, to turn and step between as in the game, with its films of the doors and roads between. The farmer stands
 where he does there, at his work beside the cabin's door, and you see him from wherever you stand: scaled by his distance, hidden by whatever is in front of him.
 
 You hear him, louder the nearer he is, over each place's own animals, background and music.
@@ -37,12 +37,17 @@ Further in are a lever, what it sets going, and a second key.
 The tomb opens to a ring. The Dragon Knight in it goes his round too. Touch what lies on the tomb and he has something to say, then talk to him.
 What is in the tomb itself is for much later: it opens to a second ruby, from the castle, which isn't here yet.
 
-At the far end of the avenue is the village, for now: what lies between in the game isn't here yet, so a step off the avenue's end takes you there, and
-one through the gate with the webs takes you back (`BRIDGES` in `convert.py`). In the tavern stands a giant with two heads, George and Albert, who talk by turns. They want
-something fetched, and give you a ladle for it. Where to fill it isn't here yet either.
+At the far end of the avenue one more knight goes his round, and at the end of that road is the village, for now: what lies between in the game (`MAGI`, `TUNE`
+and `MAGU`) isn't here yet, so a step off the road's end takes you there, and that way back takes you back (`BRIDGES` in `convert.py`). In the tavern stands
+a giant with two heads, George and Albert, who talk by turns. They want something fetched, and give you a ladle for it. It is in the hive, where someone guards
+it: only when she is dead can the ladle be filled. Bring it to the giant and he has three things for you.
+
+One is a page with a fire spell, for the web in the village's gate. In the PC game it goes into the Spell Book first, which isn't here yet; till then hold the page
+and use it on the web (`WEB` in `convert.py`). Beyond is the ferry. The ferryman isn't what he seems: talk to him, or strike him, and he turns into
+something else, and comes for you. He has the pole that the barge needs. Use it there, and it takes you to the far bank, where another knight is. The castle isn't here yet.
 
 And you can fight. Put a sword on your right hand and it is there before you: the right button strikes, or A. The farmer, both dogs, the
-skeleton and the giant fight back, by the PC game's rules, and who dies stays where he fell. So can you: then there is the menu, with the games you saved.
+skeleton, the giant and all whom you meet after that fight back, by the PC game's rules, and who dies stays where he fell. So can you: then there is the menu, with the games you saved.
 
 That is as far as it goes yet. There is no putting things down. It has been
 run on a real machine (before it had sound) as well as in the emulator, x16emu; the figures below are the
@@ -69,7 +74,7 @@ py convert.py D:\
 It takes the CD's drive or folder, an image of it (`.iso` or `.bin`), the file `DRAGON1` that is on it, or a folder
 of files you took out of that. A second argument says where the result goes, `build` if there is none.
 
-`build` then has the program, `FARM.PRG`, `FIGHT.BIN`, `RULES.BIN`, `SEEN.BIN` and `OLD.BIN`, with its other `.BIN` and `.SND` files and a `PLACE` directory for each place, about 84 MB in all. Those five
+`build` then has the program, `FARM.PRG`, `FIGHT.BIN`, `RULES.BIN`, `SEEN.BIN` and `OLD.BIN`, with its other `.BIN` and `.SND` files and a `PLACE` directory for each place, about 105 MB in all. Those five
 have nothing of the game in them and can be passed on, as can the rest of this repository. **The other files are made of
 the game's pictures, sounds and words: keep them to yourself.** Whoever wants them can make them from their own CD.
 
@@ -102,7 +107,7 @@ The cursor is there from when the mouse first moves till you press a key.
 |---|---|
 | left, right | turn |
 | up, down | step forward, step back (where the game lets you) |
-| T or return | talk to the farmer, the Dragon Knight or the giant, when `TALK` shows |
+| T or return | talk to who is there, when `TALK` shows |
 | G | take the thing under the arrow (return too, when the farmer is not there to talk to) |
 | G or return | give the dog or the farmer what you hold, when `GIVE` shows, or use the rope or the whistle, when `USE` does |
 | A | strike, with a swing that reaches him if there is one |
@@ -199,7 +204,11 @@ All of him is in one file, `FOE058.BIN`: his walk in eight directions, his fight
 he needs neither the head's place nor the dog's. Others who go a round can be done the same way: a line each in `convert.py`'s `FOES` and `PATROLS`.
 
 The Dragon Knight is one of them. He is so large that he takes 491 KB, more than the room there is for who you fight. What is over goes where three of the views
-would be, while you are in the tomb (`LENT`), so there are seven views in memory there, as with the dogs.
+would be, while you are in the tomb (`LENT`), so there are six views in memory there, as with the dogs.
+
+The ferryman has two files: who he turns into is `FOE180.BIN`, 128 more than the place's number. A file has room for 312 KB. What would be more has
+fewer pictures of some movements, as many as fit (`pack_foe()`). At the ferry much stands between you and him, up to 50 things in a view, and there is room for 32: those he can never be
+behind are left out, and what stands side by side at nearly the same distance becomes one (`fewer()`).
 
 The giant in the tavern has a round of one point: he stands there, shifts about, and comes round his counter if you strike him. The tavern is so far out on the
 game's map that where things are goes round at 16 bits, as it does on the PC.
@@ -239,7 +248,7 @@ moves smoothly whatever else is going on. VERA's address and FX registers are ke
 is a box too; the PC game goes by his pixels. At the sides of the picture you always turn.
 
 The cursors are the game's (`SP\*.SPR`), every second picture, 48x32 with 8 bits a pixel in the farmer's colours and those of
-the things. One is in the same four strips of VRAM as what you hold, since it is always one or the other. All of them take 88 KB of RAM. The KERNAL insists on moving
+the things. One is in the same four strips of VRAM as what you hold, since it is always one or the other. All of them take 94 KB of RAM. The KERNAL insists on moving
 sprite 0 itself, so that one is empty.
 
 ## The dog
@@ -308,12 +317,12 @@ played, through 64 KB of RAM: it can be 5.9 seconds ahead.
 | A view, with its masks (the largest) | 96 KB | 64 KB |
 | Sound: his, and what is ahead of the card | none | 216 KB |
 | The head of him who talks | none | 184 KB |
-| The objects | none | 81 KB |
+| The objects | none | 94 KB |
 | The cursors, and the mask of the cow led along | none | 96 KB |
 | The dog | none | 362 KB, in the head's place and 3 views' |
 | Fighting: the weapon, and who you fight | none | 136 KB, and up to 319 KB (the Dragon Knight: and 3 views') |
 | The rules, the scripts and the state of the world | none | 32 KB |
-| Views in memory at a time | 6 | 10 (7 where the dogs are, in the tomb and in the tavern) |
+| Views in memory at a time | 6 | 9 (6 where the dogs are, in the tomb and in the tavern) |
 
 The views fill whatever RAM is left. In the time left over between his steps the program reads the ones you could
 go to next, then the ones next to those. Six are enough to turn without waiting, so there
