@@ -769,7 +769,7 @@ static void Near(void)           /* (into isNear) */
         n = n < 4 ? 5 : 0;
     } else {
         n = canWho;
-        if(PLACE(shown) == FARM && (!scene.talks || guest != HEAD || guestBanks != 255))
+        if(talker ? guest != talker || guestBanks != 255 : PLACE(shown) == FARM)
             return;
     }
     dx = hisX - view.x;

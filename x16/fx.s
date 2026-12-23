@@ -66,7 +66,7 @@ _headTileBank: .res 1
 _headTiles: .res 2          ; in a frame
 many:      .res 2
 high:      .res 1
-LIST_SIZE = 576             ; most tiles a frame has
+LIST_SIZE = 688             ; most tiles a frame has
 lows:      .res LIST_SIZE
 highs:     .res LIST_SIZE
 

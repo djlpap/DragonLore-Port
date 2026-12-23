@@ -4,7 +4,7 @@ An experiment, kept on its own branch: can an 8 MHz 65C02 with a VERA draw Drago
 It has the farm (`CAB1.KFG`) with the cabin on it, and the places round it: out of the gate to the fork in the road
 (`CAB2`), from there to the dog's kennel (`NICH`) and past it the pasture (`PAT1`), or to the farm road (`RDOG`), and beyond that the standing stones (`DOL1`), the avenue
 of them (`DOL2`) and the stone circle at its end (`DOL4`). From the avenue two tombs go down: a burial chamber (`CAT1`) and
-the catacombs (`CAT2`). They are 994 views, to turn and step between as in the game, with its films of the doors and roads between. The farmer stands
+the catacombs (`CAT2`), under whose trapdoor is a passage (`TRAP`) to the tomb of a Dragon Knight (`TOMB`). They are 1155 views, to turn and step between as in the game, with its films of the doors and roads between. The farmer stands
 where he does there, at his work beside the cabin's door, and you see him from wherever you stand: scaled by his distance, hidden by whatever is in front of him.
 
 You hear him, louder the nearer he is, over each place's own animals, background and music.
@@ -34,6 +34,9 @@ What can be worn you can put on, and the game can be saved: Esc, or the right bu
 In the burial chamber lies the key to the catacombs' gate, and there a skeleton goes his round. Open the gate with it in your hand and he comes for you.
 Further in are a lever, what it sets going, and a second key.
 
+The tomb opens to a ring. The Dragon Knight in it goes his round too. Touch what lies on the tomb and he has something to say, then talk to him.
+What is in the tomb itself is for much later: it opens to a second ruby, from the castle, which isn't here yet.
+
 And you can fight. Put a sword on your right hand and it is there before you: the right button strikes, or A. The farmer, both dogs and the
 skeleton fight back, by the PC game's rules, and who dies stays where he fell. So can you: then there is the menu, with the games you saved.
 
@@ -62,7 +65,7 @@ py convert.py D:\
 It takes the CD's drive or folder, an image of it (`.iso` or `.bin`), the file `DRAGON1` that is on it, or a folder
 of files you took out of that. A second argument says where the result goes, `build` if there is none.
 
-`build` then has the program, `FARM.PRG`, `FIGHT.BIN`, `RULES.BIN`, `SEEN.BIN` and `OLD.BIN`, with its other `.BIN` and `.SND` files and a `PLACE` directory for each place, about 65 MB in all. Those five
+`build` then has the program, `FARM.PRG`, `FIGHT.BIN`, `RULES.BIN`, `SEEN.BIN` and `OLD.BIN`, with its other `.BIN` and `.SND` files and a `PLACE` directory for each place, about 72 MB in all. Those five
 have nothing of the game in them and can be passed on, as can the rest of this repository. **The other files are made of
 the game's pictures, sounds and words: keep them to yourself.** Whoever wants them can make them from their own CD.
 
@@ -95,7 +98,7 @@ The cursor is there from when the mouse first moves till you press a key.
 |---|---|
 | left, right | turn |
 | up, down | step forward, step back (where the game lets you) |
-| T or return | talk to the farmer, when `TALK` shows |
+| T or return | talk to the farmer or the Dragon Knight, when `TALK` shows |
 | G | take the thing under the arrow (return too, when the farmer is not there to talk to) |
 | G or return | give the dog or the farmer what you hold, when `GIVE` shows, or use the rope or the whistle, when `USE` does |
 | A | strike, with a swing that reaches him if there is one |
@@ -188,8 +191,11 @@ The rules are 7 KB in a RAM bank, and run there: `FIGHT.BIN`. So is what the mou
 He goes round the catacombs on the way the game has for him, ten points and back to the first. When you are near he stops, and shifts about till you
 go. He only fights if you strike him, or have just opened the gate. What he carries is yours when he is dead.
 
-All of him is in one file, `FOE058.BIN`: his walk in eight directions, his fighting, his own sets of colours, his round and where the walls are, 319 KB, so
+All of him is in one file, `FOE058.BIN`: his walk in eight directions, his fighting, his own sets of colours, his round and where the walls are, 311 KB, so
 he needs neither the head's place nor the dog's. Others who go a round can be done the same way: a line each in `convert.py`'s `FOES` and `PATROLS`.
+
+The Dragon Knight is one of them. He is so large that he takes 491 KB, more than the room there is for who you fight. What is over goes where three of the views
+would be, while you are in the tomb (`LENT`), so there are seven views in memory there, as with the dogs.
 
 ## Dark places
 
@@ -275,10 +281,14 @@ film's sound goes on without it.
 
 ## Talking
 
-The view turns grey by its palettes alone. His head is on VERA's other layer, 539 tiles with three palettes,
+Whoever talks has a file for his head, by his number in the game (`HEAD001.BIN` is the farmer), and one for each line (`T001S001.BIN`). Which lines there are,
+and who says them where, `convert.py` finds in the game's scripts. The head of him who talks in a place is read when you come there.
+
+The view turns grey by its palettes alone. The farmer's head is on VERA's other layer, 539 tiles with three palettes,
 15 pictures a second by the game's own lip-sync, and what is around it is transparent. Two of them are in VRAM, one
 in the hidden picture's place and one where his sprites were. The game's lines use 21 of his 45 frames, and those
-4840 different tiles: they stay in RAM. A picture takes 57% of its time at most.
+about 4700 different tiles: they stay in RAM. The Dragon Knight's has 686 tiles, and would need 255 KB for the 184 KB there are, so where a tile hardly
+changes from one picture to the next it stays as it was (`alike()`). A line is shown at the rate the game has for it: some have 10 pictures a second. A picture takes 57% of its time at most.
 
 The words are 5 sprites, drawn by the converter in the game's letters. The voice comes from the card as it is
 played, through 64 KB of RAM: it can be 5.9 seconds ahead.
@@ -290,13 +300,13 @@ played, through 64 KB of RAM: it can be 5.9 seconds ahead.
 | The farmer: standing, and a step in 8 directions | (his whole walk: 1432 KB) | 328 KB |
 | A view, with its masks (the largest) | 96 KB | 64 KB |
 | Sound: his, and what is ahead of the card | none | 216 KB |
-| His head | none | 184 KB |
-| The objects | none | 72 KB |
+| The head of him who talks | none | 184 KB |
+| The objects | none | 88 KB |
 | The cursors, and the mask of the cow led along | none | 96 KB |
 | The dog | none | 362 KB, in the head's place and 3 views' |
-| Fighting: the weapon, and who you fight | none | 136 KB, and up to 319 KB |
+| Fighting: the weapon, and who you fight | none | 136 KB, and up to 319 KB (the Dragon Knight: and 3 views') |
 | The rules, the scripts and the state of the world | none | 32 KB |
-| Views in memory at a time | 6 | 10 (7 where the dogs are) |
+| Views in memory at a time | 6 | 10 (7 where the dogs are, and in the tomb) |
 
 The views fill whatever RAM is left. In the time left over between his steps the program reads the ones you could
 go to next, then the ones next to those. Six are enough to turn without waiting, so there

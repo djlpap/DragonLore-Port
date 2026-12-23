@@ -5,8 +5,8 @@
 
 GAME is the game's first CD: its drive or folder, an image of it (.iso or .bin), its file DRAGON1, or a
 folder with files that came out of that. OUTDIR (build, if left out) then has all that the test needs:
-FARM.PRG, FIGHT.BIN, RULES.BIN, SEEN.BIN and OLD.BIN, which hold none of the game, and WORLD.BIN, COND.BIN, PAL.BIN, FONT.BIN, SCENE.BIN, ANIM.BIN, SOUND.BIN, HEAD.BIN,
-TALK*.BIN, LOOP*.BIN, WORN*.BIN, ARMS*.BIN, FOE*.BIN, MENU.BIN, FILM*.BIN, FILM*.SND and PLACE*/*.BIN, which are made of it: they are yours, not to be shared.
+FARM.PRG, FIGHT.BIN, RULES.BIN, SEEN.BIN and OLD.BIN, which hold none of the game, and WORLD.BIN, COND.BIN, PAL.BIN, FONT.BIN, SCENE.BIN, ANIM.BIN, SOUND.BIN, HEAD*.BIN,
+T*.BIN, LOOP*.BIN, WORN*.BIN, ARMS*.BIN, FOE*.BIN, MENU.BIN, FILM*.BIN, FILM*.SND and PLACE*/*.BIN, which are made of it: they are yours, not to be shared.
 Without CAB1.KFG, FARM0001.HNM, TMP.GAM, VARIABLE.* or COND*.* there is no test; of the rest, what is missing is left out.
 Needs numpy.
 
@@ -31,14 +31,14 @@ FILM043.BIN...  the films between views and places, by the game's number, 160x96
            and two of them to a byte their palettes. FILM043.SND is what is heard in it.
 OBJECTS.BIN  for the RAM banks before the head: for each object that can be taken 4 KB: 64x32 pixels of 8 bits
            as it looks in the satchel, and at 2048 its name, 128x16 at 4 bits. FIGURE.BIN is yours: 6 sprites
-           of 64x64 at 8 bits. WORN00.BIN up are what you can wear, by the object's number there (the one after the last is
+           of 64x64 at 8 bits. WORN000.BIN up are what you can wear, by the object's number there (the one after the last is
            a bare hand): x, y, width, height, then its pixels, 0 where there is none.
 ARMS04.BIN...  a weapon, by the object's number: its pictures before you, and the blood (pack_weapon() below).
 FOE054.BIN...  who can be fought in a place: his numbers, the ground he can't walk on, his frames and what is heard (pack_foe() below).
 MENU.BIN   the words of the menu for saved games, as the objects' names are.
-HEAD.BIN   for the RAM banks after the sounds: colours 0-63 while he talks and else, his head's frames, each
+HEAD001.BIN...  who talks, by his number in the dialogue, for the RAM banks after the sounds: colours 0-63 while he does and else, his head's frames, each
            two bytes for every tile, and from a new bank the tiles (pack_head() below).
-TALK01.BIN up  a line he says: a sector with how many pictures it has, its samples / 128 and at 4 which frame
+T001S001.BIN up  a line he says, by his number and its: a sector with how many pictures it has, how long each stays, its samples / 128 and at 4 which frame
            each picture is; the words as 5 sprites of 64x64; the voice, 11063 samples a second.
 PLACE054...  a directory for each of PLACES, by the game's number, with a file a view, V001.BIN up, for a run of RAM banks. The picture with its overlays drawn in:
            1000 tiles; in the fifth bank the high bytes of its tile map (VERA's 12 palettes from the
@@ -82,14 +82,16 @@ DOG_HEADER = 1024
 MAX_PATCHES = 6              # of the obstacles in a view
 MAX_THINGS = 5               # objects lying in a view
 MAX_OBJECTS, MAX_PLACES, MAX_POINTS = 24, 16, 16
-VERSION = 10                 # of SCENE.BIN: main.c has it too
+VERSION = 11                 # of SCENE.BIN: main.c has it too
 MAX_FRAMES, MAX_HEADS = 90, 45
+HEAD_TILES = 688             # most tiles of a head, with an empty one: fx.s's LIST_SIZE
+HEAD_BANKS = 23              # and most RAM for all of one
 RATE = 48828.125 * 29 / 128  # samples a second (sound.s has the 29)
 LOOP = 44                    # seconds of a place's sounds, at least: enough for all of them to be heard
 # The places: their number in the game and its file. He is in the first.
-PLACES = {54: 'CAB1', 55: 'CAB2', 66: 'NICH', 65: 'RDOG', 51: 'PAT1', 47: 'DOL1', 48: 'DOL2', 50: 'DOL4', 57: 'CAT1', 58: 'CAT2'}
+PLACES = {54: 'CAB1', 55: 'CAB2', 66: 'NICH', 65: 'RDOG', 51: 'PAT1', 47: 'DOL1', 48: 'DOL2', 50: 'DOL4', 57: 'CAT1', 58: 'CAT2', 79: 'TRAP', 80: 'TOMB'}
 FARM, KENNEL, ROAD = 54, 66, 65
-CATACOMB = 58                # the skeleton's
+CATACOMB, TOMB = 58, 80      # the skeleton's, and the Dragon Knight's
 # What is needed for all that is to be done in them (else the cabin is open, and the rest stays shut):
 BOWL, BONE = 21, 20          # what the farmer wants, and the dog
 CABIN = 54, 2                # its door
@@ -108,22 +110,24 @@ SAVED = 54                   # sizeof(Game)
 # What you can wear, by your 5 places for it as a saved game has them (in the hand, on the arm, head, legs, body): where
 # an object's details say that it goes there, and which picture of INVE0001.HNM that is.
 WEAR = (0x1C, 0x17, 0x21, 0x26, 0x12)
-FIGURE = 20, 4               # where the picture of you is on the screen
+FIGURE = 14, 4               # where the picture of you is on the screen
 # The menu's words: main.c has them in this order. Then the places'.
 MENU = ('Game 1', 'Game 2', 'Game 3', 'Game 4', 'Save', 'Load', 'Back', 'Quit', 'Empty', 'Not saved')
 DEAD_WORDS = ('You are dead',)      # before the places'
 PLACE_NAMES = ('The farm', 'The cabin', 'The kennel', 'The farm road', 'The pasture', 'The stones', 'The stone avenue', 'The stone circle',
-               'The burial chamber', 'The catacombs')
+               'The burial chamber', 'The catacombs', 'The trap', 'The tomb')
 # Fighting. Who can be hit in which of the places, by his type; his animations: which are kept, one frame of so many
 # (2-4 he strikes, 5 taunts, 6 dies, 7 lies there, 8 is hurt, 13 parries, 1 walks; the dog walks, taunts and stands with DOG.BIN's).
-FOES = {FARM: TYPE, KENNEL: 12, ROAD: 12, CATACOMB: 1}
+FOES = {FARM: TYPE, KENNEL: 12, ROAD: 12, CATACOMB: 1, TOMB: 4}
 FIGHTS = {TYPE: {7: 1, 1: 3, 2: 2, 3: 2, 4: 2, 5: 2, 6: 2, 8: 2, 13: 2}, 12: {7: 1, 2: 3, 3: 3, 4: 2, 6: 3, 8: 2, 13: 2},
-          1: {7: 1, 15: 2, 1: 3, 5: 2, 2: 2, 3: 2, 4: 3, 6: 2, 8: 3, 13: 3}}     # (all he does: he has no other file)
-DARK = (57, 58)              # places so dark that VERA has too few colours for them: see mixed()
+          1: {7: 1, 15: 2, 1: 3, 5: 2, 2: 2, 3: 2, 4: 3, 6: 2, 8: 4, 13: 5},     # (all he does: he has no other file)
+          4: {7: 1, 15: 3, 1: 5, 5: 3, 2: 4, 3: 4, 4: 4, 6: 4, 8: 4, 13: 5}}
+DARK = (57, 58, 79, 80)         # places so dark that VERA has too few colours for them: see mixed()
 DARK_FILM = 40               # and a film: half of it is darker than this, but not black
 ORDER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]])
-PATROLS = (CATACOMB,)        # where someone goes his round
-FOE_POINTS, FOE_SETS = 164, 0x300      # where that is, in the head of his file, and his own colours
+LENT = {TOMB}                # who has some of the views' room there, as he is so large
+PATROLS = (CATACOMB, TOMB)        # where someone goes his round
+FOE_POINTS, FOE_CUE_BANKS, FOE_SETS = 164, 116, 0x300      # where that is, in the head of his file, and his own colours
 FOE_FRAMES, FOE_CUES, FOE_HEADER, FOE_BOX = 160, 16, 2 * BANK, 424      # (a frame's box is after its map: main.c's Pack)
 DEATH_FILM = 177
 ARMS_TILES = 318             # most a picture of a weapon may have
@@ -139,8 +143,7 @@ USE, RIGHT, TALK = 7, 8, 1   # RIGHT is GAUCHE, mirrored
 SPOTS = {3: 3, 4: RIGHT, 5: 4, 6: USE, 7: 5}  # a hotspot's cursor in the game: in main.c
 MAX_SPOTS = 10
 FRAME = 7808                 # bytes of a film's frame
-FARMER = 1                   # his number in the dialogue
-LINES = 10                   # of his, that a script has him say
+FARMER, LINES = 1, 10        # his number in the dialogue, and how many of his lines a script has him say
 DOG = 12                     # the kennel's guard, and the one on the road
 DOG_HEIGHT = 120             # his VARIABLE.MON records'
 DOG_STANDS = (88, 48, 132, 148)      # where his frames are on their canvas: x, y, width, height
@@ -266,8 +269,8 @@ def pack_character(frames, colours, start=0):
     return bytes(data[start:]), at, sets
 
 
-def pack_frames(cut, group, to, start, boxes=None):
-    """(the frames' data after `start` bytes, [(bank, page)]). group: each tile's set; to: the colours in it."""
+def pack_frames(cut, group, to, start, boxes=None, gap=0):
+    """(the frames' data after `start` bytes, [(bank, page)]), none of them on both sides of bank `gap`. group: each tile's set; to: the colours in it."""
     data, at = bytearray(start), []
     for f, t in enumerate(cut):
         g = group[f * len(t):(f + 1) * len(t)]
@@ -286,13 +289,15 @@ def pack_frames(cut, group, to, start, boxes=None):
         data += bytes(-len(data) % 256)
         if len(data) % BANK == BANK - 256:      # the header's two pages stay in one bank
             data += bytes(256)
+        if len(data) < gap * BANK < len(data) + HEADER + 32 * len(order):
+            data += bytes(gap * BANK - len(data))
         at.append((1 + len(data) // BANK, len(data) % BANK // 256))
         data += (tmap.tobytes() + bytes(counts)).ljust(FOE_BOX, b'\0') + (bytes(boxes[f]) if boxes else b'').ljust(HEADER - FOE_BOX, b'\0') \
             + b''.join(order)
     return data, at
 
 
-def pack_foe(game, gam, here, kfg, sets, colours, own):
+def pack_foe(game, gam, here, kfg, sets, colours, own, gap):
     """FOE*.BIN: who can be fought in place `here`: main.c's Pack, his frames' banks and pages, in the second bank which of
     the ground he can't walk on, then the frames, at half their size and in the sets of colours he has already, and what is heard."""
     kind = FOES[here]
@@ -346,7 +351,7 @@ def pack_foe(game, gam, here, kfg, sets, colours, own):
     group = (hist @ far.min(2).T).argmin(1)
     to = far.argmin(2) + 1
     to[:, 0] = 0
-    data, at = pack_frames(cut, group, to, FOE_HEADER, boxes)
+    data, at = pack_frames(cut, group, to, FOE_HEADER, boxes, gap)
     cues, known = [], {}         # (animation, frame, bank, page, blocks of 128)
     bank = game.read('SD\\' + name[:4] + '.SND')
     heard = []
@@ -360,6 +365,8 @@ def pack_foe(game, gam, here, kfg, sets, colours, own):
         if sound not in known:
             a = signed(samples(bank[p:p + size])[:max(h[3] for h in heard if h[2] == sound)])
             data += bytes(-len(data) % 256)
+            if len(data) < gap * BANK < len(data) + len(a):
+                data += bytes(gap * BANK - len(data))
             known[sound] = len(data) // BANK, 0xA0 + len(data) % BANK // 256, -(-len(a) // 128)
             data += a + bytes(-len(a) % 256)
         cues.append((anim, frame) + known[sound][:2] + (min(known[sound][2], most // 128),))
@@ -385,8 +392,8 @@ def pack_foe(game, gam, here, kfg, sets, colours, own):
     data[FOE_SETS:FOE_SETS + 16 * SETS] = bytes(sum(sets, []))
     data[0x100:0x100 + len(at)] = bytes(b - 1 for b, _ in at)
     data[0x200:0x200 + len(at)] = bytes(p for _, p in at)
-    ground = part(2)[:8000]
-    data[BANK:BANK + len(ground)] = ground
+    ground = part(2)[:8000] if kfg.globals[2] else b''       # (the tomb has none: he can go anywhere)
+    data[BANK:BANK + 8000] = ground.ljust(8000, b'\0')
     print(f'({name[:4].lower()} in place {here}: {len(frames)} frames, {len(data) // 1024} KB)')
     return bytes(data)
 
@@ -470,7 +477,7 @@ def arrange(colours, arms):
 
 
 def pack_weapon(hnm, rec, damage, reach, colours):
-    """ARMS*.BIN: main.c's Arms; from $A100 the bank, $A180 the page of each picture: at rest, then the swings' (as HEAD.BIN's are, but
+    """ARMS*.BIN: main.c's Arms; from $A100 the bank, $A180 the page of each picture: at rest, then the swings' (as HEAD*.BIN's are, but
     with where each row starts and how many it has before it); the tiles; the blood."""
     ways = swings(rec)
     pals = [np.array(colours[16 * p:16 * p + 16], float) for p in range(4)]
@@ -756,9 +763,8 @@ def make_film(job):
 
 
 def lip_frames(pls, table):
-    """The head's frame (from 0) for each picture of a line: the port's lipFrame()."""
+    """(the head's frame, from 0, for each picture of a line: the port's lipFrame(); how many of VERA's 60 a second each stays)."""
     fps, n = struct.unpack_from('<II', pls)
-    assert fps == 15
     out, counter, now = [], 0, 0
     for i in range(n):
         mouth, variant = pls[8 + 4 * i], pls[9 + 4 * i]
@@ -768,7 +774,8 @@ def lip_frames(pls, table):
             counter = 0 if mouth == 2 or counter + 1 >= count else counter + 1
             now = first + (count * (variant - 1) if variant else 0) + counter - 1
         out.append(now)
-    return out
+    wait = round(60 / fps)
+    return [out[int(k * wait * fps / 60)] for k in range(int(n * 60 / fps / wait))], wait
 
 
 def label(text, spr):
@@ -815,31 +822,59 @@ def subtitle(text, spr, one_line=False):
     return b''.join(nibbles(a[:, x:x + 64]).tobytes() for x in range(0, W, 64))
 
 
-def pack_head(game, gam, colours):
-    """(HEAD.BIN's data, the bank its tiles start in, [(bank, page, 128s) of a frame], each row's first
-    column and how many, the tiles in a frame, {line: its file}): None if anything is missing.
+def alike(t, frames, rgb, most):
+    """The tiles t of so many pictures, one after the other, with no more than `most` different: where one changes least from
+    picture to picture it stays as it is in an earlier one."""
+    if len(np.unique(t, axis=0)) <= most:
+        return t
+    by = t.reshape(frames, -1, 64).swapaxes(0, 1)            # place, picture
+    c = rgb[by] * EYE
+    apart = np.stack([((c - c[:, f:f + 1]) ** 2).sum(3).mean(2) for f in range(frames)], 2)      # place, picture, that one
+    empty = ~by.any(2)
+    apart[empty[:, :, None] != empty[:, None]] = 1e9
+    low, high = 0., 1e4
+    for _ in range(14):
+        limit = (low + high) / 2
+        use = np.tile(np.arange(frames), (len(by), 1))
+        for f in range(1, frames):
+            d = np.where(use[:, :f] == np.arange(f), apart[:, f, :f], np.inf)        # (those that are kept)
+            best = d.argmin(1)
+            use[:, f] = np.where(d.min(1) <= limit, best, f)
+        made = np.take_along_axis(by, use[:, :, None], 1).swapaxes(0, 1).reshape(-1, 64)
+        if len(np.unique(made, axis=0)) <= most:
+            high, out = limit, made
+        else:
+            low = limit
+    print(f'(shared up to {high ** .5:.1f} apart)')
+    return out
+
+
+def pack_head(game, gam, colours, who, lines):
+    """(HEAD*.BIN of number `who` in the dialogue, {line: its file}): None if anything is missing. The colours, then main.c's
+    Face: the bank its tiles start in, the tiles in a frame, each row's first column and how many, and where the frames are.
 
     A frame has a tile for each place of the head's outline, all frames alike, row after row. For
     each: the low bytes of their numbers, then the high ones (5 bits) + 32 x the palette, 1-3."""
-    needs = [game.read(n) for n in ('LP\\FARM0001.LIP', 'DRAGENG.BIN', 'FONT.SPR')]
+    needs = [game.read(n) for n in ('LP\\' + world.name13(gam['heads'][who - 1], 0), 'DRAGENG.BIN', 'FONT.SPR')]
     if None in needs:
-        print('so he does not talk')
+        print(f'(number {who} does not talk)')
         return None
     lip, words, spr = needs
-    entry = struct.unpack('<12H', gam['heads'][FARMER - 1][17:41])
+    entry = struct.unpack('<12H', gam['heads'][who - 1][17:41])
     table = list(zip(entry[0::2], entry[1::2]))
     spr = cryo.Spr(spr)
     said = {}
-    for n, line in enumerate(dialogue.parse(words)[FARMER - 1][:LINES], 1):
+    for n in sorted(lines):
+        line = dialogue.parse(words)[who - 1][n - 1]
         name = gam['voices'][line['voice'] - 1].split('.')[0]
         voc, pls = game.read(f'LE\\{name}.VOC'), game.read(f'LE\\{name}.PLS')
         if not (voc and pls):
-            print('so he does not talk')
+            print(f'(number {who} does not talk)')
             return None
-        said[n] = lip_frames(pls, table), line['text'], signed(samples(voc))
+        said[n] = *lip_frames(pls, table), line['text'], signed(samples(voc))
 
     hnm = cryo.Hnm(lip)
-    needed = sorted({f for frames, _, _ in said.values() for f in frames})
+    needed = sorted({f for frames, *_ in said.values() for f in frames})
     full = []
     for f in needed:
         x, y, w, h, px = hnm.frame(f)
@@ -855,13 +890,15 @@ def pack_head(game, gam, colours):
         first.append(int(c[0]) if len(c) else 0)
         count.append(int(c[-1] - c[0] + 1) if len(c) else 0)
     places = np.concatenate([np.arange(c, c + n) + r * (W // 8) for r, (c, n) in enumerate(zip(first, count))]).astype(int)
-    assert len(places) <= 576    # fx.s's LIST_SIZE
+    assert len(places) < HEAD_TILES
     t = full[:, places].reshape(-1, 64)
     rgb = np.zeros((256, 3))
     hp = hnm.palette
     for i, c in (hp.items() if isinstance(hp, dict) else enumerate(hp)):
         rgb[i] = tuple(c)[:3]
     seen = bright(rgb)
+    maps = BANK // (-(-2 * len(places) // 128) * 128)        # of them in a bank, after the colours
+    t = alike(t, len(needed), seen, (HEAD_BANKS - 1 - -(-len(needed) // maps)) * 256)
     hist = histograms(t).astype(float)
     hist[:, 0] = 0
 
@@ -884,8 +921,9 @@ def pack_head(game, gam, colours):
     talking = [(0, 0, 0), (255, 255, 0), (0, 0, 0)] + [(0, 0, 0)] * 13
     for p in palettes:
         talking += [(0, 0, 0)] + [tuple(int(v) for v in c) for c in snap(255 * (p / 255) ** (1 / .6))]
-    data = bytearray(vera(talking) + vera(colours[:64]))
+    data = bytearray(vera(talking) + vera(colours[:64])).ljust(0x200, b'\0')
     at = []
+    assert len(needed) <= MAX_HEADS
     for n, g in zip(number, group):
         one = (n & 255).astype(np.uint8).tobytes() + (n >> 8 | (g + 1) << 5).astype(np.uint8).tobytes()
         data += bytes(-len(data) % 128)
@@ -896,13 +934,18 @@ def pack_head(game, gam, colours):
     data += bytes(-len(data) % BANK)
     tile_bank = len(data) // BANK
     files = {}
-    for n, (frames, text, voice) in said.items():
+    for n, (frames, wait, text, voice) in said.items():
         voice += bytes(-len(voice) % 512)
         assert len(frames) < 250
-        files[n] = struct.pack('<BBH', len(frames), 0, len(voice) // 128) + bytes(needed.index(f) for f in frames)
+        files[n] = struct.pack('<BBH', len(frames), wait, len(voice) // 128) + bytes(needed.index(f) for f in frames)
         files[n] = files[n].ljust(512, b'\0') + subtitle(text, spr) + voice
-    print(f'his head: {len(needed)} frames of {len(places)} tiles, {len(tiles)} of them different')
-    return bytes(data) + tiles.tobytes(), tile_bank, at, first, count, len(places), files
+    pad = lambda v: [*v] + [0] * (MAX_HEADS - len(at))
+    face = struct.pack('<BBH', 0x48, tile_bank, len(places)) + bytes(first) + bytes(count) + bytes(pad(a[0] for a in at)) \
+        + struct.pack(f'<{MAX_HEADS}H', *pad(a[1] << 8 | a[2] for a in at))
+    data[0x100:0x100 + len(face)] = face
+    data += tiles.tobytes()
+    print(f'(head {who}: {len(needed)} frames of {len(places)} tiles, {len(tiles)} of them different, {len(data) // 1024} KB, {len(files)} lines)')
+    return bytes(data), files
 
 
 def signed(a):
@@ -1138,7 +1181,7 @@ def pack_objects(game, places, colours, pointers, arms):
         worn.append(next(((k, look(figure, struct.unpack_from('<H', details, at + 1)[0] - 1)) for k, at in enumerate(WEAR)
                           if details[at]), (255, None)))
     worn.append((0, look(figure, 37)))
-    more_colours(small * 4 + [(whole, whole_rgb)] + [t[2:] for _, t in worn if t] + [p for f in pointers for p in f[::3]]
+    more_colours(small * 4 + [(whole, whole_rgb)] + [t[2:] for _, t in worn if t] + [p for f in pointers for p in f[::3]] * 4
                  + [weapon_frame(hnm, n) for hnm, rec, _, _ in arms.values() for _, kept, _, _ in swings(rec)[:2] for n in kept[2::4]], colours)
     data = bytearray()
     for o, (a, rgb) in zip(objects, small):
@@ -1146,14 +1189,14 @@ def pack_objects(game, places, colours, pointers, arms):
         icon = np.zeros((32, 64), np.uint8)
         y, x = (32 - a.shape[0]) // 2, (64 - a.shape[1]) // 2
         icon[y:y + a.shape[0], x:x + a.shape[1]] = eight_bits(a, rgb, colours)
-        data += (icon.tobytes() + label(names[o - 1] if o <= len(names) else 'Fire', spr)).ljust(4096, b'\0')
+        data += (icon.tobytes() + label(names[o - 1], spr)).ljust(4096, b'\0')
     whole = eight_bits(whole, whole_rgb, colours)
     files = []
     for k, t in worn:
         if t:
             x, y, a, rgb = t
             x, y = x - FIGURE[0], y - FIGURE[1]
-            assert 0 <= x and x + a.shape[1] <= 128 and 0 <= y and y + a.shape[0] <= 192 and a.size + 4 <= BANK
+            assert 0 <= x and x + a.shape[1] <= 128 and 0 <= y and y + a.shape[0] <= 192
             t = bytes((x, y, a.shape[1], a.shape[0])) + eight_bits(a, rgb, colours).tobytes()
         files.append((k, t))
     return objects, bytes(data), b''.join(whole[y:y + 64, x:x + 64].tobytes() for y in (0, 64, 128) for x in (0, 64)), files
@@ -1375,7 +1418,7 @@ def pack_scripts(game):
 
 
 def played(game, doors, blocks, vids, objects, places):
-    """({the films that the scripts of these places show}, {the views they send you to})."""
+    """({the films that the scripts of these places show}, {the views they send you to}, {who talks: his lines}, {place: who talks there})."""
     table, mon, inv = game.read('VARIABLE.OBJ'), game.read('VARIABLE.MON'), game.read('VARIABLE.INV')
     word = lambda d, at: struct.unpack_from('<H', d, at)[0]
     used = {'COND.POR': [(r[1], p) for p in places for r in doors[p - 1]], 'COND.BLK': [(r[1], p) for p in places for r in blocks[p - 1]],
@@ -1383,7 +1426,7 @@ def played(game, doors, blocks, vids, objects, places):
             'COND.INV': [(word(inv, 2 + 2 * p), p) for p in places]}
     used.update({n: [(word(mon, 2 + 45 * (p - 1) + at), p) for p in places]
                  for n, at in (('CONDCLIC.MON', 0x0F), ('CONDHIT.MON', 0x25), ('CONDDEAD.MON', 0x29), ('CONDTAPE.MON', 0x23))})
-    out, views = set(), set()
+    out, views, said, talkers = set(), set(), {}, {}
     for name, numbers in used.items():
         scripts = cond.parse_file(game.read(name))
         for n, here in set(numbers):
@@ -1392,7 +1435,15 @@ def played(game, doors, blocks, vids, objects, places):
                     out |= {args[0] for op, args in rule['actions'] if op == 5}
                     views |= {args[0] << 8 | args[1] for op, args in rule['actions'] if op == 11 and args[0] in places and args[1]}
                     views |= {here << 8 | args[1] for op, args in rule['actions'] if op == 37 and here and args[1]}
-    return out, views
+                    who = 0
+                    for op, args in rule['actions']:
+                        if op == 20:
+                            who = args[0]
+                        elif op == 21 and who:
+                            said.setdefault(who, set()).add(args[0])
+                            if name == 'CONDCLIC.MON':
+                                talkers.setdefault(here, who)
+    return out, views, said, talkers
 
 
 def pack_world(game, doors, blocks, vids, objects, complete):
@@ -1501,9 +1552,7 @@ def view_file(view):
         rows, cols = np.flatnonzero(a.any(1)), np.flatnonzero(a.any(0))
         r0, r1, c0, c1 = rows[0] // 8, rows[-1] // 8 + 1, cols[0] // 8, cols[-1] // 8 + 1
         piece = tiles.reshape(25, 40, 32)[r0:r1, c0:c1].tobytes()
-        assert len(piece) <= BANK
-        if len(masks) % BANK + len(piece) > BANK:
-            masks += bytes(-len(masks) % BANK)
+        masks += bytes(-len(masks) % 32)         # (it may go on in the next bank: fx.s's Stamp)
         at = len(masks)
         masks += piece
         # one of a few pixels is too far off to take: the PC's mouse would have to be right on them
@@ -1514,7 +1563,7 @@ def view_file(view):
     patches = []
     for (number, when, a, _), tiles in zip(there, drawn[len(pictures):]):
         for r0, r1, c0, c1 in rectangles(a, 2 if len(there) <= MAX_PATCHES // 2 else 1):
-            masks += bytes(-len(masks) % 32)     # (these may go on in the next bank: fx.s's Stamp)
+            masks += bytes(-len(masks) % 32)
             patches.append(struct.pack('<BBBBBBBH', number, when, c0, r0, c1 - c0, r1 - r0, PICTURE + len(masks) // BANK, 0xA000 + len(masks) % BANK))
             masks += tiles.reshape(25, 40, 32)[r0:r1, c0:c1].tobytes()
     assert len(patches) <= MAX_PATCHES
@@ -1588,26 +1637,23 @@ def scene(**n):
     def array(kind, values, size):
         assert len(values) <= size
         out.extend(b''.join(struct.pack(kind, v) for v in [*values] + [0] * (size - len(values))))
-    b('frames', 'speed', 'height', 'start', 'slot_bank', 'slot_banks', 'slots', 'sound_bank', 'loop_bank', 'film_bank', 'head_bank', 'voice_bank', 'head_tile_bank')
-    h('head_tiles')
+    b('frames', 'speed', 'height', 'start', 'slot_bank', 'slot_banks', 'slots', 'sound_bank', 'loop_bank', 'film_bank', 'head_bank', 'voice_bank')
     b('dog_slots', 'dog_speed', 'dog_height')
     h('dog_reach')
     array('<h', n['dog_points'], 12)
-    b('code_bank', 'arms_bank', 'foe_bank')
+    b('code_bank', 'arms_bank', 'foe_bank', 'foe_room', 'foe_jump')
     array('<B', n['guard'], MAX_OBJECTS)
     b('objects', 'object_bank', 'cursor_bank', 'led_bank')
     array('<B', n['location'], MAX_PLACES)
     array('<B', n['wear'], MAX_OBJECTS)
     array('<B', n['cursor_first'], 8)
     array('<B', n['cursor_count'], 8)
-    b('steps', 'talks')
+    array('<B', n['talkers'], MAX_PLACES)
+    array('<B', n['lent'], MAX_PLACES)
+    b('steps')
     for name in ('step_frame', 'step_banks', 'step_pages', 'step_size'):
         array('<B', n[name], 4)
     array('<h', n['homes'], 4)
-    array('<B', n['head_first'], 25)
-    array('<B', n['head_count'], 25)
-    array('<B', n['head_banks'], MAX_HEADS)
-    array('<H', n['head_at'], MAX_HEADS)
     return bytes(out) + cast(n['sets'], n['table'])
 
 
@@ -1667,7 +1713,7 @@ def main():
         write('FIGURE.BIN', figure)
         for i, (_, data) in enumerate(worn):
             if data:
-                write(f'WORN{i:02}.BIN', data)
+                write(f'WORN{i:03}.BIN', data)
     spr = game.read('FONT.SPR')
     if spr:
         spr = cryo.Spr(spr)
@@ -1678,6 +1724,7 @@ def main():
         write('DOG.BIN', dog)
     print('Fighting...', flush=True)
     foe_banks = arms_banks = 0
+    foes = {}
     if objects:
         for i, a in arms.items():
             data = pack_weapon(*a, colours)
@@ -1685,28 +1732,38 @@ def main():
             arms_banks = max(arms_banks, -(-len(data) // BANK))
         for i, kind in FOES.items():
             if i in opened and (i not in DOG_PLACES or dog):
-                data = pack_foe(game, gam, i, opened[i], sets if i == FARM else dog_sets if i in DOG_PLACES else None, colours, order if i == FARM else None)
+                data = pack_foe(game, gam, i, opened[i], sets if i == FARM else dog_sets if i in DOG_PLACES else None, colours, order if i == FARM else None,
+                                foe_banks if i in LENT else 0)
+                if i in LENT:
+                    foe_banks = max(foe_banks, LONG_BANKS)
+                assert i in LENT or not LENT & {*foes}, 'they come last'
                 if data:
-                    write(f'FOE{i:03}.BIN', data)
-                    foe_banks = max(foe_banks, -(-len(data) // BANK))
-    head = pack_head(game, gam, colours)
-    if head:
-        write('HEAD.BIN', head[0])
-        for n, data in head[6].items():
-            write(f'TALK{n:02}.BIN', data)
-
+                    foes[i] = data
+                    if i not in LENT:
+                        foe_banks = max(foe_banks, -(-len(data) // BANK))
     doors, blocks_table, vids_table = [cryo.read_state_table(game.read('VARIABLE.' + n), size) for n, size in (('POR', 6), ('BLK', 5), ('VID', 3))]
+    shown, sent, said, talkers = played(game, doors, blocks_table, vids_table, objects, kfgs)
+    said[FARMER] = {*range(1, LINES + 1)}
+    talkers[FARM] = FARMER
+    heads, head_banks = {}, 0
+    for who, lines in said.items():
+        head = pack_head(game, gam, colours, who, lines)
+        if head:
+            heads[who] = len(head[0])
+            head_banks = max(head_banks, -(-len(head[0]) // BANK))
+            write(f'HEAD{who:03}.BIN', head[0])
+            for n, data in head[1].items():
+                write(f'T{who:03}S{n:03}.BIN', data)
     world_data = pack_world(game, doors, blocks_table, vids_table, objects,
-                            bool(head and dog and {BONE, BOWL} <= set(objects) and {54, 55, 66, 51} <= set(kfgs)))
+                            bool(FARMER in heads and dog and {BONE, BOWL} <= set(objects) and {54, 55, 66, 51} <= set(kfgs)))
     script_data = pack_scripts(game)
     if not (world_data and script_data):
         sys.exit('Without those there is no game.')
     write('WORLD.BIN', world_data)
     write('COND.BIN', script_data)
-    shown, sent = played(game, doors, blocks_table, vids_table, objects, kfgs)
     views, films = reachable({i: cryo.Kfg(d) for i, d in kfgs.items()}, doors, sent)
     jobs = {}
-    films = sorted({*films} | shown) + [DEATH_FILM] * bool(foe_banks and arms_banks)
+    films = sorted({*films} | shown) + [DEATH_FILM] * bool(foes and arms_banks)
     for n in films:
         name = gam['animations'][n - 1].split('.')[0]
         film_file, gld = game.read(f'A4\\{name}.HNM'), game.read(f'A4\\{name}.GLD')
@@ -1742,12 +1799,21 @@ def main():
     guard = [d[0x15] if d[0x12] else d[0x1A] if d[0x17] else 0 for o in objects for d in [details[2 + 11 * 142 + 41 * (o - 1):][:41]]]
     cursor_bank = object_bank + -(-len(object_data) // BANK)
     head_bank = cursor_bank + -(-len(cursor_data) // BANK)
-    first = head_bank + (-(-len(head[0]) // BANK) if head else 0)
+    first = head_bank + head_banks
     banks = -(-max(sizes) // BANK)
     slots = min(24, (256 - first) // banks)
     dog_slots = max(0, -(-(head_bank + -(-len(dog) // BANK) - first) // banks))      # he takes these too
     assert slots - dog_slots >= 6, 'a view, its four neighbours and one to replace must fit'
-    _, tile_bank, head_at, head_first, head_count, places, _ = head or (0, 0, [], [], [], 0, 0)
+    lent = {}
+    for i, data in foes.items():             # what doesn't fit goes on where the first views would be
+        lent[i] = max(0, -(-(-(-len(data) // BANK) - foe_banks) // banks))
+        assert slots - lent[i] >= 6
+        if lent[i]:
+            put = lambda at, n: bytes(b if b < foe_banks else b + first - object_bank for b in data[at:at + n])
+            data = bytearray(data)
+            data[0x100:0x200] = put(0x100, 256)
+            data[FOE_CUE_BANKS:FOE_CUE_BANKS + FOE_CUES] = put(FOE_CUE_BANKS, FOE_CUES)
+        write(f'FOE{i:03}.BIN', data)
     walks = {i: dog_paths(cryo.Kfg(kfgs[i])) for i in DOG_PLACES if i in kfgs}      # where he waits, and goes from and to
     dog_points = [v for i in DOG_PLACES for p in ((walks[i][0][0], walks[i][1][0], walks[i][1][-1]) if i in walks else ((0, 0),) * 3)
                   for v in p]
@@ -1757,15 +1823,14 @@ def main():
         dog_height=DOG_HEIGHT, dog_reach=int.from_bytes(gam['monster_types'][DOG - 1][13:15], 'little'),
         dog_points=dog_points,
         sound_bank=sound_bank, loop_bank=loop_bank, film_bank=film_bank, head_bank=head_bank, voice_bank=voice_bank,
-        head_tile_bank=head_bank + tile_bank, head_tiles=places,
+        foe_room=foe_banks, foe_jump=first - object_bank, lent=[lent.get(i, 0) for i in PLACES],
+        talkers=[talkers.get(i, 0) if talkers.get(i, 0) in heads else 0 for i in PLACES],
         code_bank=code_bank, arms_bank=arms_bank, foe_bank=foe_bank, guard=guard,
         objects=len(objects), object_bank=object_bank, cursor_bank=cursor_bank, led_bank=cursor_bank + led_bank, location=list(PLACES),
         wear=[k for k, _ in worn[:-1]], homes=[v for path in dog_paths(cryo.Kfg(kfgs[FARM]))[:2] for v in path[0]],
-        cursor_first=cursor_first, cursor_count=cursor_count, steps=len(steps), talks=1 if head else 0,
+        cursor_first=cursor_first, cursor_count=cursor_count, steps=len(steps),
         step_frame=[t[0] for t in steps], step_banks=[t[1] for t in steps], step_pages=[t[2] for t in steps],
-        step_size=[t[3] for t in steps],
-        head_first=head_first, head_count=head_count, head_banks=[head_bank + a[0] for a in head_at],
-        head_at=[a[1] << 8 | a[2] for a in head_at], sets=sets, table=[a + f[:4] for a, f in zip(at, frames)]))
+        step_size=[t[3] for t in steps], sets=sets, table=[a + f[:4] for a, f in zip(at, frames)]))
     program = [os.path.join(HERE, n) for n in ('FARM.PRG', 'FIGHT.BIN', 'RULES.BIN', 'SEEN.BIN', 'OLD.BIN')]
     if all(map(os.path.exists, program)):
         if os.path.abspath(out) != HERE:

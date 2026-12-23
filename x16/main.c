@@ -69,7 +69,7 @@
 #define L0_TILE    0x9F2F
 
 /* ---- What convert.py's SCENE.BIN says of all the other files. scene() there has the same. */
-#define VERSION     10
+#define VERSION     11
 #define MAX_FRAMES  90
 #define MAX_HEADS   45
 #define MAX_SLOTS   24
@@ -102,28 +102,35 @@ static struct {
     uint8_t startView;
     uint8_t slotBank, slotBanks, slots;
     uint8_t soundBank, loopBank;
-    uint8_t filmBank, headBank, voiceBank, headTileBank;
-    uint16_t headTiles;          /* in a frame of his head */
-    uint8_t dogSlots;            /* he takes, besides the head's banks. 255: there is no dog */
+    uint8_t filmBank, headBank, voiceBank;
+    uint8_t dogSlots;            /* he takes, besides the heads' banks. 255: there is no dog */
     uint8_t dogSpeed, dogHeight;
     uint16_t dogReach;
     int16_t dogPoints[2][3][2];  /* at the kennel and on the road where he waits; goes from, goes to: x, z */
     uint8_t codeBank;            /* FIGHT.BIN: see InBank() */
     uint8_t armsBank, foeBank;   /* what is in your hand, and who may be fought here: Arms, Pack */
+    uint8_t foeRoom, foeJump;    /* what he has of banks, and from there how far on his others are, in slots lent to him */
     uint8_t guard[MAX_OBJECTS];  /* what a thing worn takes off a blow */
     uint8_t objects, objectBank, cursorBank;
     uint8_t ledBank;             /* the mask of the cow led along */
     uint8_t location[MAX_PLACES];         /* the places that are here, by the game's numbers, as MENU.BIN has their names */
     uint8_t wear[MAX_OBJECTS];   /* which of your places a thing is worn at: HAND and so on. 255: none */
     uint8_t cursorFirst[CURSORS], cursorCount[CURSORS];      /* their pictures, 5 a bank */
-    uint8_t steps, talks;        /* (talks: he can) */
+    uint8_t talkers[MAX_PLACES], lent[MAX_PLACES];           /* who talks in each, by his number in the dialogue; and those slots */
+    uint8_t steps;
     uint8_t stepFrame[4], stepBanks[4], stepPages[4], stepSize[4];
     int16_t homes[2][2];         /* where he stands before he has his bowl and after: x, z */
-    uint8_t headFirst[25], headCount[25];
-    uint8_t headBanks[MAX_HEADS];
-    uint16_t headAt[MAX_HEADS];
     Cast farmer;
 } scene;
+
+typedef struct {                 /* in HEAD*.BIN, after its colours: who talks */
+    uint8_t magic, tileBank;     /* 'H' */
+    uint16_t tiles;              /* in a frame of his head: in each row, from where and how many */
+    uint8_t first[25], count[25];
+    uint8_t banks[MAX_HEADS];    /* and where the frames are */
+    uint16_t at[MAX_HEADS];
+} Face;
+#define face (*(Face *)0xA100)   /* (in scene.headBank) */
 
 typedef struct {                 /* the start of dog.bin */
     Cast cast;
@@ -394,8 +401,8 @@ static uint8_t look;             /* the cursor for it */
 static uint8_t dogFrame;         /* 0-39 */
 #define DOG_FRAMES 40
 
-/* ---- Who has the banks from headBank: the farmer's head, or with some of the slots too the dog. */
-enum { HEAD = 1, DOG };
+/* ---- Who has the banks from headBank: the head of someone, by his number, or with some of the slots too the dog. */
+#define DOG 255
 #define GUEST_FILE 6             /* (4 and 5 are open already when the program starts) */
 static uint8_t guest;
 static uint8_t guestBanks;       /* so many of it are here, 255 all */
@@ -516,7 +523,7 @@ enum { WAYS = 1, PICTURE = 2, SOMEONE_ELSE = 4, ATTACKS = 8 };
 static uint8_t changed;          /* what is to be done again now */
 static uint8_t running;          /* a script is, and `rule` not to be touched */
 static uint8_t toHand;           /* a thing you take goes there, if that is empty */
-static uint8_t speaker;
+static uint8_t speaker, talker;  /* (who talks in this place, 0: nobody) */
 static uint8_t putAt;
 static uint16_t leadTo, ahead;   /* a door, and where that goes; and where you get to straight on */
 static uint8_t useSpot, canSelf, canWho, useFilm, wouldFilm;     /* see Useful() */
@@ -637,6 +644,23 @@ static void Digits(char *to, uint8_t n)
     to[2] = '0' + n % 10;
 }
 
+static uint8_t PlaceNo(uint8_t place)        /* which of scene.location that is */
+{
+    uint8_t i;
+
+    for(i = 0; i < MAX_PLACES - 1 && scene.location[i] != place; i++)
+        ;
+    return i;
+}
+
+/* The first slot that a view there may have. */
+static uint8_t LentAt(uint16_t v)
+{
+    uint8_t n = DOGS(v) ? scene.dogSlots : scene.lent[PlaceNo(PLACE(v))];
+
+    return n > firstSlot ? n : firstSlot;
+}
+
 /* Open view `v`'s file, for the slot least lately shown that isn't wanted. */
 static void StartLoad(uint16_t v)
 {
@@ -646,7 +670,7 @@ static void StartLoad(uint16_t v)
     uint8_t best = 0xFF;
 
     for(any = 0; best == 0xFF; any = 1)
-        for(i = DOGS(v) ? scene.dogSlots : firstSlot; i < scene.slots; i++) {
+        for(i = LentAt(v); i < scene.slots; i++) {
             if(slotView[i] && (any ? slotView[i] == shown : Wanted(slotView[i])))
                 continue;
             if(best == 0xFF || !slotView[i] || (slotView[best] && slotUsed[i] < slotUsed[best]))
@@ -813,45 +837,73 @@ static void LoadMore(void)
 
 static void Tables(void);
 
+static void CloseFoe(void)
+{
+    if(foeOpen == 1)
+        cbm_k_close(FOE_FILE);
+    foeOpen = foeBanks = 0;
+}
+
 static void CloseGuest(void)
 {
     if(guest && guestBanks != 255)
         cbm_k_close(GUEST_FILE);
 }
 
-/* You are in another place: does someone else need the head's banks? */
-static void NewGuest(void)
+/* The banks from headBank are for `who` now: it is read as there is time. 0: for nobody. */
+static void Guest(uint8_t who)
 {
-    uint8_t i;
-    uint8_t who = PLACE(shown) == FARM ? HEAD : guest;
+    static char name[] = "head000.bin";
 
-    NewFoe();
-    if(DOGS(shown))
-        who = DOG;
     if(who == guest)
         return;
     CloseGuest();
     guest = who;
     guestBanks = 0;
     guestTo = (uint8_t *)0xA000;
-    if(who == DOG) {
-        firstSlot = scene.dogSlots;          /* (the view shown is in none of those: StartLoad) */
-        if(loading && loadSlot < firstSlot)
-            StopLoad();
-        for(i = 0; i < firstSlot; i++)
-            slotView[i] = 0;
-        settled = 0;
-    } else {
-        firstSlot = 0;
+    if(who != DOG) {
         Tables();
-        if(!scene.talks) {
+        if(!who) {
             guestBanks = 255;
             return;
         }
+        Digits(name + 4, who);
+        POKE(BANK_REG, scene.headBank);
+        face.magic = 0;
     }
     cbm_k_setlfs(GUEST_FILE, 8, GUEST_FILE);
-    cbm_k_setnam(who == DOG ? "dog.bin" : "head.bin");
+    cbm_k_setnam(who == DOG ? "dog.bin" : name);
     cbm_k_open();
+}
+
+/* You are in another place: who needs those banks, and are some of the views' slots lent to the dog or to who can be fought? */
+static void NewGuest(void)
+{
+    uint8_t i = PlaceNo(PLACE(shown));
+    uint8_t who = scene.talkers[i];
+    uint8_t lent = scene.lent[i];
+
+    NewFoe();
+    talker = who;
+    if(!who && (!lent || guest != DOG))
+        who = guest;
+    if(DOGS(shown))
+        who = DOG;
+    if(who == DOG)
+        lent = scene.dogSlots;
+    if(firstSlot && guest != DOG && packPlace != PLACE(shown)) {
+        CloseFoe();                          /* he had them, and isn't here any more */
+        packPlace = 255;
+    }
+    if(lent > firstSlot) {                   /* (the view shown is in none of those: StartLoad) */
+        if(loading && loadSlot < lent)
+            StopLoad();
+        for(i = 0; i < lent; i++)
+            slotView[i] = 0;
+        settled = 0;
+    }
+    firstSlot = lent;
+    Guest(who);
 }
 
 /* 512 bytes more of a file, to *to in `bank`. 1: it has come to the next bank, 2: that is all. */
@@ -910,7 +962,9 @@ static void MoreFoe(void)
         return;
     }
     r = MoreOf(FOE_FILE, scene.foeBank + foeBanks, &foeTo);
-    if(r & 1 && ++foeBanks == 1) {
+    if(r & 1 && ++foeBanks == scene.foeRoom)
+        foeBanks += scene.foeJump;
+    if(r & 1 && foeBanks == 1) {
         POKE(BANK_REG, scene.foeBank);
         memcpy(&pack, (void *)0xA000, sizeof pack);
         if(patrols)
@@ -1265,18 +1319,23 @@ static void Pose(const Cast *cast, uint8_t f, uint8_t first)
 
 /* Draw that into the hidden set, `depth` ahead and `lateral` to
  * the side of the view: no sprites if he is out of it. */
-static void DrawActor(uint16_t depth, int16_t lateral)
-{
-    uint16_t fw = pose.w;
-    uint16_t fh = pose.h;
-    uint16_t least;
-    uint16_t end = (fw << 8) - 1;            /* where a mirrored one starts */
-    uint32_t scale;
-    int16_t x, y, w, h;
-    uint8_t skip = 0;
-    uint8_t part, tall;
-    uint16_t at = set ? SETS_AT + SET_SIZE : SETS_AT;
+static uint16_t actorDepth;
+static int16_t actorAside, actorX, actorY, actorW, actorH;       /* (no width: he isn't seen) */
 
+#pragma code-name(push, "SEEN")
+static void Measure(void)        /* those of the picture on the screen, and how CopyFrame and ScaleColumn are to make it */
+{
+    static uint16_t fw, fh, least, end, depth;
+    static uint32_t scale;
+    static int16_t x, y, w, h;
+    static uint8_t skip, part;
+
+    fw = pose.w;
+    fh = pose.h;
+    end = (fw << 8) - 1;         /* where a mirrored one starts */
+    skip = 0;
+    depth = actorDepth;
+    actorW = 0;
     spriteCount = 0;
     top = 200;
     if(depth < NEAR || depth > FAR)
@@ -1300,7 +1359,7 @@ static void DrawActor(uint16_t depth, int16_t lateral)
     x = pose.x;
     if(mirror)
         x = 320 - x - fw;
-    x = 160 + Project(lateral - (160 - x), scale);
+    x = 160 + Project(actorAside - (160 - x), scale);
     y = 100 + Project(castHeight - 200 + view.height + (int16_t)pose.y, scale);
     w = (fw * scale) >> 16;
     h = (fh * scale) >> 16;
@@ -1348,6 +1407,30 @@ static void DrawActor(uint16_t depth, int16_t lateral)
         startXHi = 0;
         stepX = -stepX & 0x7FFF;
     }
+    actorDepth = depth;
+    actorX = x;
+    actorY = y;
+    actorW = w;
+    actorH = h;
+}
+#pragma code-name(pop)
+
+static void DrawActor(uint16_t depth, int16_t lateral)
+{
+    int16_t x, w;
+    uint8_t y, h, part, tall;
+    uint16_t at = set ? SETS_AT + SET_SIZE : SETS_AT;
+
+    actorDepth = depth;
+    actorAside = lateral;
+    InSeen(Measure);
+    if(!actorW)
+        return;
+    depth = actorDepth;
+    x = actorX;
+    y = (uint8_t)actorY;
+    w = actorW;
+    h = (uint8_t)actorH;
 
     PHASE(0)
     upBank = pose.bank;
@@ -1356,10 +1439,10 @@ static void DrawActor(uint16_t depth, int16_t lateral)
     PHASE(1)
 
     setEnd = at + SET_SIZE;
-    tall = (uint8_t)h & 63;      /* a column's sprites */
+    tall = h & 63;               /* a column's sprites */
     if(tall)
         tall = 8 << SizeFor(tall);
-    tall += (uint8_t)h & 0xC0;
+    tall += h & 0xC0;
     while(w > 0) {
         part = w > 64 ? 3 : SizeFor((uint8_t)w);
         if(setEnd - at < (uint16_t)tall << (part + 3)) {
@@ -1367,7 +1450,7 @@ static void DrawActor(uint16_t depth, int16_t lateral)
                 spriteCount = 0;
             break;
         }
-        at = Column(at, part, x, (uint8_t)y, (uint8_t)h, depth);
+        at = Column(at, part, x, y, h, depth);
         x += 64;
         w -= 64;
         if(mirror)
@@ -1937,7 +2020,7 @@ end:
 }
 
 /* ---- Talking to him. */
-#define TEXT_AT   0x7000u        /* $17000: 5 sprites of 2 KB with the words */
+#define TEXT_AT   0x7600u        /* $17600: 5 sprites of 2 KB with the words */
 #define HEAD_AT   0x2000u        /* $12000, one of the two heads' tiles, */
 #define HEAD_MAP  0xA000u        /* and its map */
 
@@ -2018,10 +2101,11 @@ static void UnGrey(void)
 }
 
 /* The two heads' maps: the tiles' numbers, and the empty one around. */
+#pragma code-name(push, "SEEN")
 static void HeadMaps(void)
 {
-    uint8_t b, r, c, in;
-    uint16_t n, tile;
+    static uint8_t b, r, c, in;
+    static uint16_t n, tile;
 
     for(b = 0; b < 2; b++) {
         VramAt(filmMaps[b] >> 7, (uint16_t)filmMaps[b] << 9);
@@ -2029,20 +2113,21 @@ static void HeadMaps(void)
         for(r = 0; r < 25; r++)
             for(c = 0; c < 64; c++) {
                 in = c >= headFirst[r] && c < headFirst[r] + headCount[r];
-                tile = in ? n++ : scene.headTiles;
+                tile = in ? n++ : headTiles;
                 POKE(VERA_DATA0, (uint8_t)tile);
                 POKE(VERA_DATA0, tile >> 8);
             }
         for(c = 0; c < 64; c++) {            /* (its edge shows) */
-            POKE(VERA_DATA0, (uint8_t)scene.headTiles);
-            POKE(VERA_DATA0, scene.headTiles >> 8);
+            POKE(VERA_DATA0, (uint8_t)headTiles);
+            POKE(VERA_DATA0, headTiles >> 8);
         }
         n = (uint16_t)(filmTiles[b] >> 2) << 11;
-        VramAt(filmTiles[b] >> 7, n + scene.headTiles * 32u);
+        VramAt(filmTiles[b] >> 7, n + headTiles * 32u);
         for(c = 0; c < 32; c++)
             POKE(VERA_DATA0, 0);
     }
 }
+#pragma code-name(pop)
 
 static void Words(uint8_t on)
 {
@@ -2068,22 +2153,25 @@ static void Hush(void)
     ringEnd = 0;
 }
 
-/* He says line `line`; `first`: his head isn't there yet. Space goes on to the next. */
+/* Number talkBy in the dialogue says line `line`; `first`: his head isn't there yet. Space goes on to the next. */
+static uint8_t talkBy;
+
 static void Say(uint8_t line, uint8_t first)
 {
-    static char name[] = "talk00.bin";
+    static char name[] = "t000s000.bin";
     static uint8_t holds[2];     /* the frame each of the two is */
     static uint8_t turn;         /* the hidden one */
-    uint8_t count, i, k, b, f;
+    uint8_t count, wait, i, k, b, f;
 
-    name[4] = '0' + line / 10;
-    name[5] = '0' + line % 10;
+    Digits(name + 1, talkBy);
+    Digits(name + 5, line);
     cbm_k_setlfs(2, 8, 2);
     cbm_k_setnam(name);
     cbm_k_open();
     if(!FirstSector(0xA000))
         goto end;
     count = PEEK(0xA000);
+    wait = PEEK(0xA001);
     voiceSize = PEEK(0xA002) | (uint16_t)PEEK(0xA003) << 8;
     VramAt(1, TEXT_AT);
     filmLeft = 5 * 2048;
@@ -2111,8 +2199,9 @@ static void Say(uint8_t line, uint8_t first)
         f = PEEK(0xA004 + i);
         if(holds[b] != f) {
             holds[b] = f;
-            srcBank = scene.headBanks[f];
-            srcPtr = (uint8_t *)scene.headAt[f];
+            POKE(BANK_REG, scene.headBank);
+            srcBank = scene.headBank + face.banks[f];
+            srcPtr = (uint8_t *)face.at[f];
             headMap = filmMaps[b] << 1;
             headMapHi = filmMaps[b] >> 7;
             VramAt(filmTiles[b] >> 7, (uint16_t)(filmTiles[b] >> 2) << 11);
@@ -2131,7 +2220,7 @@ static void Say(uint8_t line, uint8_t first)
             POKE(DC_VIDEO, PEEK(DC_VIDEO) | 0x20);
             filmLayer = 7;
             filmShown = filmDue = k + 1;
-            filmWait = 4;
+            filmWait = wait;
             filmOn = 1;
             if(voiceSize) {
                 tablePage = 0xBF;
@@ -2176,18 +2265,25 @@ static void Talk(void)
 {
     uint8_t i;
 
+    Guest(talkBy);
+    while(guestBanks != 255)
+        MoreGuest();
+    POKE(BANK_REG, scene.headBank);
+    if(face.magic != 0x48) {     /* (not all the files are there) */
+        linesIn = 0;
+        return;
+    }
     Grey();
     filmMaps[0] = filmMaps[2] = picture ? 0x08000 >> 9 : 0x11000 >> 9;       /* the hidden picture's */
     filmTiles[0] = filmTiles[2] = picture ? 0 : 0x9000 >> 11 << 2;
     filmMaps[1] = filmMaps[3] = (0x10000 + HEAD_MAP) >> 9;
     filmTiles[1] = filmTiles[3] = (0x10000 + HEAD_AT) >> 11 << 2;
-    for(i = 0; i < 25; i++) {
-        headFirst[i] = scene.headFirst[i];
-        headCount[i] = scene.headCount[i];
-    }
-    headTiles = scene.headTiles;
-    headTileBank = scene.headTileBank;
-    HeadMaps();
+    POKE(BANK_REG, scene.headBank);
+    memcpy(headFirst, face.first, 25);
+    memcpy(headCount, face.count, 25);
+    headTiles = face.tiles;
+    headTileBank = scene.headBank + face.tileBank;
+    InSeen(HeadMaps);
 
     for(i = 0; i < linesIn; i++)
         Say(lines[i], !i);
@@ -2282,8 +2378,8 @@ static void Frame(uint8_t i)     /* place i is the one chosen */
 static void Dress(void)
 {
     static const uint8_t order[5] = {LEGS, BODY_ON, HAND, HEAD_ON, ARM};
-    static char name[] = "worn00.bin";
-    static uint8_t i, n, r, c, x, y, skipped;
+    static char name[] = "worn000.bin";
+    static uint8_t i, n, r, c, x, y, left, skipped;
     static uint16_t to;
     static uint8_t *p;
 
@@ -2297,18 +2393,18 @@ static void Dress(void)
             n = scene.objects;   /* a bare one */
         else
             continue;
-        name[4] = '0' + n / 10;
-        name[5] = '0' + n % 10;
+        Digits(name + 4, n);
         POKE(BANK_REG, scene.voiceBank);
         p = (uint8_t *)0xA000;
         p[3] = 0;
         Load(name, 0, 0xA000);
         POKE(BANK_REG, scene.voiceBank);
+        left = p[0];
         n = p[2];
         r = p[3];
         y = p[1];
         for(p += 4; r; --r, ++y) {
-            x = PEEK(0xA000);
+            x = left;
             for(c = n; c; --c, ++x) {
                 if(c == n || !(x & 63)) {    /* the next sprite */
                     to = picture ? 0 : 0x9000;
@@ -2320,7 +2416,10 @@ static void Dress(void)
                     POKE(VERA_DATA0, *p);
                 else             /* only on to the next (cc65 leaves a PEEK out that is for nothing) */
                     skipped = PEEK(VERA_DATA0);
-                ++p;
+                if((uint8_t)((uint16_t)++p >> 8) == 0xC0) {
+                    p = (uint8_t *)0xA000;
+                    ++*(uint8_t *)BANK_REG;
+                }
             }
         }
     }
@@ -2356,7 +2455,7 @@ static uint8_t Satchel(void)     /* (its corner, or the right button, closes it 
         Place(i);
     for(i = 0; i < 6; i++)
         Sprite(SATCHEL_SPRITES + 26 + i, EIGHT | (BLOCK(0, picture ? 0 : 0x9000) + i * 128),
-               20 + (i & 1) * 64, 4 + (i >> 1) * 64, 0xF0, 1);
+               14 + (i & 1) * 64, 4 + (i >> 1) * 64, 0xF0, 1);
     inSatchel = 1;
     Held();
     Frame(at);
@@ -2493,15 +2592,6 @@ static uint8_t WriteGame(uint8_t i)          /* 0: it isn't there when read agai
     return act;
 }
 
-static uint8_t PlaceWord(uint8_t place)
-{
-    uint8_t i;
-
-    for(i = 0; i < MAX_PLACES - 1 && scene.location[i] != place; i++)
-        ;
-    return i;
-}
-
 enum { SAVE_WORD = 4, LOAD_WORD, BACK_WORD, QUIT_WORD, EMPTY_WORD, FAILED_WORD, DEAD_WORD, PLACE_WORDS };      /* of MENU.BIN, 1 KB each */
 #define ROWS_AT 28
 
@@ -2536,7 +2626,7 @@ static uint8_t Menu(void)
     for(i = 0; i < 4; i++) {
         Word(16 + i, i, 16, ROWS_AT + i * 32, 0);
         key = ReadGame(i);
-        Where(i, key ? PLACE_WORDS + PlaceWord(key) : EMPTY_WORD);
+        Where(i, key ? PLACE_WORDS + PlaceNo(key) : EMPTY_WORD);
     }
     if(dead) {
         Word(22, DEAD_WORD, 126, 8, 1);
@@ -2585,7 +2675,7 @@ static uint8_t Menu(void)
                 break;
         } else {
             held = hand;
-            Where(i, WriteGame(i) ? PLACE_WORDS + PlaceWord(PLACE(shown)) : FAILED_WORD);
+            Where(i, WriteGame(i) ? PLACE_WORDS + PlaceNo(PLACE(shown)) : FAILED_WORD);
             held = 0;
         }
     }
@@ -2683,18 +2773,27 @@ static void Do(uint16_t what)
     InRules(Begin);
     for(;;) {
         InRules(Step);
-        if(linesIn && (act != ACT_SAY || linesIn == sizeof lines))
+        if(linesIn && (act != ACT_SAY || linesIn == sizeof lines || speaker != talkBy))
             Talk();
         if(!act)
             break;
-        if(act == ACT_SAY)
+        if(act == ACT_SAY) {
+            if(to || filmsIn) {              /* that is where he says it */
+                if(changed & SOMEONE_ELSE)
+                    NewFoe();
+                Go(to ? to : shown);
+                to = 0;
+            }
+            talkBy = speaker;
             lines[linesIn++] = actN;
-        else if(act == ACT_GO)
+        } else if(act == ACT_GO)
             to = actTo;
         else if(filmsIn < sizeof films)
             films[filmsIn++] = actN;
     }
     running = 0;
+    if(talker)
+        Guest(talker);
     if(changed & SOMEONE_ELSE && (!to || PLACE(to) == PLACE(shown)))
         NewFoe();
     if(to || filmsIn || changed & (PICTURE | SOMEONE_ELSE))
@@ -2716,9 +2815,7 @@ static void NewFoe(void)         /* you are in another place */
     InBank(WhoIsHere);
     InRules(Useful);
     if(foe && packPlace != PLACE(shown)) {
-        if(foeOpen == 1)
-            cbm_k_close(FOE_FILE);
-        foeOpen = foeBanks = 0;
+        CloseFoe();
         packPlace = PLACE(shown);
         Tables();
     }
@@ -2850,14 +2947,15 @@ static uint8_t SetUp(void)
     }
     POKE(BANK_REG, scene.filmBank);          /* this, for OverIn() */
     memcpy((void *)OVER_AT, OVER, OVER_SIZE);
-    printf("\nloading the farmer...\n");
+    printf("\nloading...\n");
     POKE(BANK_REG, 1);
     Load("anim.bin", 0, 0xA000);
     POKE(BANK_REG, scene.soundBank);
     Load("sound.bin", 0, 0xA000);
-    if(scene.talks) {
+    guest = talker = scene.talkers[0];
+    if(guest) {
         POKE(BANK_REG, scene.headBank);
-        Load("head.bin", 0, 0xA000);
+        Load("head001.bin", 0, 0xA000);
     }
     if(scene.objects) {
         POKE(BANK_REG, scene.objectBank);
@@ -2877,7 +2975,6 @@ static uint8_t SetUp(void)
     StampTables();
     tableBank = scene.soundBank;
     loopBank = scene.loopBank;
-    printf("and the farm...\n");
     StartLoad(START_VIEW);
     while(loading)
         LoadMore();
@@ -2904,7 +3001,6 @@ static uint8_t SetUp(void)
     }
     Load("font.bin", 3, FONT);
     Load("pal.bin", 3, 0xFA00);
-    guest = HEAD;
     guestBanks = 255;
     POKE(VERA_CTRL, 0);
     POKE(DC_HSCALE, 64);

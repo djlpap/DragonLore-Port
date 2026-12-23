@@ -94,12 +94,11 @@ def serialize(s, d):
     return bytes(out)
 
 def item_names(smalleng):
-    """SMALLENG.BIN strings; item n (1-based) is names[4 + n - 1]."""
-    p = u16(smalleng, 0); names = []
-    while p + 2 <= len(smalleng):
-        n = u16(smalleng, p)
-        if n == 0 or n > 60: break
-        names.append(smalleng[p + 2:p + 2 + n].decode('latin1')); p += 2 + n
+    """SMALLENG.BIN: 8 bytes a string, the first two of them where it is; item n (1-based) is the 4 + nth."""
+    names = []
+    for e in range(0, u16(smalleng, 0) - 7, 8):
+        p = u16(smalleng, e); n = u16(smalleng, p)
+        names.append(smalleng[p + 2:p + 2 + n].decode('latin1'))
     return names[4:]
 
 if __name__ == '__main__':
