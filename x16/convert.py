@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""Turn Dragon Lore's farm and one walking character into files for the X16 test.
+"""Make the files of the X16 test from your own copy of Dragon Lore.
 
-    convert.py CAB1.KFG FARM0001.HNM TMP.GAM OUTDIR [SOUNDS]
+    python3 convert.py GAME [OUTDIR]
 
-Writes OUTDIR/PAL.BIN, FONT.BIN, ANIM.BIN, SOUND.BIN, VIEWS/*.BIN and scene.h. SOUNDS is a directory with
-FARM.SND, AMBI.BIN and the .VOC files AMBI.BIN names for the farm; what is missing stays silent. The
-doors' films go there too: CABAANI1 and CABAANI4, .HNM and .GLD, and the .VOC files the .GLD name. So does
-what he needs to talk: FARM0001.LIP, DRAGENG.BIN, FONT.SPR and VOXAF*.VOC and .PLS. They hold game data (your own
-copy's), so they stay out of the repository. Needs numpy.
+GAME is the game's first CD: its drive or folder, an image of it (.iso or .bin), its file DRAGON1, or a
+folder with files that came out of that. OUTDIR (build, if left out) then has all that the test needs:
+FARM.PRG, which holds none of the game, and PAL.BIN, FONT.BIN, SCENE.BIN, ANIM.BIN, SOUND.BIN, HEAD.BIN,
+TALK*.BIN, DOORIN.BIN, DOOROUT.BIN and VIEWS/*.BIN, which are made of it: they are yours, not to be shared.
+Without CAB1.KFG, FARM0001.HNM or TMP.GAM there is no test; of the rest, what is missing is left out.
+Needs numpy.
 
 Both the pictures and the character are cut into 8x8 tiles of 4 bits a pixel, 0 and 15 colours, each
 tile choosing one of a few sets of 15: half the size of 8 bits, and hardly to be told from it.
 
+SCENE.BIN  the numbers the program needs about all this: main.c's `scene`.
 PAL.BIN    colours 0-63, the counter's and the character's, as VERA has them (12 bits: the PC's have 18).
 ANIM.BIN   for RAM banks 1 up: his walk in 8 directions. A frame starts on a page: 23 rows of 18 tile
            numbers (0 is empty), how many of its tiles use each of the 8 sets, then at 448 the tiles in
@@ -34,15 +36,20 @@ VIEWS      one file a view, V001.BIN up, for a run of RAM banks. The picture wit
 """
 import concurrent.futures
 import os
+import shutil
 import struct
 import sys
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")     # a process a view is enough
-import numpy as np   # noqa: E402
+try:
+    import numpy as np   # noqa: E402
+except ImportError:
+    sys.exit('This needs numpy: python3 -m pip install numpy   (on Windows: py -m pip install numpy)')
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'tools'))
 import actors, ambience, combat, cryo, dialogue, hnm4, world   # noqa: E402
+from game import Game   # noqa: E402
 
 START = 81                   # the view it opens on (1-based)
 TYPE = 8                     # the farmer
@@ -56,6 +63,8 @@ SETS = 8                     # of 15 colours, for the character
 PALETTES, FIRST_PALETTE = 12, 4   # VERA's, for a view
 MAP_W, MAP_H, HEADER = 18, 23, 448
 MAX_ITEMS = 48
+VERSION = 1                  # of SCENE.BIN: main.c has it too
+MAX_FRAMES, MAX_HEADS, MAX_LINES = 136, 45, 16
 RATE = 48828.125 * 29 / 128  # samples a second (sound.s has the 29)
 LOOP = 44                    # seconds of the farm's sounds, at least: enough for all of them to be heard
 DOORS = {2: 119, 3: 66}      # the views they lead to (VARIABLE.POR): into the cabin (locked, when the
@@ -245,19 +254,15 @@ def samples(voc, length=None):
     return np.interp(np.arange(n) * len(a) / n, np.arange(len(a)), a)
 
 
-def background(sounds, gam_file):
+def background(game, places):
     """The farm's sounds as the game would throw its dice for them, in a loop without a seam."""
-    path = lambda name: os.path.join(sounds or '', name)
-    if not sounds or not os.path.exists(path('AMBI.BIN')):
-        print('no AMBI.BIN: no background sounds')
+    ambi = game.read('AMBI.BIN')
+    if not ambi:
         return np.zeros(256)
-    places = world.parse(open(gam_file, 'rb').read())['locations']
     here = [n.split('.')[0].upper() for n in places].index('CAB1')
-    farm = ambience.parse(open(path('AMBI.BIN'), 'rb').read())[here]
-    files = {i + 1: open(path(n), 'rb').read() for i, n in enumerate(farm['names']) if n and os.path.exists(path(n))}
-    missing = [n for n in farm['names'] if n and not os.path.exists(path(n))]
-    if missing:
-        print('missing, so silent:', ', '.join(missing))
+    farm = ambience.parse(ambi)[here]
+    files = {i + 1: game.read('SD\\' + n) for i, n in enumerate(farm['names']) if n}
+    files = {i: f for i, f in files.items() if f}
     if not files:
         return np.zeros(256)
     drone = farm['channels'][2]['entries'][0][0]         # the one that plays over and over
@@ -307,11 +312,11 @@ def background(sounds, gam_file):
     return out
 
 
-def film(name):
+def film(hnm):
     """A film as the X16 has it: 160 x 96, one set of palettes for all of it. VERA shows it with
     pixels 4 wide and 400 / 96.875 high."""
     small = []
-    for pal, px in hnm4.Hnm4(open(name, 'rb').read()).frames():
+    for pal, px in hnm4.Hnm4(hnm).frames():
         rgb = np.zeros((256, 3))
         for i, c in pal.items():
             rgb[i] = c
@@ -349,23 +354,22 @@ def film(name):
     return bytes(out)
 
 
-def film_sound(sounds, name):
+def film_sound(game, name):
     """What its .GLD plays: on each track a sound cuts off the last."""
-    path = lambda n: os.path.join(sounds or '', n)
-    if not sounds or not os.path.exists(path(name + '.GLD')):
+    gld = game.read(f'A4\\{name}.GLD')
+    if not gld:
         return b''
-    gld = cryo.read_gld(open(path(name + '.GLD'), 'rb').read())
+    gld = cryo.read_gld(gld)
     each = RATE / gld['rate']
     out = np.zeros(int(gld['frames'] * each) // 256 * 256)
     for track in gld['tracks']:
         for i, (frame, sound, volume) in enumerate(track):
-            voc = path(gld['names'][sound - 1])
-            if not os.path.exists(voc):
-                print('missing, so silent:', gld['names'][sound - 1])
+            voc = game.read('SD\\' + gld['names'][sound - 1])
+            if not voc:
                 continue
             at = int(frame * each)
             end = int(track[i + 1][0] * each) if i + 1 < len(track) else len(out)
-            a = samples(open(voc, 'rb').read())[:end - at] * volume / 127
+            a = samples(voc)[:end - at] * volume / 127
             out[at:at + len(a)] += a
     out[-256:] *= np.linspace(1, 0, 256)     # it stops with the film
     return signed(out)
@@ -418,33 +422,32 @@ def subtitle(text, spr):
     return b''.join(nibbles(a[:, x:x + 64]).tobytes() for x in range(0, W, 64))
 
 
-def pack_head(sounds, gam_file, colours):
+def pack_head(game, gam, colours):
     """(HEAD.BIN's data, the bank its tiles start in, [(bank, page, 128s) of a frame], each row's first
     column and how many, the tiles in a frame, {line: its file}): None if anything is missing.
 
     A frame has a tile for each place of the head's outline, all frames alike, row after row. For
     each: the low bytes of their numbers, then the high ones (5 bits) + 32 x the palette, 1-3."""
-    path = lambda n: os.path.join(sounds or '', n)
-    lack = [n for n in ('FARM0001.LIP', 'DRAGENG.BIN', 'FONT.SPR') if not os.path.exists(path(n))]
-    if not sounds or lack:
-        print('no', ', '.join(lack) or 'SOUNDS', '- so he does not talk')
+    needs = [game.read(n) for n in ('LP\\FARM0001.LIP', 'DRAGENG.BIN', 'FONT.SPR')]
+    if None in needs:
+        print('so he does not talk')
         return None
-    game = world.parse(open(gam_file, 'rb').read())
-    entry = struct.unpack('<12H', game['heads'][FARMER - 1][17:41])
+    lip, words, spr = needs
+    entry = struct.unpack('<12H', gam['heads'][FARMER - 1][17:41])
     table = list(zip(entry[0::2], entry[1::2]))
-    spr = cryo.Spr(open(path('FONT.SPR'), 'rb').read())
+    spr = cryo.Spr(spr)
     said = {}
-    for n, line in enumerate(dialogue.parse(open(path('DRAGENG.BIN'), 'rb').read())[FARMER - 1][:LINES], 1):
-        name = game['voices'][line['voice'] - 1].split('.')[0]
+    for n, line in enumerate(dialogue.parse(words)[FARMER - 1][:LINES], 1):
+        name = gam['voices'][line['voice'] - 1].split('.')[0]
         if not any(n in t for t in TALKS):
             continue
-        if not (os.path.exists(path(name + '.VOC')) and os.path.exists(path(name + '.PLS'))):
-            print('no', name, '- so he does not talk')
+        voc, pls = game.read(f'LE\\{name}.VOC'), game.read(f'LE\\{name}.PLS')
+        if not (voc and pls):
+            print('so he does not talk')
             return None
-        said[n] = (lip_frames(open(path(name + '.PLS'), 'rb').read(), table), line['text'],
-                   signed(samples(open(path(name + '.VOC'), 'rb').read())))
+        said[n] = lip_frames(pls, table), line['text'], signed(samples(voc))
 
-    hnm = cryo.Hnm(open(path('FARM0001.LIP'), 'rb').read())
+    hnm = cryo.Hnm(lip)
     needed = sorted({f for frames, _, _ in said.values() for f in frames})
     full = []
     for f in needed:
@@ -514,16 +517,15 @@ def signed(a):
     return np.clip(np.round(a), -127, 127).astype(np.int8).tobytes()
 
 
-def pack_sound(sounds, gam_file):
+def pack_sound(game, gam):
     """(SOUND.BIN's data, his steps: [(frame, bank from its first, page, blocks of 128)], the films'
     [(bank, page, blocks)], the loop's bank and length)."""
     data = bytearray(b''.join(signed(np.arange(256).astype(np.uint8).astype(np.int8).astype(float) * v / 127)
                               for v in range(3, 128, 4)))
     steps = []
-    bank_file = os.path.join(sounds or '', 'FARM.SND')
-    if sounds and os.path.exists(bank_file):
-        bank = open(bank_file, 'rb').read()
-        walk = world.parse(open(gam_file, 'rb').read())['monster_animations'][TYPE - 1][0]
+    bank = game.read('SD\\FARM.SND')
+    if bank:
+        walk = gam['monster_animations'][TYPE - 1][0]
         for cue in walk:         # a frame, how many sounds to choose from (the game plays the first), them
             k = 2 + 8 * (cue[2] - 1)
             at, size = struct.unpack_from('<II', bank, k)
@@ -532,23 +534,21 @@ def pack_sound(sounds, gam_file):
             steps.append((cue[0], len(data) // BANK, 0xA0 + len(data) % BANK // 256, len(a) // 128))
             assert len(a) // 128 < 256
             data += a
-    else:
-        print('no FARM.SND: his steps are silent')
     films = []
     for _, name in FILMS:
-        a = film_sound(sounds, name)
+        a = film_sound(game, name)
         films.append((len(data) // BANK, 0xA0 + len(data) % BANK // 256, len(a) // 128))
         data += a
     data += bytes(-len(data) % BANK)
-    loop = signed(background(sounds, gam_file))
+    loop = signed(background(game, gam['locations']))
     first = len(data) // BANK
     return bytes(data) + loop, steps or [(255, 0, 0xA0, 0)], films, first, len(loop)
 
 
-def character(hnm_file, gam_file):
+def character(hnm, gam):
     """(frames of the 8 directions, frames in one, speed, colours)."""
-    hnm = cryo.Hnm(open(hnm_file, 'rb').read())
-    rec = world.parse(open(gam_file, 'rb').read())['monster_types'][TYPE - 1]
+    hnm = cryo.Hnm(hnm)
+    rec = gam['monster_types'][TYPE - 1]
     frames = []
     count = 0
     for d in range(8):
@@ -644,8 +644,13 @@ def vera(colours):
     return bytes(out)
 
 
-def view_file(kfg_file, n):
-    kfg = cryo.Kfg(open(kfg_file, 'rb').read())
+def open_place(data):
+    global place
+    place = cryo.Kfg(data)
+
+
+def view_file(n):
+    kfg = place
     pal, bg, overlays = picture(kfg, n)
     _, scale = actors.read_paths(kfg)
     x, z, height, facing = actors.cameras(kfg, scale)[n - 1]
@@ -671,8 +676,7 @@ def view_file(kfg_file, n):
     return picture_tiles.ljust(PICTURE * BANK, b'\0') + masks
 
 
-def reachable(kfg_file):
-    kfg = cryo.Kfg(open(kfg_file, 'rb').read())
+def reachable(kfg):
     seen, todo = {START}, [START]
     while todo:
         for to in exits(kfg, todo.pop()):
@@ -698,80 +702,118 @@ def font():
     return bytes(out)
 
 
-def write_head(f, head, bank, voice_bank):
-    array = lambda kind, name, values: f.write(f'static const {kind} {name}[] = {{' + ','.join(map(str, values)) + '};\n')
-    f.write(f'#define TALKS {len(TALKS) if head else 0}\n#define HEAD_BANK {bank}\n')
-    f.write(f'#define VOICE_BANK {voice_bank}\n#define VOICE_BANKS {VOICE_BANKS}\n')
-    _, tile_bank, at, first, count, places, _ = head or (0, 0, [(0, 0, 0)], [0], [0], 0, 0)
-    f.write(f'#define HEAD_TILE_BANK {bank + tile_bank}\n#define HEAD_TILES {places}\n')
-    array('uint8_t', 'headBanks', [bank + a[0] for a in at])
-    array('uint16_t', 'headAt', [f'0x{a[1] << 8 | a[2]:04X}u' for a in at])
-    f.write('const uint8_t headFirst[] = {' + ','.join(map(str, first)) + '}, headCount[] = {' + ','.join(map(str, count)) + '};\n')
-    array('uint8_t', 'talkLines', [n for t in TALKS for n in t])
-    array('uint8_t', 'talkCount', [len(t) for t in TALKS])
+def scene(**n):
+    """SCENE.BIN: main.c's `scene`, in its order."""
+    out = bytearray(b'DL' + struct.pack('<H', VERSION))
+    b = lambda *names: out.extend(bytes(n[k] for k in names))
+    h = lambda *names: out.extend(b''.join(struct.pack('<H', n[k] & 0xFFFF) for k in names))
+
+    def array(kind, values, size):
+        assert len(values) <= size
+        out.extend(b''.join(struct.pack(kind, v) for v in [*values] + [0] * (size - len(values))))
+    b('frames', 'speed', 'height', 'start', 'slot_bank', 'slot_banks', 'slots', 'sound_bank', 'loop_bank', 'loop_end_bank')
+    h('loop_end')
+    b('film_bank', 'head_bank', 'voice_bank', 'head_tile_bank')
+    h('head_tiles')
+    b('indoors_first', 'indoors_last', 'legs', 'steps', 'talks')
+    for name in ('step_frame', 'step_banks', 'step_pages', 'step_size'):
+        array('<B', n[name], 4)
+    array('<B', n['film_banks'], 2)
+    array('<B', n['film_pages'], 2)
+    array('<H', n['film_size'], 2)
+    array('<B', n['leg_state'], 8)
+    array('<h', n['leg_x'], 8)
+    array('<h', n['leg_z'], 8)
+    h('start_x', 'start_z')
+    array('<B', n['talk_lines'], MAX_LINES)
+    array('<B', n['talk_count'], MAX_LINES)
+    array('<B', n['head_first'], 25)
+    array('<B', n['head_count'], 25)
+    array('<B', n['head_banks'], MAX_HEADS)
+    array('<H', n['head_at'], MAX_HEADS)
+    array('<B', sum(n['sets'], []), SETS * 16)
+    for i in range(6):           # bank, page, x, y, width, height
+        array('<B', [t[i] for t in n['table']], MAX_FRAMES)
+    return bytes(out)
 
 
 def main():
-    kfg_file, hnm_file, gam_file, out = sys.argv[1:5]
-    sounds = sys.argv[5] if len(sys.argv) > 5 else None
+    if len(sys.argv) not in (2, 3) or sys.argv[1] in ('-h', '--help'):
+        sys.exit(__doc__.split('\n\nBoth ')[0])
+    out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, 'build')
+    try:
+        game = Game(sys.argv[1])
+    except OSError as e:
+        sys.exit(f'{sys.argv[1]}: {e.strerror or e}')
+    kfg_data, hnm, gam = [game.read(n) for n in ('CAB1.KFG', 'MO\\FARM0001.HNM', 'TMP.GAM')]
+    if not (kfg_data and hnm and gam):
+        sys.exit("That doesn't look like Dragon Lore's first CD: it should have the file DRAGON1.")
+    gam = world.parse(gam)
     os.makedirs(os.path.join(out, 'VIEWS'), exist_ok=True)
-    save = lambda name, data: open(os.path.join(out, name), 'wb').write(data)
-    frames, count, speed, colours = character(hnm_file, gam_file)
+
+    def save(name, data):
+        with open(os.path.join(out, name), 'wb') as f:
+            f.write(data)
+    print('The farmer...', flush=True)
+    frames, count, speed, colours = character(hnm, gam)
     anim, at, sets = pack_character(frames, colours)
     save('ANIM.BIN', anim)
-    sound, steps, films, loop, loop_size = pack_sound(sounds, gam_file)
-    save('SOUND.BIN', sound)
-    for file, name in FILMS:
-        name = os.path.join(sounds or '', name + '.HNM')
-        if sounds and os.path.exists(name):
-            save(file, film(name))
-        else:
-            print('no', os.path.basename(name) + ':', 'that way through the door is a cut')
     save('PAL.BIN', vera(colours[:64]))
     save('FONT.BIN', font())
-    head = pack_head(sounds, gam_file, colours)
+    print('Sounds...', flush=True)
+    sound, steps, films, loop, loop_size = pack_sound(game, gam)
+    save('SOUND.BIN', sound)
+    print("The door's films...", flush=True)
+    for file, name in FILMS:
+        data = game.read(f'A4\\{name}.HNM')
+        if data:
+            save(file, film(data))
+    print('What he says...', flush=True)
+    head = pack_head(game, gam, colours)
     if head:
         save('HEAD.BIN', head[0])
         for n, data in head[6].items():
             save(f'TALK{n:02}.BIN', data)
-    views = reachable(kfg_file)
+
+    views = reachable(cryo.Kfg(kfg_data))
     sizes = []
-    with concurrent.futures.ProcessPoolExecutor() as pool:
-        for n, data in zip(views, pool.map(view_file, [kfg_file] * len(views), views)):
+    with concurrent.futures.ProcessPoolExecutor(initializer=open_place, initargs=(kfg_data,)) as pool:
+        for n, data in zip(views, pool.map(view_file, views)):
             save(f'VIEWS/V{n:03}.BIN', data)
             sizes.append(len(data))
+            print(f'\rThe farm: view {len(sizes)} of {len(views)}', end='', flush=True)
+    print()
     sound_bank = 1 + -(-len(anim) // BANK)
     first = sound_bank + -(-len(sound) // BANK) + 1      # (one for a film's or a line's first sector)
-    film_bank, head_bank = first - 1, first
+    head_bank = first
     if head:
         first += -(-len(head[0]) // BANK) + VOICE_BANKS
     banks = -(-max(sizes) // BANK)
-    slots = (256 - first) // banks
+    slots = min(20, (256 - first) // banks)
     assert slots >= 6, 'a view, its four neighbours and one to replace must fit'
-    table = [a + f[:4] for a, f in zip(at, frames)]
-    col = lambda i: ','.join(str(t[i]) for t in table)
-    with open(os.path.join(out, 'scene.h'), 'w') as f:
-        f.write('/* made by convert.py */\n')
-        f.write(f'#define FRAMES {count}   /* a direction */\n#define SPEED {speed}\n#define ACTOR_HEIGHT {HEIGHT}\n')
-        f.write(f'#define START_VIEW {START}\n#define SLOT_BANK {first}\n#define SLOT_BANKS {banks}\n#define SLOTS {slots}\n')
-        end = loop_size % BANK
-        f.write(f'#define SOUND_BANK {sound_bank}\n#define LOOP_BANK {sound_bank + loop}\n#define STEPS {len(steps)}\n')
-        f.write(f'#define LOOP_END_BANK {sound_bank + loop + loop_size // BANK}\n#define LOOP_END {0xA000 + end}u\n')
-        f.write(f'#define FILM_BANK {film_bank}\n')
-        write_head(f, head, head_bank, first - VOICE_BANKS)
-        for i, n in enumerate(('uint8_t filmBanks', 'uint8_t filmPages', 'uint16_t filmSize')):
-            f.write(f'static const {n}[] = {{' + ','.join(str(t[i]) for t in films) + '};\n')
-        for i, n in enumerate(('stepFrame', 'stepBanks', 'stepPages', 'stepSize')):
-            f.write(f'static const uint8_t {n}[] = {{' + ','.join(str(t[i]) for t in steps) + '};\n')
-        f.write(f'#define MAX_ITEMS {MAX_ITEMS}\n#define LEGS {len(ROUND)}\n#define INDOORS(v) ((v) >= {INDOORS[0]} && (v) <= {INDOORS[1]})\n#define START_X {ROUND[0][0]}\n#define START_Z {ROUND[0][1]}\n')
-        for i, n in enumerate(('frameBank', 'framePage', 'frameX', 'frameY', 'frameW', 'frameH')):
-            f.write(f'static const uint8_t {n}[] = {{{col(i)}}};\n')
-        f.write(f'static const uint8_t sets[{SETS}][16] = {{' + ','.join('{' + ','.join(map(str, p)) + '}' for p in sets) + '};\n')
-        f.write('static const uint8_t legState[] = {' + ','.join(str(g[0]) for g in legs()) + '};\n')
-        f.write('static const int16_t legX[] = {' + ','.join(str(g[1]) for g in legs()) + '};\n')
-        f.write('static const int16_t legZ[] = {' + ','.join(str(g[2]) for g in legs()) + '};\n')
-    print(f'{len(table)} frames, {len(anim) // 1024} KB; {len(sound) // 1024} KB of sound; {len(views)} views, {sum(sizes) // 1024} KB, '
-          f'{banks} banks each, {slots} in memory at a time')
+    _, tile_bank, head_at, head_first, head_count, places, _ = head or (0, 0, [], [], [], 0, 0)
+    save('SCENE.BIN', scene(
+        frames=count, speed=speed, height=HEIGHT, start=START, slot_bank=first, slot_banks=banks, slots=slots,
+        sound_bank=sound_bank, loop_bank=sound_bank + loop, loop_end_bank=sound_bank + loop + loop_size // BANK,
+        loop_end=0xA000 + loop_size % BANK, film_bank=head_bank - 1, head_bank=head_bank, voice_bank=first - VOICE_BANKS,
+        head_tile_bank=head_bank + tile_bank, head_tiles=places, indoors_first=INDOORS[0], indoors_last=INDOORS[1],
+        legs=len(ROUND), steps=len(steps), talks=len(TALKS) if head else 0,
+        step_frame=[t[0] for t in steps], step_banks=[t[1] for t in steps], step_pages=[t[2] for t in steps],
+        step_size=[t[3] for t in steps], film_banks=[t[0] for t in films], film_pages=[t[1] for t in films],
+        film_size=[t[2] for t in films], leg_state=[g[0] for g in legs()], leg_x=[g[1] for g in legs()],
+        leg_z=[g[2] for g in legs()], start_x=ROUND[0][0], start_z=ROUND[0][1],
+        talk_lines=[n for t in TALKS for n in t], talk_count=[len(t) for t in TALKS],
+        head_first=head_first, head_count=head_count, head_banks=[head_bank + a[0] for a in head_at],
+        head_at=[a[1] << 8 | a[2] for a in head_at], sets=sets, table=[a + f[:4] for a, f in zip(at, frames)]))
+    program = os.path.join(HERE, 'FARM.PRG')
+    if os.path.exists(program):
+        if os.path.abspath(out) != HERE:
+            shutil.copy(program, out)
+    else:
+        print('There is no FARM.PRG here: make it with cc65 ("make"), and put it with the rest.')
+    if game.missing:
+        print('Not there, so left out:', ', '.join(game.missing))
+    print(f'Done: {len(views)} views, {slots} of them in memory at a time. It is all in {os.path.abspath(out)}')
 
 
 if __name__ == '__main__':

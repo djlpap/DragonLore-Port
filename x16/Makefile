@@ -1,20 +1,19 @@
-# The X16 test. Needs cc65 and Python 3, and your own game files:
-#   make KFG=.../CAB1.KFG HNM=.../MO/FARM0001.HNM GAM=.../TMP.GAM SOUNDS=.../SOUNDS
+# The X16 test: "make" builds FARM.PRG (it needs cc65), "make GAME=/path/to/the/CD" also the files
+# it needs, of your own copy of the game (Python 3 with numpy), all into OUT.
 CL65 ?= cl65
 PYTHON ?= python3
 OUT ?= build
-CFLAGS = -t cx16 -Oirs -I $(OUT)
+CFLAGS = -t cx16 -Oirs
 
-all: $(OUT)/FARM.PRG
-
-$(OUT)/scene.h: convert.py
-	$(PYTHON) convert.py $(KFG) $(HNM) $(GAM) $(OUT) $(SOUNDS)
-
-$(OUT)/FARM.PRG: main.c test.h fx.s sound.s $(OUT)/scene.h
+FARM.PRG: main.c test.h fx.s sound.s
 	$(CL65) $(CFLAGS) $(FLAGS) -o $@ main.c fx.s sound.s
 	rm -f main.o fx.o sound.o
 
-clean:
-	rm -rf $(OUT)
+ifdef GAME
+files: FARM.PRG
+	$(PYTHON) convert.py "$(GAME)" "$(OUT)"
 
-.PHONY: all clean
+.DEFAULT_GOAL := files
+endif
+
+.PHONY: files

@@ -13,7 +13,7 @@
  *   4. in the vertical blank the sprites are swapped, and the picture if you moved.
  *
  * All his frames stay in RAM. Views come from the SD card, and the RAM left over
- * holds SLOTS of them: the one shown, and in the time left between the farmer's
+ * holds as many as fit: the one shown, and in the time left between the farmer's
  * steps, the ones you could go to next, then those next to them.
  *
  * Through the cabin's door there is a film, 160 x 96 at 15 pictures a second,
@@ -35,7 +35,6 @@
 #include <stdio.h>
 #include <time.h>
 
-#include "scene.h"
 
 #define POKE(a, v) (*(volatile uint8_t *)(a) = (v))
 #define PEEK(a)    (*(volatile uint8_t *)(a))
@@ -56,6 +55,46 @@
 #define L0_CONFIG  0x9F2D
 #define L0_MAP     0x9F2E
 #define L0_TILE    0x9F2F
+
+/* ---- What convert.py's SCENE.BIN says of all the other files. scene() there has the same. */
+#define VERSION     1
+#define MAX_FRAMES  136
+#define MAX_HEADS   45
+#define MAX_LINES   16
+#define MAX_SLOTS   20
+#define MAX_ITEMS   48
+#define VOICE_BANKS 4
+
+static struct {
+    char magic[2];               /* "DL" */
+    uint16_t version;
+    uint8_t frames;              /* of the farmer's, a direction */
+    uint8_t speed, height;
+    uint8_t startView;
+    uint8_t slotBank, slotBanks, slots;
+    uint8_t soundBank, loopBank, loopEndBank;
+    uint16_t loopEnd;
+    uint8_t filmBank, headBank, voiceBank, headTileBank;
+    uint16_t headTiles;          /* in a frame of his head */
+    uint8_t indoorsFirst, indoorsLast;
+    uint8_t legs, steps, talks;
+    uint8_t stepFrame[4], stepBanks[4], stepPages[4], stepSize[4];
+    uint8_t filmBanks[2], filmPages[2];
+    uint16_t filmSize[2];
+    uint8_t legState[8];
+    int16_t legX[8], legZ[8];
+    int16_t startX, startZ;
+    uint8_t talkLines[MAX_LINES], talkCount[MAX_LINES];
+    uint8_t headFirst[25], headCount[25];
+    uint8_t headBanks[MAX_HEADS];
+    uint16_t headAt[MAX_HEADS];
+    uint8_t sets[8][16];
+    uint8_t frameBank[MAX_FRAMES], framePage[MAX_FRAMES], frameX[MAX_FRAMES], frameY[MAX_FRAMES];
+    uint8_t frameW[MAX_FRAMES], frameH[MAX_FRAMES];
+} scene;
+
+#define INDOORS(v) ((v) >= scene.indoorsFirst && (v) <= scene.indoorsLast)
+uint8_t headFirst[25], headCount[25];        /* (for fx.s) */
 
 #define FOCAL 220                /* the depth a frame is drawn 1:1 at */
 #define NEAR  110                /* nearer, he would not fit the sprites */
@@ -139,8 +178,8 @@ static struct {
 #define RECORD_BANK 4            /* the bank of a view that it is in, and the map and colours */
 #define RECORD_EXITS 7           /* where in it exits[] is */
 
-static uint8_t slotView[SLOTS];  /* 0: empty */
-static uint16_t slotUsed[SLOTS];
+static uint8_t slotView[MAX_SLOTS];  /* 0: empty */
+static uint16_t slotUsed[MAX_SLOTS];
 static uint16_t uses;
 static uint8_t shown;            /* view */
 static uint8_t loading;          /* view being read, 0 none */
@@ -148,12 +187,12 @@ static uint8_t loadSlot, loadBank;
 static uint8_t picture;          /* which of VERA's two is shown */
 static uint8_t moved;            /* the other is to be */
 static uint8_t settled;          /* all the views worth reading ahead are here */
-static uint8_t want[SLOTS];      /* those, the ones next to this first */
+static uint8_t want[MAX_SLOTS];      /* those, the ones next to this first */
 static uint8_t wants;
 static uint8_t lastWay = LEFT;
 
 /* ---- The farmer. */
-static int16_t actorX = START_X, actorZ = START_Z;
+static int16_t actorX, actorZ;
 static uint8_t leg, frame;
 
 uint8_t sprites[BODY_SPRITES * 8];
@@ -201,7 +240,7 @@ static void VramAt(uint8_t bank, uint16_t addr)
 static uint8_t SlotOf(uint8_t v)
 {
     uint8_t i;
-    for(i = 0; i < SLOTS; i++)
+    for(i = 0; i < scene.slots; i++)
         if(slotView[i] == v)
             return i;
     return 0xFF;
@@ -218,7 +257,7 @@ static uint8_t Wanted(uint8_t v)
 
 static void Want(uint8_t v)
 {
-    if(v && wants < SLOTS - 1 && !Wanted(v))     /* (one is always free to replace) */
+    if(v && wants < scene.slots - 1 && !Wanted(v))     /* (one is always free to replace) */
         want[wants++] = v;
 }
 
@@ -240,7 +279,7 @@ static void MakeWants(void)
         slot = SlotOf(want[i]);
         if(slot == 0xFF)
             continue;
-        POKE(BANK_REG, SLOT_BANK + slot * SLOT_BANKS + RECORD_BANK);
+        POKE(BANK_REG, scene.slotBank + slot * scene.slotBanks + RECORD_BANK);
         for(k = 0; k < 4; k++)
             exits[k] = RECORD[RECORD_EXITS + k];
         for(k = 0; k < 4; k++)
@@ -255,7 +294,7 @@ static void StartLoad(uint8_t v)
     uint8_t i;
     uint8_t best = 0xFF;
 
-    for(i = 0; i < SLOTS; i++) {
+    for(i = 0; i < scene.slots; i++) {
         if(slotView[i] && Wanted(slotView[i]))
             continue;
         if(best == 0xFF || !slotView[i] || (slotView[best] && slotUsed[i] < slotUsed[best]))
@@ -263,7 +302,7 @@ static void StartLoad(uint8_t v)
     }
     slotView[best] = 0;
     loadSlot = best;
-    loadBank = SLOT_BANK + best * SLOT_BANKS;
+    loadBank = scene.slotBank + best * scene.slotBanks;
     chunkTo = (uint8_t *)0xA000;
     name[7] = '0' + v / 100;
     name[8] = '0' + v / 10 % 10;
@@ -299,7 +338,7 @@ static void LoadMore(void)
         ++loadBank;
     }
     if(end || !n) {
-        if(loadBank >= SLOT_BANK + loadSlot * SLOT_BANKS + RECORD_BANK) {
+        if(loadBank >= scene.slotBank + loadSlot * scene.slotBanks + RECORD_BANK) {
             slotView[loadSlot] = loading;    /* (else the file is not there) */
             slotUsed[loadSlot] = uses;
         }
@@ -349,7 +388,7 @@ static void GoTo(uint8_t v)
     shown = v;
     slotUsed[slot] = ++uses;
 
-    first = SLOT_BANK + slot * SLOT_BANKS;
+    first = scene.slotBank + slot * scene.slotBanks;
     VramAt(0, picture ? 0 : 0x9000);
     upBank = first;              /* 500 x 64 bytes */
     upPage = 0;
@@ -497,10 +536,10 @@ static void DrawActor(uint16_t depth, int16_t lateral, uint8_t f)
     if(depth < NEAR || depth > FAR)
         return;
     scale = ((uint32_t)FOCAL << 16) / depth + 1;
-    x = 160 + Project(lateral - (160 - (int16_t)frameX[f]), scale);
-    y = 100 + Project(ACTOR_HEIGHT - 200 + view.height + (int16_t)frameY[f], scale);
-    w = (frameW[f] * scale) >> 16;
-    h = (frameH[f] * scale) >> 16;
+    x = 160 + Project(lateral - (160 - (int16_t)scene.frameX[f]), scale);
+    y = 100 + Project(scene.height - 200 + view.height + (int16_t)scene.frameY[f], scale);
+    w = (scene.frameW[f] * scale) >> 16;
+    h = (scene.frameH[f] * scale) >> 16;
     if(x >= 320 || x + w <= 0 || y >= 200 || y < 0)
         return;
     if(y + h > 200)
@@ -528,8 +567,8 @@ static void DrawActor(uint16_t depth, int16_t lateral, uint8_t f)
     }
 
     PHASE(0)
-    upBank = frameBank[f];
-    upPage = framePage[f];
+    upBank = scene.frameBank[f];
+    upPage = scene.framePage[f];
     CopyFrame();
     PHASE(1)
 
@@ -554,18 +593,18 @@ static const int8_t stepsZ[8] = {1, 1, 0, -1, -1, -1, 0, 1};
 
 static void Walk(void)
 {
-    uint8_t s = legState[leg];
+    uint8_t s = scene.legState[leg];
     int8_t dx = stepsX[s];
     int8_t dz = stepsZ[s];
-    int16_t tx = legX[leg];
-    int16_t tz = legZ[leg];
+    int16_t tx = scene.legX[leg];
+    int16_t tz = scene.legZ[leg];
 
-    if(++frame >= FRAMES)
+    if(++frame >= scene.frames)
         frame = 0;
-    if(dx > 0) actorX += SPEED; else if(dx) actorX -= SPEED;
-    if(dz > 0) actorZ += SPEED; else if(dz) actorZ -= SPEED;
+    if(dx > 0) actorX += scene.speed; else if(dx) actorX -= scene.speed;
+    if(dz > 0) actorZ += scene.speed; else if(dz) actorZ -= scene.speed;
     if((!dx || (dx > 0 ? actorX >= tx : actorX <= tx)) && (!dz || (dz > 0 ? actorZ >= tz : actorZ <= tz)))
-        if(++leg >= LEGS)
+        if(++leg >= scene.legs)
             leg = 0;
 }
 
@@ -576,8 +615,8 @@ static void Steps(void)
     int16_t dx, dz;
     uint16_t away;
 
-    for(i = 0; i < STEPS; i++) {
-        if(stepFrame[i] != frame)
+    for(i = 0; i < scene.steps; i++) {
+        if(scene.stepFrame[i] != frame)
             continue;
         dx = actorX - view.x;
         dz = actorZ - view.z;
@@ -585,9 +624,9 @@ static void Steps(void)
         if(away >= 0x2000)
             return;
         tablePage = 0xA0 + (uint8_t)((uint16_t)~(away << 3) >> 11);     /* 32 volumes */
-        stepBank = SOUND_BANK + stepBanks[i];
-        stepPage = stepPages[i];
-        stepBlocks = stepSize[i];
+        stepBank = scene.soundBank + scene.stepBanks[i];
+        stepPage = scene.stepPages[i];
+        stepBlocks = scene.stepSize[i];
         StepSound();
     }
 }
@@ -611,11 +650,11 @@ static void Draw(void)
     int16_t dx = actorX - view.x;
     int16_t dz = actorZ - view.z;
     int16_t depth = High(dx, sine) + High(dz, cosine);
-    uint8_t way = (legState[leg] + 4 - view.facing) & 7;
+    uint8_t way = (scene.legState[leg] + 4 - view.facing) & 7;
 
     if(depth < 0 || INDOORS(shown))      /* (the time is better spent reading views) */
         depth = 0;
-    DrawActor(depth, High(dx, cosine) - High(dz, sine), way * FRAMES + frame);
+    DrawActor(depth, High(dx, cosine) - High(dz, sine), way * scene.frames + frame);
 }
 
 static uint16_t Line(void)       /* the one VERA is drawing: 0-524, the blank from 480 */
@@ -711,7 +750,7 @@ static uint8_t FirstSector(uint16_t to)
     uint16_t end = to + 512;
 
     cbm_k_chkin(2);
-    POKE(BANK_REG, FILM_BANK);
+    POKE(BANK_REG, scene.filmBank);
     chunkTo = (uint8_t *)to;
     do {                         /* (a card gives 512 bytes at once, the emulator's folder 256) */
         n = cbm_k_readst() ? 0 : ReadChunk();
@@ -794,7 +833,7 @@ static void Film(uint8_t n)      /* 0 in, 1 out. Space ends it */
         filmLoaded = i + 1;
         if(i == 2) {             /* enough in hand: begin */
             waitvsync();
-            srcBank = FILM_BANK;
+            srcBank = scene.filmBank;
             VramAt(1, 0xFA00 + 64 * 2);
             CopyPalettes();
             POKE(L0_CONFIG, 0x02);           /* 32 x 32 tiles of 4 bpp */
@@ -807,11 +846,11 @@ static void Film(uint8_t n)      /* 0 in, 1 out. Space ends it */
             filmShown = filmDue = 1;
             filmWait = 4;
             filmOn = 1;
-            if(sound && filmSize[n]) {
+            if(sound && scene.filmSize[n]) {
                 tablePage = 0xBF;
-                stepBank = SOUND_BANK + filmBanks[n];
-                stepPage = filmPages[n];
-                stepBlocks = filmSize[n];
+                stepBank = scene.soundBank + scene.filmBanks[n];
+                stepPage = scene.filmPages[n];
+                stepBlocks = scene.filmSize[n];
                 StepSound();
             }
         }
@@ -847,7 +886,7 @@ static void MoreVoice(void)
 
     if(voiceRead >= voiceSize || voiceRead + StepLeft() > voiceSize + VOICE_BANKS * 64 - 6)
         return;
-    POKE(BANK_REG, VOICE_BANK + (uint8_t)((voiceRead >> 6) & (VOICE_BANKS - 1)));
+    POKE(BANK_REG, scene.voiceBank + (uint8_t)((voiceRead >> 6) & (VOICE_BANKS - 1)));
     chunkTo = (uint8_t *)(0xA000 + ((voiceRead & 63) << 7));
     n = ReadChunk();
     if(n)
@@ -862,7 +901,7 @@ static void LowColours(uint16_t from)
     uint8_t i;
     const uint8_t *p = (const uint8_t *)from;
 
-    POKE(BANK_REG, HEAD_BANK);
+    POKE(BANK_REG, scene.headBank);
     VramAt(1, 0xFA00);
     for(i = 0; i < 128; i++)
         POKE(VERA_DATA0, p[i]);
@@ -874,14 +913,14 @@ static void MakeGrey(void)
     static const uint8_t third[46] = {0,0,1,1,1,2,2,2,3,3,3,4,4,4,5,5,5,6,6,6,7,7,7,8,8,8,9,9,9,
                                       10,10,10,11,11,11,12,12,12,13,13,13,14,14,14,15,15};
     uint8_t *p = (uint8_t *)0xA400;
-    uint8_t bank = SLOT_BANK + SlotOf(shown) * SLOT_BANKS + RECORD_BANK;
+    uint8_t bank = scene.slotBank + SlotOf(shown) * scene.slotBanks + RECORD_BANK;
     uint8_t i, a, g;
 
     for(i = 192; i; --i) {
         POKE(BANK_REG, bank);
         a = p[0];
         g = third[(uint8_t)((a >> 4) + (a & 15) + p[1])];
-        POKE(BANK_REG, FILM_BANK);
+        POKE(BANK_REG, scene.filmBank);
         p[0] = g << 4 | g;
         p[1] = g;
         p += 2;
@@ -900,16 +939,16 @@ static void HeadMaps(void)
         for(r = 0; r < 25; r++)
             for(c = 0; c < 64; c++) {
                 in = c >= headFirst[r] && c < headFirst[r] + headCount[r];
-                tile = in ? n++ : HEAD_TILES;
+                tile = in ? n++ : scene.headTiles;
                 POKE(VERA_DATA0, (uint8_t)tile);
                 POKE(VERA_DATA0, tile >> 8);
             }
         for(c = 0; c < 64; c++) {            /* (its edge shows) */
-            POKE(VERA_DATA0, (uint8_t)HEAD_TILES);
-            POKE(VERA_DATA0, HEAD_TILES >> 8);
+            POKE(VERA_DATA0, (uint8_t)scene.headTiles);
+            POKE(VERA_DATA0, scene.headTiles >> 8);
         }
         n = (uint16_t)(filmTiles[b] >> 2) << 11;
-        VramAt(filmTiles[b] >> 7, n + HEAD_TILES * 32u);
+        VramAt(filmTiles[b] >> 7, n + scene.headTiles * 32u);
         for(c = 0; c < 32; c++)
             POKE(VERA_DATA0, 0);
     }
@@ -983,8 +1022,8 @@ static void Say(uint8_t line, uint8_t first)
         f = frames[i];
         if(holds[b] != f) {
             holds[b] = f;
-            srcBank = headBanks[f];
-            srcPtr = (uint8_t *)headAt[f];
+            srcBank = scene.headBanks[f];
+            srcPtr = (uint8_t *)scene.headAt[f];
             headMap = filmMaps[b] << 1;
             headMapHi = filmMaps[b] >> 7;
             VramAt(filmTiles[b] >> 7, (uint16_t)(filmTiles[b] >> 2) << 11);
@@ -1007,8 +1046,8 @@ static void Say(uint8_t line, uint8_t first)
             filmOn = 1;
             if(voiceSize) {
                 tablePage = 0xBF;
-                stepBank = ringFrom = VOICE_BANK;
-                ringEnd = VOICE_BANK + VOICE_BANKS;
+                stepBank = ringFrom = scene.voiceBank;
+                ringEnd = scene.voiceBank + VOICE_BANKS;
                 stepPage = 0xA0;
                 stepBlocks = voiceSize;
                 StepSound();
@@ -1037,7 +1076,7 @@ static void Talk(void)
     StopLoad();
     MakeGrey();
     NoFarmer();
-    srcBank = FILM_BANK;
+    srcBank = scene.filmBank;
     VramAt(1, 0xFA00 + 64 * 2);
     CopyPalettes();
     HideSprites(BODY_SPRITES, BODY_SPRITES + HUD_SPRITES);
@@ -1046,21 +1085,21 @@ static void Talk(void)
     filmTiles[0] = filmTiles[2] = picture ? 0 : 0x9000 >> 11 << 2;
     filmMaps[1] = filmMaps[3] = (0x10000 + HEAD_MAP) >> 9;
     filmTiles[1] = filmTiles[3] = (0x10000 + HEAD_AT) >> 11 << 2;
-    headTiles = HEAD_TILES;
-    headTileBank = HEAD_TILE_BANK;
+    headTiles = scene.headTiles;
+    headTileBank = scene.headTileBank;
     HeadMaps();
 
     first = 0;
     for(i = 0; i < talked; i++)
-        first += talkCount[i];
-    for(i = 0; i < talkCount[talked]; i++)
-        Say(talkLines[first + i], !i);
-    if(talked < TALKS - 1)
+        first += scene.talkCount[i];
+    for(i = 0; i < scene.talkCount[talked]; i++)
+        Say(scene.talkLines[first + i], !i);
+    if(talked < scene.talks - 1)
         ++talked;
 
     waitvsync();
     POKE(DC_VIDEO, PEEK(DC_VIDEO) & ~0x20);
-    srcBank = SLOT_BANK + SlotOf(shown) * SLOT_BANKS + RECORD_BANK;
+    srcBank = scene.slotBank + SlotOf(shown) * scene.slotBanks + RECORD_BANK;
     VramAt(1, 0xFA00 + 64 * 2);
     CopyPalettes();
     LowColours(0xA080);
@@ -1073,7 +1112,7 @@ static uint8_t Near(void)
     int16_t dx = actorX - view.x;
     int16_t dz = actorZ - view.z;
 
-    return TALKS && spriteCount && dx < TALK_REACH && dx > -TALK_REACH && dz < TALK_REACH && dz > -TALK_REACH;
+    return scene.talks && spriteCount && dx < TALK_REACH && dx > -TALK_REACH && dz < TALK_REACH && dz > -TALK_REACH;
 }
 
 /* For CopyFrame: the colours of a byte's two pixels, for each of the 8 sets. */
@@ -1081,7 +1120,7 @@ static void MakeTables(void)
 {
     static uint8_t space[4096 + 255];
     uint8_t *to = (uint8_t *)(((uint16_t)space + 255) & 0xFF00);
-    const uint8_t *from = sets[0];
+    const uint8_t *from = scene.sets[0];
     uint8_t n;
     uint8_t i;
 
@@ -1115,25 +1154,36 @@ static uint8_t SetUp(void)
         printf("this needs 2 mb of ram: this machine has %u kb\n", i * 8);
         return 0;
     }
+    Load("scene.bin", 0, (uint16_t)&scene);
+    if(scene.magic[0] != 0x44 || scene.magic[1] != 0x4C || scene.version != VERSION) {
+        printf("scene.bin is missing or not this version's: run convert.py\n");
+        return 0;
+    }
+    for(i = 0; i < 25; i++) {
+        headFirst[i] = scene.headFirst[i];
+        headCount[i] = scene.headCount[i];
+    }
+    actorX = scene.startX;
+    actorZ = scene.startZ;
     printf("\nloading the farmer...\n");
     POKE(BANK_REG, 1);
     Load("anim.bin", 0, 0xA000);
-    POKE(BANK_REG, SOUND_BANK);
+    POKE(BANK_REG, scene.soundBank);
     Load("sound.bin", 0, 0xA000);
-    if(TALKS) {
-        POKE(BANK_REG, HEAD_BANK);
+    if(scene.talks) {
+        POKE(BANK_REG, scene.headBank);
         Load("head.bin", 0, 0xA000);
     }
-    tableBank = SOUND_BANK;
-    loopBank = LOOP_BANK;
-    loopEnd[0] = LOOP_END_BANK;
-    loopEnd[1] = LOOP_END & 0xFF;
-    loopEnd[2] = LOOP_END >> 8;
+    tableBank = scene.soundBank;
+    loopBank = scene.loopBank;
+    loopEnd[0] = scene.loopEndBank;
+    loopEnd[1] = scene.loopEnd & 0xFF;
+    loopEnd[2] = scene.loopEnd >> 8;
     printf("and the farm...\n");
-    StartLoad(START_VIEW);
+    StartLoad(scene.startView);
     while(loading)
         LoadMore();
-    if(PEEK(BANK_REG) == 0 || SlotOf(START_VIEW) == 0xFF) {
+    if(PEEK(BANK_REG) == 0 || SlotOf(scene.startView) == 0xFF) {
         printf("can't read the files\n");
         return 0;
     }
@@ -1170,7 +1220,7 @@ static uint8_t SetUp(void)
     POKE(DC_VSTART, 40 / 2);
     POKE(DC_VSTOP, 440 / 2);
     POKE(VERA_CTRL, 0);
-    GoTo(START_VIEW);
+    GoTo(scene.startView);
     Draw();
     waitvsync();
     Swap();

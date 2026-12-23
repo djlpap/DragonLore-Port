@@ -1,0 +1,106 @@
+"""The files of Dragon Lore's CD, wherever they are: in DRAGON1 on it (tools/archive.py), in an image of
+the CD, or already taken out into a folder."""
+import os
+import struct
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
+from archive import Archive   # noqa: E402
+
+SECTOR = 2048
+
+
+class Part:
+    """A file of a CD image, to seek and read like any other."""
+
+    def __init__(self, image, sector, size):
+        self.image, self.sector, self.size, self.at = image, sector, size, 0
+
+    def seek(self, at):
+        self.at = at
+
+    def read(self, n):
+        n = max(0, min(n, self.size - self.at))
+        first, skip = divmod(self.at, SECTOR)
+        self.at += n
+        return self.image.sectors(self.sector + first, -(-(skip + n) // SECTOR))[skip:skip + n]
+
+
+class Image:
+    """A CD image: .iso, or .bin with the whole 2352 bytes of each sector."""
+
+    def __init__(self, path):
+        self.f = open(path, 'rb')
+        for self.each, self.skip in ((2048, 0), (2352, 16), (2352, 24)):
+            top = self.sectors(16, 1)
+            if top[1:6] == b'CD001':
+                break
+        else:
+            raise OSError('not an image of a CD')
+        self.root = self.entry(top[156:190])
+
+    def sectors(self, first, count):
+        self.f.seek(first * self.each)
+        raw = self.f.read(count * self.each)
+        if self.each == SECTOR:
+            return raw
+        return b''.join(raw[k + self.skip:k + self.skip + SECTOR] for k in range(0, len(raw), self.each))
+
+    @staticmethod
+    def entry(e):
+        return (e[33:33 + e[32]].decode('latin-1').split(';')[0].rstrip('.').upper(), struct.unpack_from('<I', e, 2)[0],
+                struct.unpack_from('<I', e, 10)[0], e[25] & 2)
+
+    def files(self):
+        """{name with its folders: Part}"""
+        out, todo = {}, [('', self.root)]
+        while todo:
+            where, (_, sector, size, _) = todo.pop()
+            data = self.sectors(sector, -(-size // SECTOR))
+            for s in range(0, len(data), SECTOR):        # an entry never crosses into the next
+                p = s
+                while p < s + SECTOR and data[p]:
+                    e = self.entry(data[p:p + data[p]])
+                    if e[0] not in ('\0', '\1', ''):
+                        if e[3]:
+                            todo.append((where + e[0] + '\\', e))
+                        else:
+                            out[where + e[0]] = Part(self, e[1], e[2])
+                    p += data[p]
+        return out
+
+
+class Game:
+    def __init__(self, path):
+        self.archives, self.loose, self.missing = [], {}, []
+        if os.path.isdir(path):
+            for where, _, names in os.walk(path):
+                for n in names:
+                    folder = os.path.relpath(where, path).replace(os.sep, '\\').upper()
+                    self.loose[(folder + '\\' if folder != '.' else '') + n.upper()] = os.path.join(where, n)
+        elif os.path.basename(path).upper().startswith('DRAGON'):
+            self.loose['DRAGON1'] = path
+        else:
+            self.loose = Image(path).files()
+        for name, f in list(self.loose.items()):
+            if name.split('\\')[-1] in ('DRAGON1', 'DRAGON2'):
+                self.archives.append(Archive(f))
+        self.short = {}          # a file taken out without its folder will do too
+        for name in self.loose:
+            self.short.setdefault(name.split('\\')[-1], name)
+
+    def read(self, name):
+        """The file, by its name in DRAGON1 ('SD\\\\FARM.SND'). None, and it is noted, if there is none."""
+        for a in self.archives:
+            if name in a.entries:
+                return a.read(name)
+        found = self.loose.get(name) or self.loose.get(self.short.get(name.split('\\')[-1]))
+        if found is None:
+            if name not in self.missing:
+                self.missing.append(name)
+            return None
+        if isinstance(found, Part):
+            found.seek(0)
+            return found.read(found.size)
+        with open(found, 'rb') as f:
+            return f.read()

@@ -18,28 +18,37 @@ emulator's, and the real one's loading and speed agreed with them.
 It needs **2 MB of RAM** and VERA firmware 0.3.1 or later (for VERA FX). Earlier versions are in this
 branch's history: one view that fitted a 512 KB machine, and the farm at 256 colours.
 
-## Building
+## Making it
 
-You need [cc65](https://github.com/cc65/cc65), Python 3 with numpy, and your own copy of the game:
+You need your own copy of the game, and Python 3 with numpy (`python3 -m pip install numpy`). One command makes
+everything from the first CD, in under a minute on most computers:
 
 ```bash
-make KFG=/path/to/CAB1.KFG HNM=/path/to/FARM0001.HNM GAM=/path/to/TMP.GAM SOUNDS=/path/to/sounds
+python3 convert.py /path/to/the/CD
 ```
 
-`SOUNDS` is a directory with `AMBI.BIN` and, from the game's `SD`, `FARM.SND` and the farm's background:
-`AMBEX01`, `A_OIE1`, `A_OIES1`, `A_OIES2`, `COW01`, `A_COQ`, `A_DIND1`, `A_BIBG01` and `A_BIRD1` (`.VOC`).
-For the door's films it takes `CABAANI1` and `CABAANI4`, `.HNM` and `.GLD`, from `A4`, and their sounds from `SD`:
-`DOOR04`, `FTLT03`, `FTLT13`, `FTRT03` and `FTRT13` (`.VOC`). Without a film the door is a cut.
-To talk he needs `FARM0001.LIP` from `LP`, `DRAGENG.BIN`, `FONT.SPR`, and from `LE` the `.VOC` and `.PLS` of `VOXAF01`-`04`,
-`05A`, `05D`, `06`, `07`, `08A` and `08B`; without one of them he doesn't.
-What is missing is silent, and `convert.py` says so; without `SOUNDS` there is no sound at all.
+On Windows, with the CD in drive D:
 
-`build/` then holds `FARM.PRG`, the `.BIN` files and the `VIEWS` directory (10 MB in all). They contain the
-game's artwork, so they are not in the repository.
+```bash
+py convert.py D:\
+```
+
+It takes the CD's drive or folder, an image of it (`.iso` or `.bin`), the file `DRAGON1` that is on it, or a folder
+of files you took out of that. A second argument says where the result goes, `build` if there is none.
+
+`build` then has the program, `FARM.PRG`, with its `.BIN` files and the `VIEWS` directory, 12 MB in all. `FARM.PRG`
+has nothing of the game in it and can be passed on, as can the rest of this repository. **The other files are made of
+the game's pictures, sounds and words: keep them to yourself.** Whoever wants them can make them from their own CD.
+
+If some of the game's files are missing `convert.py` names them and leaves out what needs them: sounds are silent, a
+door without its film is a cut, and the farmer doesn't talk unless all he needs is there.
+
+To change the program you also need [cc65](https://github.com/cc65/cc65): `make` builds `FARM.PRG`, and
+`make GAME=/path/to/the/CD` all of it.
 
 ## Running
 
-Put `FARM.PRG`, the `.BIN` files and `VIEWS` in one directory, on the SD card or for the emulator:
+Copy what is in `build` to a directory of the SD card, or start it there in the emulator:
 
 ```bash
 x16emu -ram 2048 -fsroot . -prg FARM.PRG -run
