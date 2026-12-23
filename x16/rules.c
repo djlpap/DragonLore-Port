@@ -189,7 +189,7 @@ static uint8_t Test(void)
     case 39: return h;
     case 45: return h == a && game.here.type == b;
     case 47: return h && *g < b;
-    case 48: return h && scene.wear[held - 1] == HAND;
+    case 48: return h && WEAR(held - 1) == HAND;
     case 52: return truth.balance < a;
     case 53: return truth.balance > a;
     case 56: return truth.objects[a - 1] != 3;

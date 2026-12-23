@@ -4,7 +4,7 @@ An experiment, kept on its own branch: can an 8 MHz 65C02 with a VERA draw Drago
 It has the farm (`CAB1.KFG`) with the cabin on it, and the places round it: out of the gate to the fork in the road
 (`CAB2`), from there to the dog's kennel (`NICH`) and past it the pasture (`PAT1`), or to the farm road (`RDOG`), and beyond that the standing stones (`DOL1`), the avenue
 of them (`DOL2`) and the stone circle at its end (`DOL4`). From the avenue two tombs go down: a burial chamber (`CAT1`) and
-the catacombs (`CAT2`), under whose trapdoor is a passage (`TRAP`) to the tomb of a Dragon Knight (`TOMB`). And there are the village (`CARU`), its tavern (`OBRG`), the hive (`RUCH`) and, on the way to the castle, the ferry (`BAR1`) and the far bank (`BAR2`). The road from the avenue to the village is there too: past one more knight (`DOL3`) to a ruined tower (`MAGI`), through the tunnel under it (`TUNE`) and down the other side (`MAGU`). Beyond the far bank are a valley with a flower that eats people (`CARN`), a field of toadstools (`CHAM`) and a fountain with a cross where the roads part (`CROI`). From there you get to the white lake (`FEE2`) with a house in it (`FEE1`), the tree house (`FEXT`, `FEG1`, `FEG2`) and the flower garden (`REVE`). They are 2708 views, to turn and step between as in the game, with its films of the doors and roads between. The farmer stands
+the catacombs (`CAT2`), under whose trapdoor is a passage (`TRAP`) to the tomb of a Dragon Knight (`TOMB`). And there are the village (`CARU`), its tavern (`OBRG`), the hive (`RUCH`) and, on the way to the castle, the ferry (`BAR1`) and the far bank (`BAR2`). The road from the avenue to the village is there too: past one more knight (`DOL3`) to a ruined tower (`MAGI`), through the tunnel under it (`TUNE`) and down the other side (`MAGU`). Beyond the far bank are a valley with a flower that eats people (`CARN`), a field of toadstools (`CHAM`) and a fountain with a cross where the roads part (`CROI`). From there you get to the white lake (`FEE2`) with a house in it (`FEE1`), the tree house (`FEXT`, `FEG1`, `FEG2`) and the flower garden (`REVE`), behind which is the maze (`LABY`, `LYB1` to `LYB8`, `BAL1`, `BAL2`). They are 3429 views, to turn and step between as in the game, with its films of the doors and roads between. The farmer stands
 where he does there, at his work beside the cabin's door, and you see him from wherever you stand: scaled by his distance, hidden by whatever is in front of him.
 
 You hear him, louder the nearer he is, over each place's own animals, background and music.
@@ -60,12 +60,18 @@ you a rope: in the satchel, hold the one and click the other, and they are a gra
 then the toadstools with another, and the fountain.
 
 Three roads go on from there. At the white lake a beast is in the way to the house; it likes what lies red on the shore. In the house someone old has a lot to say. In the tree
-house is another like her, who sends you away at first. In the garden are flowers, and picking some of them takes you back to the fountain, where someone waits for you then. The maze behind the garden, and the castle, aren't here yet.
+house is another like her, who sends you away at first. In the garden are flowers, and picking some of them takes you back to the fountain, where someone waits for you then. 
+
+Behind the garden, over the hill, is the maze's gate, with a Dragon Knight before it. The machine on the wall lacks a cog, and a weight: one of those you have met has given you
+the cog, and a bucket is somewhere in the maze. The gate isn't the only way in: the wall to the right of the machine has the outline of a door, and doors that are shut like that open to a spell.
+In the maze are a well, a hall where another knight goes round, a door for which you have to have a key, and a torch. The weight opens the gate to a pair of scales with a silver chest on it,
+the other side of the locked door has the gold one, and only one of the two can be yours. Someone at the maze's far end waits for the right one.
+The dark passage behind him needs the torch, and leads to the castle, which isn't here yet: use the torch there and nothing more happens than that you have no torch.
 
 And you can fight. Put a sword on your right hand and it is there before you: the right button strikes, or A. The farmer, both dogs, the
 skeleton, the giant and all whom you meet after that fight back, by the PC game's rules, and who dies stays where he fell. Click him when `TAKE` shows, and you search him as in the PC game: he lies at the top left, beneath him is what he had, and to the right your satchel. Take what you want, or leave him something. You can die too: then there is the menu, with the games you saved.
 
-That is as far as it goes yet. There is no putting things down. It has been
+That is as far as it goes yet: 43 places. There is no putting things down. It has been
 run on a real machine (before it had sound) as well as in the emulator, x16emu; the figures below are the
 emulator's, and the real one's loading and speed agreed with them.
 
@@ -90,7 +96,7 @@ py convert.py D:\
 It takes the CD's drive or folder, an image of it (`.iso` or `.bin`), the file `DRAGON1` that is on it, or a folder
 of files you took out of that. A second argument says where the result goes, `build` if there is none.
 
-`build` then has all of it, about 210 MB:
+`build` then has all of it, about 245 MB:
 
 | | |
 |---|---|
@@ -218,7 +224,7 @@ With each blow that lands the most your life and your skill can be goes up by on
 The farmer has twice your life and twice your skill, so that first fight is lost, nearly always. A dog has as much life as you and half the skill. Kill the
 farmer and the cabin is open, and he has a knife and whatever he had not given you yet (`TAKE`). Kill a dog and the way he guarded is free.
 
-The weapon is a picture over the whole view, on VERA's other layer, in the room of the hidden picture: up to 318 tiles, and two of them by turns.
+The weapon is a picture over the whole view, on VERA's other layer, in the room of the hidden picture: up to 318 tiles, and two of them by turns. (Four pictures of the claw gauntlet take more: the converter makes those up to a fifth smaller.)
 Every second picture of a swing is kept, 15 of them, at half the PC's rate and so as long. The sword takes 128 KB. The farmer's
 other frames, for fighting, take 308 KB and a dog's 278 KB, half size. They are read in the background when you come to his place, and only while there.
 
@@ -227,7 +233,7 @@ die and the film of that is there (`MORT01`), you see it.
 
 Near a person who isn't in memory yet the view says `LOADING`. He is read before his talking head is, and how he stands and walks before how he fights.
 
-The rules are 7 KB in a RAM bank, and run there: `FIGHT.BIN`. So is what the mouse is on and what is written over the picture: `SEEN.BIN`.
+The rules are 7 KB in a RAM bank, and run there: `FIGHT.BIN`. So is what the mouse is on and what is written over the picture: `SEEN.BIN`, with `HERE.BIN` behind it: who talks in each place and what each thing is worth when worn.
 
 ## Magic
 
@@ -338,7 +344,7 @@ They go where the farmer's sprites were: four pictures' room, so two or three ar
 interrupt shows them as they fall due. The view behind the door is put in VERA's other picture first, and is there
 as soon as the film ends.
 
-A film's sound has 12 banks, 8.9 seconds. Nine films are longer, up to the 25.7 seconds of the one when you die (`MORT01`): the rest of their sound is a file of its own (`.SN2`)
+A film's sound has 12 banks, 8.9 seconds. Ten films are longer, up to the 25.7 seconds of the one when you die (`MORT01`): the rest of their sound is a file of its own (`.SN2`)
 and goes where three of the views were, which are read again after it. When the background's 9 seconds in RAM run low on the way, more is read whenever the film is three pictures ahead.
 
 ## Talking

@@ -320,9 +320,9 @@ static void Struck(void)         /* he strikes you, if it lands */
         return;
     n = pack.damage + Dice(pack.skill / 5);
     if(worn[ARM])
-        n -= scene.guard[worn[ARM] - 1];
+        n -= GUARD(worn[ARM] - 1);
     if(worn[BODY_ON])
-        n -= scene.guard[worn[BODY_ON] - 1];
+        n -= GUARD(worn[BODY_ON] - 1);
     jolt = 4;
     if(n > 0)
         game.life = n >= game.life ? 0 : game.life - n;

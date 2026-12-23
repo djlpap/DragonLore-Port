@@ -15,6 +15,7 @@ Both the pictures and the character are cut into 8x8 tiles of 4 bits a pixel, 0 
 tile choosing one of a few sets of 15: half the size of 8 bits, and hardly to be told from it.
 
 SCENE.BIN  the numbers the program needs about all this: main.c's `scene`.
+HERE.BIN   who talks in each place, how many of the views' slots are lent there, who else talks; what each object is worth, worn, and where.
 WORLD.BIN  what has which script, where the doors go, and how all is as the game begins (pack_world() below).
 COND.BIN   the game's scripts (pack_scripts() below).
 WAIT.BIN   D and N, for the word LOADING: the rest of it is in FONT.BIN.
@@ -88,8 +89,8 @@ MAX_CUES = 5                 # of the dog's sounds
 DOG_HEADER = 1024
 MAX_PATCHES = 6              # of the obstacles in a view
 MAX_THINGS = 5               # objects lying in a view
-MAX_OBJECTS, MAX_PLACES, MAX_POINTS = 48, 40, 10
-VERSION = 16                 # of SCENE.BIN: main.c has it too
+MAX_OBJECTS, MAX_POINTS = 64, 10
+VERSION = 17                 # of SCENE.BIN: main.c has it too
 MAX_FRAMES, MAX_HEADS = 90, 45
 HEAD_TILES = 1001            # most tiles of a head, with an empty one: fx.s's LIST_SIZE
 HEAD_BANKS = 23              # and most RAM for all of one
@@ -98,7 +99,8 @@ LOOP = 44                    # seconds of a place's sounds, at least: enough for
 # The places: their number in the game and its file. He is in the first.
 PLACES = {54: 'CAB1', 55: 'CAB2', 66: 'NICH', 65: 'RDOG', 51: 'PAT1', 47: 'DOL1', 48: 'DOL2', 50: 'DOL4', 57: 'CAT1', 58: 'CAT2', 79: 'TRAP', 80: 'TOMB', 63: 'CARU', 64: 'OBRG',
           49: 'DOL3', 67: 'RUCH', 52: 'BAR1', 68: 'BAR2', 104: 'MAGI', 105: 'TUNE', 106: 'MAGU', 116: 'TUN2',
-          69: 'CARN', 56: 'CHAM', 70: 'CROI', 73: 'FEXT', 75: 'FEG1', 76: 'FEG2', 71: 'FEE2', 72: 'FEE1', 82: 'REVE', 121: 'BOOK'}
+          69: 'CARN', 56: 'CHAM', 70: 'CROI', 73: 'FEXT', 75: 'FEG1', 76: 'FEG2', 71: 'FEE2', 72: 'FEE1', 82: 'REVE',
+          78: 'LABY', 84: 'LYB1', 85: 'LYB2', 86: 'LYB3', 87: 'LYB4', 88: 'LYB7', 90: 'LYB5', 91: 'LYB6', 92: 'LYB8', 81: 'BAL1', 89: 'BAL2', 121: 'BOOK'}
 # Where a way leads on to that goes to a place that isn't here. (TUN2 is the tunnel once it is open; without it you are past it at once.)
 BRIDGES = {116: (106, 7), (116, 18): (104, 98)}
 FARM, KENNEL, ROAD = 54, 66, 65
@@ -106,6 +108,7 @@ CATACOMB, TOMB, TAVERN = 58, 80, 64      # the skeleton's, the Dragon Knight's, 
 BEYOND, HIVE, FERRY, BRIDGE = 49, 67, 52, 68
 VALLEY, MUSHROOMS, CROSS = 69, 56, 70
 TREE, LAKE, HUT = 75, 71, 72              # the fairies', and the lake between
+MAZE, CRYPT = 78, 91
 # What is needed for all that is to be done in them (else the cabin is open, and the rest stays shut):
 BOWL, BONE = 21, 20          # what the farmer wants, and the dog
 CABIN = 54, 2                # its door
@@ -131,11 +134,13 @@ DEAD_WORDS = ('You are dead',)
 PLACE_NAMES = ('The farm', 'The cabin', 'The kennel', 'The farm road', 'The pasture', 'The stones', 'The stone avenue', 'The stone circle',
                'The burial chamber', 'The catacombs', 'The trap', 'The tomb', 'The village', 'The tavern', 'Beyond the avenue', 'The hive', 'The ferry', 'The far bank',
                'The ruined tower', 'The tunnel', 'Above the village', 'The tunnel', 'The red valley', 'The mushrooms', 'The stone cross',
-               'The tree house', 'In the tree', 'The bedroom', 'The white lake', 'The lake house', 'The flower garden', 'The Spell Book')
+               'The tree house', 'In the tree', 'The bedroom', 'The white lake', 'The lake house', 'The flower garden',
+               'The maze gate', 'The maze', 'A passage', 'The well', 'The locked door', 'The crossing', 'The red hall', 'The dark hall', 'The skull gate',
+               'The silver scales', 'The golden scales', 'The Spell Book')
 # Fighting. Who can be hit in which of the places, by his type; his animations: which are kept, one frame of so many
 # (2-4 he strikes, 5 taunts, 6 dies, 7 lies there, 8 is hurt, 13 parries, 1 walks; the dog walks, taunts and stands with DOG.BIN's).
 FOES = {FARM: TYPE, KENNEL: 12, ROAD: 12, CATACOMB: 1, TAVERN: 14, BEYOND: 16, HIVE: 21, FERRY: 25, BRIDGE: 6, VALLEY: 13, MUSHROOMS: 26, CROSS: 18,
-        TREE: 15, LAKE: 23, HUT: 10, TOMB: 4}
+        TREE: 15, LAKE: 23, HUT: 10, MAZE: 24, CRYPT: 17, TOMB: 4}
 FORMS = {FERRY: (11, 2)}      # he turns into this, and then has that path: in a file of his own, by the place's number + 128
 USUAL = {7: 1, 15: 3, 1: 4, 5: 3, 2: 2, 3: 2, 4: 2, 6: 3, 8: 3, 13: 4}       # for who isn't in FIGHTS, or fewer till they fit:
 FOE_MOST = 39                # banks
@@ -148,7 +153,7 @@ DARK_FILM = 40               # and a film: half of it is darker than this, but n
 ORDER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]])
 LENT = {TOMB}                # who has some of the views' room there, as he is so large
 HEIGHTS = {FERRY: 120, CROSS: 130}        # of who is there, where his view's masks are too much
-PATROLS = (CATACOMB, TOMB, TAVERN, BEYOND, HIVE, FERRY, BRIDGE, VALLEY, MUSHROOMS, CROSS, TREE, LAKE, HUT)        # where someone goes his round, or stands at the one point it has
+PATROLS = (CATACOMB, TOMB, TAVERN, BEYOND, HIVE, FERRY, BRIDGE, VALLEY, MUSHROOMS, CROSS, TREE, LAKE, HUT, MAZE, CRYPT)        # where someone goes his round, or stands at the one point it has
 FOE_POINTS, FOE_CUE_BANKS, FOE_SETS = 204, 132, 0x300      # where that is, in the head of his file, and his own colours
 FOE_FRAMES, FOE_CUES, FOE_HEADER, FOE_BOX = 160, 24, 2 * BANK, 424      # (a frame's box is after its map: main.c's Pack)
 DEATH_FILM = 177
@@ -585,6 +590,20 @@ def layer(pictures, pals):
     return data, tiles, len(data) // BANK, len(known)
 
 
+def fitting(a, rgb):
+    """That picture of a weapon, or, if it takes more tiles than there is room for, as much smaller as it must be: from the side it is cut off at."""
+    for size in np.arange(1, 0.5, -0.025):
+        x = 0 if a[:, 0].any() else W - 1 if (a[:, -8:] > 0).sum() > 200 else np.flatnonzero(a[-1]).mean() if a[-1].any() else W / 2
+        rows, cols = [np.rint(at + (np.arange(n) - at) / size).astype(int) for n, at in ((H, H - 1), (W, x))]
+        inside = ((rows >= 0) & (rows < H))[:, None] & ((cols >= 0) & (cols < W))
+        some = np.ix_(rows.clip(0, H - 1), cols.clip(0, W - 1))
+        small = np.where(inside, a[some], 0)
+        full = (small.reshape(H // 8, 8, W // 8, 8) > 0).any((1, 3))
+        if sum(int(np.ptp(np.flatnonzero(row))) + 1 for row in full if row.any()) <= ARMS_TILES:
+            return small, rgb[some]
+    raise AssertionError('too large')
+
+
 def pack_weapon(hnm, rec, damage, reach, colours):
     """ARMS*.BIN: main.c's Arms; from $A040 the bank, $A100 the page of each picture: at rest, then the swings' (as HEAD*.BIN's are, but
     with where each row starts and how many it has before it); the tiles; the blood."""
@@ -592,7 +611,7 @@ def pack_weapon(hnm, rec, damage, reach, colours):
     pals = [np.array(colours[16 * p:16 * p + 16], float) for p in range(4)]
     shown = [0] + [n for _, kept, _, _ in ways for n in kept]
 
-    data, tiles, blood, known = layer((weapon_frame(hnm, n) for n in shown), pals)
+    data, tiles, blood, known = layer((fitting(*weapon_frame(hnm, n)) for n in shown), pals)
     first, count = struct.unpack_from('<HH', rec, 0x3D + 40)
     drops = []
     for i in range(SPLASH):      # in the middle of 64 x 64
@@ -1361,7 +1380,7 @@ def lying(game, places):
     mon = game.read('VARIABLE.MON') or bytes(9999)
     vids, scripts = cryo.read_state_table(game.read('VARIABLE.VID'), 3), cond.parse_file(game.read('COND.VID'))
     carried = {o for i in PATROLS if i in places for o in mon[2 + 45 * (i - 1):][0x1F:0x23] if o}
-    objects |= {args[0] for i in places for v in vids[i - 1] if v[1] for rule in scripts[v[1] - 1] for op, args in rule['actions'] if op in (1, 25)}
+    objects |= {args[0] for i in places for v in vids[i - 1] if v[1] for rule in scripts[v[1] - 1] for op, args in rule['actions'] if op in (1, 25, 26)}
     made = cond.parse_file(game.read('COND.OBJ') or bytes(2))
     here = objects | carried
     for o in here:               # (a script of its own makes another of it and what you hold)
@@ -2010,15 +2029,9 @@ def scene(**n):
     h('dog_reach')
     array('<h', n['dog_points'], 12)
     b('code_bank', 'arms_bank', 'foe_bank', 'foe_room', 'foe_jump')
-    array('<B', n['guard'], MAX_OBJECTS)
     b('objects', 'object_bank', 'cursor_bank', 'led_bank')
-    array('<B', n['location'], MAX_PLACES)
-    array('<B', n['wear'], MAX_OBJECTS)
     array('<B', n['cursor_first'], 8)
     array('<B', n['cursor_count'], 8)
-    array('<B', n['talkers'], MAX_PLACES)
-    array('<B', n['lent'], MAX_PLACES)
-    array('<B', n['second'], MAX_PLACES)
     b('steps')
     for name in ('step_frame', 'step_banks', 'step_pages', 'step_size'):
         array('<B', n[name], 4)
@@ -2264,17 +2277,19 @@ def main():
     walks = {i: dog_paths(cryo.Kfg(kfgs[i])) for i in DOG_PLACES if i in kfgs}      # where he waits, and goes from and to
     dog_points = [v for i in DOG_PLACES for p in ((walks[i][0][0], walks[i][1][0], walks[i][1][-1]) if i in walks else ((0, 0),) * 3)
                   for v in p]
+    write('HERE.BIN', b''.join(bytes(of(i) for i in range(125)) for of in (             # main.c: TALKER() and so on
+        lambda i: (talkers.get(i) or [0])[0], lambda i: lent.get(i, 0), lambda i: second.get(i, 0)))
+        + bytes(guard).ljust(142, b'\0') + bytes(k for k, _ in worn[:-1]).ljust(142, b'\xff'))
     write('SCENE.BIN', scene(
         frames=count, speed=int.from_bytes(gam['monster_types'][TYPE - 1][15:17], 'little'), height=HEIGHT, start=START, slot_bank=first, slot_banks=banks, slots=slots,
         dog_slots=dog_slots if dog else 255, dog_speed=int.from_bytes(gam['monster_types'][DOG - 1][15:17], 'little'),
         dog_height=DOG_HEIGHT, dog_reach=int.from_bytes(gam['monster_types'][DOG - 1][13:15], 'little'),
         dog_points=dog_points,
         sound_bank=sound_bank, loop_bank=loop_bank, film_bank=film_bank, head_bank=head_bank, voice_bank=voice_bank,
-        foe_room=foe_banks, foe_jump=first - object_bank, lent=[lent.get(i, 0) for i in PLACES],
-        talkers=[(talkers.get(i) or [0])[0] for i in PLACES], second=[second.get(i, 0) for i in PLACES],
-        code_bank=code_bank, arms_bank=arms_bank, foe_bank=foe_bank, guard=guard,
-        objects=len(objects), object_bank=object_bank, cursor_bank=cursor_bank, led_bank=cursor_bank + led_bank, location=list(PLACES),
-        wear=[k for k, _ in worn[:-1]], homes=[v for path in dog_paths(cryo.Kfg(kfgs[FARM]))[:2] for v in path[0]],
+        foe_room=foe_banks, foe_jump=first - object_bank,
+        code_bank=code_bank, arms_bank=arms_bank, foe_bank=foe_bank,
+        objects=len(objects), object_bank=object_bank, cursor_bank=cursor_bank, led_bank=cursor_bank + led_bank,
+        homes=[v for path in dog_paths(cryo.Kfg(kfgs[FARM]))[:2] for v in path[0]],
         cursor_first=cursor_first, cursor_count=cursor_count, steps=len(steps),
         step_frame=[t[0] for t in steps], step_banks=[t[1] for t in steps], step_pages=[t[2] for t in steps],
         step_size=[t[3] for t in steps], sets=sets, table=[(b + 1 if b + 1 < foe_banks else b + 1 + first - object_bank, page) + f[:4] for (b, page), f in zip(at, frames)]))

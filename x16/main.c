@@ -69,15 +69,14 @@
 #define L0_TILE    0x9F2F
 
 /* ---- What convert.py's SCENE.BIN says of all the other files. scene() there has the same. */
-#define VERSION     16
+#define VERSION     17
 #define MAX_FRAMES  90
 #define MAX_HEADS   45
 #define MAX_SLOTS   24
 #define MAX_ITEMS   32
 #define MAX_CUES    5            /* of the dog's sounds */
 #define MAX_THINGS  5            /* objects lying in a view */
-#define MAX_OBJECTS 48
-#define MAX_PLACES  40
+#define MAX_OBJECTS 64
 #define MAX_POINTS  10           /* of someone's round */
 #define MAX_PATCHES 6            /* of the obstacles there */
 #define MAX_SPOTS   10           /* ways out of a view, and what has a script */
@@ -111,14 +110,9 @@ static struct {
     uint8_t codeBank;            /* FIGHT.BIN: see InBank() */
     uint8_t armsBank, foeBank;   /* what is in your hand, and who may be fought here: Arms, Pack */
     uint8_t foeRoom, foeJump;    /* what he has of banks, and from there how far on his others are, in slots lent to him */
-    uint8_t guard[MAX_OBJECTS];  /* what a thing worn takes off a blow */
     uint8_t objects, objectBank, cursorBank;
     uint8_t ledBank;             /* the mask of the cow led along */
-    uint8_t location[MAX_PLACES];         /* the places that are here, by the game's numbers, as MENU.BIN has their names */
-    uint8_t wear[MAX_OBJECTS];   /* which of your places a thing is worn at: HAND and so on. 255: none */
     uint8_t cursorFirst[CURSORS], cursorCount[CURSORS];      /* their pictures, 5 a bank */
-    uint8_t talkers[MAX_PLACES], lent[MAX_PLACES];           /* who talks in each, by his number in the dialogue; and those slots */
-    uint8_t second[MAX_PLACES];  /* who else does: his head goes on behind the other's, in slots lent to it */
     uint8_t steps;
     uint8_t stepFrame[4], stepBanks[4], stepPages[4], stepSize[4];
     int16_t homes[2][2];         /* where he stands before he has his bowl and after: x, z */
@@ -471,6 +465,23 @@ static void __fastcall__ In(void (*what)(void), uint8_t which)
 #define InBank(what)  In(what, 0)
 #define InRules(what) In(what, 1)
 #define InSeen(what)  In(what, 3)
+
+/* HERE.BIN, behind SEEN.BIN in its bank: of each place, by the game's number, and of each object, by OBJECTS.BIN's. */
+#define HERE_AT 0xBC00u          /* (farm.cfg) */
+#define TALKER(place) Of(HERE_AT + (place))          /* who talks there, by his number in the dialogue */
+#define LENT(place)   Of(HERE_AT + 125 + (place))    /* so many of the views' slots are lent to who is there */
+#define SECOND(place) Of(HERE_AT + 250 + (place))    /* who else talks: his head goes on behind the other's, in slots lent to it */
+#define GUARD(object) Of(HERE_AT + 375 + (object))   /* what a thing worn takes off a blow */
+#define WEAR(object)  Of(HERE_AT + 517 + (object))   /* which of your places it is worn at: HAND and so on. 255: none */
+static uint8_t __fastcall__ Of(uint16_t at)
+{
+    uint8_t bank = PEEK(BANK_REG);
+
+    POKE(BANK_REG, scene.codeBank + 3);
+    at = PEEK(at);
+    POKE(BANK_REG, bank);
+    return (uint8_t)at;
+}
 static void HudIn(void);
 #define Hud() InSeen(HudIn)
 static void NewFoe(void);
@@ -734,19 +745,10 @@ static void Digits(char *to, uint8_t n)
     to[2] = '0' + n % 10;
 }
 
-static uint8_t PlaceNo(uint8_t place)        /* which of scene.location that is */
-{
-    uint8_t i;
-
-    for(i = 0; i < MAX_PLACES - 1 && scene.location[i] != place; i++)
-        ;
-    return i;
-}
-
 /* The first slot that a view there may have. */
 static uint8_t LentAt(uint16_t v)
 {
-    uint8_t n = DOGS(v) ? scene.dogSlots : scene.lent[PlaceNo(PLACE(v))];
+    uint8_t n = DOGS(v) ? scene.dogSlots : LENT(PLACE(v));
 
     return n > firstSlot ? n : firstSlot;
 }
@@ -971,15 +973,15 @@ static void Guest(uint8_t who)
 /* You are in another place: who needs those banks, and are some of the views' slots lent to the dog or to who can be fought? */
 static void NewGuest(void)
 {
-    uint8_t i = PlaceNo(PLACE(shown));
-    uint8_t who = scene.talkers[i];
-    uint8_t lent = scene.lent[i];
+    uint8_t i = PLACE(shown);
+    uint8_t who = TALKER(i);
+    uint8_t lent = LENT(i);
 
     NewFoe();
     talker = who;
     if(!who && !second && (!lent || guest != DOG))
         who = guest;
-    second = scene.second[i];
+    second = SECOND(i);
     if(DOGS(shown))
         who = DOG;
     if(who == DOG)
@@ -2650,7 +2652,7 @@ static uint8_t Wear(uint8_t k)
 {
     uint8_t was = worn[k];
 
-    if(held ? scene.wear[held - 1] != k || (was && k != HAND) : !was)
+    if(held ? WEAR(held - 1) != k || (was && k != HAND) : !was)
         return 0;
     worn[k] = held;
     held = was;
@@ -2736,8 +2738,8 @@ static uint8_t Satchel(void)     /* (its corner, or the right button, closes it 
             }
         }
         k = 0;
-        if(key == 'e' && held && !searching && scene.wear[held - 1] != 255)
-            k = Wear(scene.wear[held - 1]);
+        if(key == 'e' && held && !searching && WEAR(held - 1) != 255)
+            k = Wear(WEAR(held - 1));
         if(key == 'g' || key == 0x0D || key == ' ') {
             if(at >= YOU && searching) {
                 putAt = at - YOU;
@@ -3332,10 +3334,12 @@ static uint8_t SetUp(void)
     }
     POKE(BANK_REG, scene.filmBank);          /* for OverIn() */
     LoadOur("over.bin", 0, OVER_AT);
+    POKE(BANK_REG, scene.codeBank + 3);
+    LoadOur("here.bin", 0, HERE_AT);
     printf("\nloading...\n");
     POKE(BANK_REG, scene.soundBank);
     LoadOur("sound.bin", 0, 0xA000);
-    guest = talker = scene.talkers[0];
+    guest = talker = TALKER(FARM);
     if(guest) {
         POKE(BANK_REG, scene.headBank);
         Load("people/head001.bin", 0, 0xA000);
