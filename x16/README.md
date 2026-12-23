@@ -10,7 +10,11 @@ You hear his footsteps, louder the nearer he is, over each place's own animals, 
 
 When `TALK` shows, press T to talk to him: his head, voice and words as in the game, before the view in grey.
 
-There is no game here yet: no objects, no dog and no cow, the cabin isn't locked as it is when the game starts,
+What lies about can be taken: when `TAKE` shows, with its name and an arrow over it, press G. It is then in your satchel,
+the game's own with its 20 places, from which you can take one thing in your hand.
+
+There is not much of a game here yet: no dog and no cow, nothing to do with what you hold, no putting it down, no
+wearing it; the cabin isn't locked as it is when the game starts,
 and his round is made up for the test. What he says goes by what you have done for him, in the game; here
 each time you talk is the next thing, as if you had done it. It has been
 run on a real machine (before it had sound) as well as in the emulator, x16emu; the figures below are the
@@ -62,6 +66,9 @@ From an SD card it takes about 11 seconds to load.
 | left, right | turn |
 | up, down | step forward, step back (where the game lets you) |
 | T or return | talk to the farmer, when `TALK` shows |
+| G | take the thing under the arrow (return too, when the farmer is not there to talk to) |
+| Tab | the arrow to the next thing |
+| I | the satchel: arrows to move, G to take in your hand or put back, I to close it |
 | space | the farmer stops, or goes on; ends a film, or what he is saying |
 | F | as fast as it goes, instead of the game's 25 steps a second |
 | S | sound off, or on |
@@ -83,10 +90,21 @@ The farmer is drawn into sprites, two sets of them, one shown while the other is
 3. where scenery stands in front of him, masked FX writes clear his pixels, so the picture shows through;
 4. in the vertical blank the sprites are swapped, and the picture with its palettes if you moved.
 
+## Objects
+
+What lies in a view is kept apart from its picture, as in the game: tiles of the same palettes, with nothing where
+the picture shows through. They are drawn over the picture's tiles in VRAM while the picture is still hidden, and when
+you take one the picture is made again without it. The game lets you take things a pixel or two in size from far off,
+if the mouse is right on them. The arrow would give those away, so here you have to go nearer.
+
+The satchel's things and you are sprites of 8 bits a pixel, in the farmer's colours and 12 more that they lack. You are
+where the hidden picture was, they where his sprites were. What you hold in a view is in four strips, in the gaps
+after the pictures' tiles and maps: VRAM is full.
+
 ## Sound
 
 The PC game mixes recorded sounds, and so does this: signed 8-bit samples at 11 kHz (half the PC's rate). Each place's music, background and animals are thrown by the game's own dice when the files are
-made, and mixed into a loop of about 47 seconds. That is read from the card as it plays, up to 8.9 seconds ahead,
+made, and mixed into a loop of about 47 seconds, a whole number of times its music. That is read from the card as it plays, up to 8.9 seconds ahead,
 and nothing else is read while it runs low. His two footsteps, which are in RAM, are mixed in as he walks, at a volume
 from the game's sum.
 
@@ -125,7 +143,8 @@ played, through 64 KB of RAM: it can be 5.9 seconds ahead.
 | A view, with its masks (the largest) | 96 KB | 64 KB |
 | Sound: his steps, and what is ahead of the card | none | 216 KB |
 | His head | none | 184 KB |
-| Views in memory at a time | 6 | 14 |
+| The objects | none | 48 KB |
+| Views in memory at a time | 6 | 13 |
 
 The views fill whatever RAM is left. In the time left over between his steps the program reads the ones you could
 go to next, then the ones next to those. Six are enough to turn without waiting, so that is

@@ -9,6 +9,7 @@
         .export _HeadFrame, _headMap, _headMapHi, _headTileBank, _headTiles
         .import _headFirst, _headCount
         .export _StreamFrame, _KeyWaiting, _FilmMap, _filmLeft, _filmTo
+        .export _Stamp, _StampTables
         .export _CopySprites, _CopyFrame, _CopyMap, _CopyPalettes, _setPage
 
 RAM_BANK = $00
@@ -58,6 +59,7 @@ _filmLeft: .res 2
 _filmTo:   .res 2           ; the map, in $1xxxx
 row:       .res 1
 twos:      .res 120
+keep:      .res 256         ; which of a byte's pixels are 0
 _headMap:  .res 1           ; the head's map: its page and ADDR_H's bank bit
 _headMapHi: .res 1
 _headTileBank: .res 1
@@ -71,66 +73,99 @@ highs:     .res LIST_SIZE
         .code
 
 ; ---------------------------------------------------------------------------
+; Draw A tiles from srcBank, srcPtr (which goes on) over those in VRAM where ADDR0 and
+; ADDR1 point, both: where a pixel is 0 the one below stays.
+_Stamp:
+        sta left
+        lda _srcBank
+        sta RAM_BANK
+@tile:  ldy #0
+@byte:  lda (_srcPtr),y
+        beq @none
+        tax
+        lda DATA1
+        and keep,x
+        ora (_srcPtr),y
+        sta DATA0
+        iny
+        cpy #32
+        bne @byte
+        bra @next
+@none:  lda DATA1
+        sta DATA0
+        iny
+        cpy #32
+        bne @byte
+@next:  clc
+        lda _srcPtr
+        adc #32
+        sta _srcPtr
+        bcc :+
+        inc _srcPtr+1
+:       dec left
+        bne @tile
+        rts
+
+_StampTables:
+        ldx #0
+@each:  stz keep,x
+        txa
+        and #$0F
+        bne :+
+        lda #$0F
+        sta keep,x
+:       txa
+        and #$F0
+        bne :+
+        lda keep,x
+        ora #$F0
+        sta keep,x
+:       inx
+        bne @each
+        rts
+
+; ---------------------------------------------------------------------------
 ; Copy upTiles (0: 256) x 64 bytes from upBank, page $A0 + upPage, to VRAM where ADDR0
-; points (step 1). 8.5 cycles a byte: each of the 32 pages of the window has its
-; own unrolled loop, so nothing is indirect.
+; points (step 1). About 9 cycles a byte: the loop is unrolled, and its 32 loads have the
+; page written into them.
 _Upload:
         lda _upBank
         sta RAM_BANK
         lda _upPage
-        asl
-        tax
-        ldy #0
-        jmp (pages,x)
-
-        .macro PageCopy P
-        .local loop, more, half
-loop:
+        clc
+        adc #$A0
+setpage:
         .repeat 32, K
-        lda $A000 + P * 256 + K,y
+        sta loads + K * 6 + 2
+        .endrepeat
+        ldy #0
+loads:
+        .repeat 32, K
+        lda $A000 + K,y
         sta DATA0
         .endrepeat
-        tya                 ; twice
-        eor #32
-        tay
-        and #32
-        beq half
-        jmp loop
-half:
-        dec _upTiles
-        bne more
-        jmp uploaded
-more:   tya
-        clc
-        adc #64
-        tay
-        .if P < 31
-        beq .ident(.concat("page", .string(P + 1)))
-        .else
-        beq nextbank
-        .endif
-        jmp loop
-        .endmacro
-
-        .repeat 32, P
-.ident(.concat("page", .string(P))):
-        PageCopy P
-        .endrepeat
-
-nextbank:
-        inc RAM_BANK
-        jmp page0
-
-uploaded:                   ; where the next call goes on from
         tya
         clc
-        adc #64             ; (callers only continue from a page's end)
+        adc #32
+        tay
+        and #32
+        beq :+
+        jmp loads           ; twice
+:       dec _upTiles
+        beq uploaded
+        tya
+        beq :+
+        jmp loads
+:       lda loads + 2       ; the next page
+        inc a
+        cmp #$C0
+        beq :+
+        jmp setpage
+:       inc RAM_BANK
+        lda #$A0
+        jmp setpage
+uploaded:
         rts
-
-pages:
-        .repeat 32, P
-        .word .ident(.concat("page", .string(P)))
-        .endrepeat
 
 ; ---------------------------------------------------------------------------
 ; Copy the frame at upBank, page $A0 + upPage, to MAP_ADDR and TILE_ADDR, making

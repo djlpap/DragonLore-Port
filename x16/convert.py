@@ -14,7 +14,7 @@ Both the pictures and the character are cut into 8x8 tiles of 4 bits a pixel, 0 
 tile choosing one of a few sets of 15: half the size of 8 bits, and hardly to be told from it.
 
 SCENE.BIN  the numbers the program needs about all this: main.c's `scene`.
-PAL.BIN    colours 0-63, the counter's and the character's, as VERA has them (12 bits: the PC's have 18).
+PAL.BIN    colours 0-63, the counter's (3-15: what the objects lack of the character's) and the character's, as VERA has them (12 bits: the PC's have 18).
 ANIM.BIN   for RAM banks 1 up: his walk in 8 directions. A frame starts on a page: 23 rows of 18 tile
            numbers (0 is empty), how many of its tiles use each of the 8 sets, then at 448 the tiles in
            that order. The sets are picks of his own 47 colours: the program makes 8 bits a pixel of
@@ -25,6 +25,9 @@ LOOP0.BIN up  what is to be heard in each place, mixed into a loop that is read 
 FILM043.BIN...  the films between views and places, by the game's number, 160x96 and 15 pictures a second: a
            sector with VERA's 12 palettes and at 384 the number of frames, then FRAME bytes for each: 240 tiles
            and two of them to a byte their palettes. FILM043.SND is what is heard in it.
+OBJECTS.BIN  for the RAM banks after the head: for each object that can be taken 4 KB: 64x32 pixels of 8 bits
+           as it looks in the satchel, and at 2048 its name, 128x16 at 4 bits. FIGURE.BIN is yours: 6 sprites
+           of 64x64 at 8 bits.
 HEAD.BIN   for the RAM banks after the sounds: colours 0-63 while he talks and else, his head's frames, each
            two bytes for every tile, and from a new bank the tiles (pack_head() below).
 TALK01.BIN up  a line he says: a sector with how many pictures it has, its samples / 128 and at 4 which frame
@@ -50,7 +53,7 @@ except ImportError:
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'tools'))
-import actors, ambience, combat, cryo, dialogue, hnm4, world   # noqa: E402
+import actors, ambience, combat, cryo, dialogue, hnm4, save, world   # noqa: E402
 from game import Game   # noqa: E402
 
 START = 81                   # the view it opens on (1-based)
@@ -64,8 +67,10 @@ MASKS = 0x800                # where in that one the masks start
 SETS = 8                     # of 15 colours, for the character
 PALETTES, FIRST_PALETTE = 12, 4   # VERA's, for a view
 MAP_W, MAP_H, HEADER = 18, 23, 448
-MAX_ITEMS = 48
-VERSION = 2                  # of SCENE.BIN: main.c has it too
+MAX_ITEMS = 32
+MAX_THINGS = 5               # objects lying in a view
+MAX_OBJECTS = 16
+VERSION = 3                  # of SCENE.BIN: main.c has it too
 MAX_FRAMES, MAX_HEADS, MAX_LINES = 136, 45, 16
 RATE = 48828.125 * 29 / 128  # samples a second (sound.s has the 29)
 LOOP = 44                    # seconds of a place's sounds, at least: enough for all of them to be heard
@@ -193,7 +198,7 @@ def pack_character(frames, colours):
                     known[s, key] = len(order)
                 tmap[k] = known[s, key]
             counts.append(len(order) - before)
-        assert len(order) < 199, 'the VRAM has room for 199 tiles'
+        assert len(order) <= 175, 'the VRAM has room for 175 tiles'
         data += bytes(-len(data) % 256)
         if len(data) % BANK == BANK - 256:      # the header's two pages stay in one bank
             data += bytes(256)
@@ -207,8 +212,9 @@ def bright(c):
     return 255 * (np.clip(c, 0, 255) / 255) ** .6
 
 
-def pack_picture(bg, pal):
-    """(1000 tiles, their palettes, the palettes: 12 x 16 colours)."""
+def pack_picture(bg, pal, things=()):
+    """(1000 tiles, their palettes, the palettes: 12 x 16 colours, the things in them: tiles too).
+    things: whole pictures, 0 where they aren't."""
     a = np.frombuffer(bg, np.uint8).reshape(H, W)
     t = blocks(a)
     rgb = np.zeros((256, 3))
@@ -220,6 +226,10 @@ def pack_picture(bg, pal):
     even = (p[:-2, 1:-1] == a) & (p[2:, 1:-1] == a) & (p[1:-1, :-2] == a) & (p[1:-1, 2:] == a)
     hist = np.bincount((np.arange(len(t))[:, None] * 256 + t).ravel(), blocks(1. + 2 * even).ravel(),
                        len(t) * 256).reshape(-1, 256)
+    for thing in things:         # its tiles have to do for it too
+        some = histograms(blocks(thing)).astype(float)
+        some[:, 0] = 0
+        hist += some
     seen = bright(rgb)
 
     def choose(w, rng):
@@ -231,8 +241,9 @@ def pack_picture(bg, pal):
     group, palettes = share(hist, seen, PALETTES, choose)
     to = np.stack([distances(seen, p).argmin(1) + 1 for p in palettes])
     colours = [snap(255 * (p / 255) ** (1 / .6)) for p in palettes]
+    drawn = [nibbles(np.where(blocks(a) > 0, to[group[:, None], blocks(a)], 0)) for a in things]
     return nibbles(to[group[:, None], t]).tobytes(), group, [[(0, 0, 0)] + [tuple(int(v) for v in c) for c in p]
-                                                               for p in colours]
+                                                               for p in colours], drawn
 
 
 def samples(voc, length=None):
@@ -273,15 +284,21 @@ def background(game, here):
         if len(set(order)) == 1:
             order = order[:1]
         if order:
-            rounds.append([samples(files[n]) * volume / 127 for n, volume in order])
+            music = any(sounds['names'][n - 1].endswith('.MUS') for n, _ in order)
+            rounds.append((music, np.concatenate([samples(files[n]) * volume / 127 for n, volume in order])))
         channel['off'] = 1
-    rounds = [np.concatenate(a) for a in rounds]
-    longest = max((len(a) for a in rounds), default=int(RATE))
+    # The loop is a whole number of times the music, else the longest: nothing is played faster or slower
+    # to fit, which would put it out of tune.
+    longest = len(max(rounds, key=lambda a: (a[0], len(a[1])))[1]) if rounds else int(RATE)
     length = -(-int(np.ceil(LOOP * RATE / longest)) * longest // 512) * 512
     out = np.zeros(length)
-    for a in rounds:             # a whole number of times each, a little stretched if need be
-        turns = max(1, round(length / len(a)))
-        out += np.interp(np.arange(length) * turns * len(a) / length, np.arange(turns * len(a)), np.tile(a, turns))
+    for _, a in rounds:
+        fade = 0 if len(a) == longest else min(int(RATE), len(a) // 2)
+        a = np.resize(a, length + fade)
+        if fade:                 # what doesn't fit goes over into its own beginning
+            up = np.sqrt(np.arange(fade) / fade)
+            a[:fade] = a[:fade] * up + a[length:] * up[::-1]
+        out += a[:length]
 
     class Host:
         now, last, ends, rng, begun = 0, 0, {}, combat.Rng(), []
@@ -405,7 +422,12 @@ def lip_frames(pls, table):
     return out
 
 
-def subtitle(text, spr):
+def label(text, spr):
+    """A line in yellow with a black edge (colours 3 and 2): 2 sprites of 64 x 16."""
+    return subtitle(text, spr, True)
+
+
+def subtitle(text, spr, one_line=False):
     """The words, yellow with a black edge (colours 1 and 2), as the PC sets them: 5 sprites of 64 x 64."""
     glyph = lambda ch: {0xE1: 0x87, 0xA8: 0x88, 0xAD: 0x89}.get(ch, ch - 0x20 if ch >= 0x20 else 0)
     frames = {}
@@ -415,6 +437,21 @@ def subtitle(text, spr):
             frames[ch] = spr.frame(glyph(ch))
         return frames[ch]
     width = lambda t: sum(of(ch)[0] for ch in t.encode('cp437'))
+
+    def write(a, x, y, row, ink):
+        for ch in row.encode('cp437'):
+            w, h, px = of(ch)
+            g = np.frombuffer(bytes(px), np.uint8).reshape(h, w)
+            part = a[y:y + h, x:x + w]
+            g = g[:part.shape[0], :part.shape[1]]
+            part[g == 1] = 2
+            part[g > 1] = ink
+            x += w
+    if one_line:
+        assert width(text) <= 128
+        a = np.zeros((16, 128), np.uint8)
+        write(a, 0, 2, text, 3)
+        return b''.join(nibbles(a[:, x:x + 64]).tobytes() for x in range(0, 128, 64))
     rows = []
     for word in text.split():
         if rows and width(rows[-1] + ' ' + word) <= W - 8:
@@ -424,15 +461,7 @@ def subtitle(text, spr):
     a = np.zeros((64, W), np.uint8)
     assert 4 + 12 * len(rows) <= 64
     for r, row in enumerate(rows):
-        x = (W - width(row)) // 2
-        for ch in row.encode('cp437'):
-            w, h, px = of(ch)
-            g = np.frombuffer(bytes(px), np.uint8).reshape(h, w)
-            part = a[4 + 12 * r:4 + 12 * r + h, x:x + w]
-            g = g[:part.shape[0], :part.shape[1]]
-            part[g == 1] = 2
-            part[g > 1] = 1
-            x += w
+        write(a, (W - width(row)) // 2, 4 + 12 * r, row, 1)
     return b''.join(nibbles(a[:, x:x + 64]).tobytes() for x in range(0, W, 64))
 
 
@@ -567,6 +596,68 @@ def character(hnm, gam):
     return frames, count, int.from_bytes(rec[15:17], 'little'), colours
 
 
+def more_colours(images, colours):
+    """Fill colours 3-15 with what these pictures (colours, 0 transparent) miss most among 16-62."""
+    seen = np.concatenate([rgb[a > 0] for a, rgb in images]).astype(int)
+    names, count = np.unique(seen // 4 * 4 + 2, axis=0, return_counts=True)
+    names = bright(names)
+    best = distances(names, bright(np.array(colours[16:63], float))).min(1)
+    for i in range(4, 16):
+        gain = (count[:, None] * np.maximum(0, best[:, None] - distances(names, names))).sum(0)
+        k = gain.argmax()
+        colours[i] = tuple(int(v) for v in snap(255 * (names[k] / 255) ** (1 / .6)))
+        best = np.minimum(best, distances(names, names[k:k + 1])[:, 0])
+    colours[3] = (255, 255, 0)   # the names'
+
+
+def eight_bits(a, rgb, colours):
+    """A picture (0 transparent) in colours 4-62."""
+    out = distances(bright(rgb.reshape(-1, 3)), bright(np.array(colours[4:63], float))).argmin(1).reshape(a.shape) + 4
+    return np.where(a > 0, out, 0).astype(np.uint8)
+
+
+def look(hnm, n):
+    """Frame n: (x, y, its colour numbers, its colours)."""
+    x, y, w, h, px = hnm.frame(n)
+    a = np.frombuffer(bytes(px), np.uint8).reshape(h, w)
+    rgb = np.zeros((256, 3))
+    for i, c in hnm.palette.items() if isinstance(hnm.palette, dict) else enumerate(hnm.palette):
+        rgb[i] = tuple(c)[:3]
+    return x, y, a, rgb[a]
+
+
+def pack_objects(game, places, colours):
+    """(the objects lying in the places, OBJECTS.BIN's data, FIGURE.BIN's), and colours 3-15 for them."""
+    table, icons, names, spr = [game.read(n) for n in ('VARIABLE.OBJ', 'OBJE0001.HNM', 'SMALLENG.BIN', 'FONT.SPR')]
+    figure = game.read('INVE0001.HNM')
+    if None in (table, icons, names, spr, figure):
+        print('so there is nothing to take')
+        return [], b'', b''
+    lying = lambda o: table[2 + 11 * (o - 1)] == 3
+    objects = sorted({o for kfg in places.values() for n in range(len(kfg.nodes)) for o in kfg.object_sprites(n)
+                      if lying(o)})
+    icons, figure, names, spr = cryo.Hnm(icons), cryo.Hnm(figure), save.item_names(names), cryo.Spr(spr)
+    small = [tuple(v[::2, ::2] for v in look(icons, o - 1)[2:]) for o in objects]      # as the game does
+    x0, y0, body, body_rgb = look(figure, 0)
+    hx, hy, hand, hand_rgb = look(figure, 37)
+    h, w = hand.shape
+    whole, whole_rgb = np.zeros((192, 128), np.uint8), np.zeros((192, 128, 3))
+    for x, y, a, rgb in (x0, y0, body, body_rgb), (hx, hy, hand, hand_rgb):
+        part = np.s_[y - y0:y - y0 + a.shape[0], x - x0:x - x0 + a.shape[1]]
+        whole[part] = np.where(a > 0, a, whole[part])
+        whole_rgb[part] = np.where(a[..., None] > 0, rgb, whole_rgb[part])
+    more_colours(small * 4 + [(whole, whole_rgb)], colours)
+    data = bytearray()
+    for o, (a, rgb) in zip(objects, small):
+        a, rgb = a[:32, :64], rgb[:32, :64]
+        icon = np.zeros((32, 64), np.uint8)
+        y, x = (32 - a.shape[0]) // 2, (64 - a.shape[1]) // 2
+        icon[y:y + a.shape[0], x:x + a.shape[1]] = eight_bits(a, rgb, colours)
+        data += (icon.tobytes() + label(names[o - 1], spr)).ljust(4096, b'\0')
+    whole = eight_bits(whole, whole_rgb, colours)
+    return objects, bytes(data), b''.join(whole[y:y + 64, x:x + 64].tobytes() for y in (0, 64, 128) for x in (0, 64))
+
+
 def legs():
     """The round's sides: (state 0-7, x and z to reach)."""
     out = []
@@ -653,9 +744,9 @@ def vera(colours):
     return bytes(out)
 
 
-def open_places(data, door_table):
-    global places, doors
-    places, doors = {i: cryo.Kfg(d) for i, d in data.items()}, door_table
+def open_places(data, door_table, object_list):
+    global places, doors, objects
+    places, doors, objects = {i: cryo.Kfg(d) for i, d in data.items()}, door_table, object_list
 
 
 def view_file(view):
@@ -681,10 +772,35 @@ def view_file(view):
             masks += b''.join(part)
             y += len(part)
     assert len(items) <= MAX_ITEMS
+    lying, pictures, things = [], [], []
+    for o, d in kfg.object_sprites(n - 1).items():
+        if o in objects:
+            a = np.zeros((H, W), np.uint8)
+            px = np.frombuffer(bytes(d['pixels']), np.uint8).reshape(d['h'], d['w'])
+            part = a[d['y']:d['y'] + d['h'], d['x']:d['x'] + d['w']]
+            part[:] = px[:part.shape[0], :part.shape[1]]
+            if a.any():
+                lying.append(objects.index(o))
+                pictures.append(a)
+    picture_tiles, group, palettes, drawn = pack_picture(bg, pal, pictures)
+    for k, a, tiles in zip(lying, pictures, drawn):
+        rows, cols = np.flatnonzero(a.any(1)), np.flatnonzero(a.any(0))
+        r0, r1, c0, c1 = rows[0] // 8, rows[-1] // 8 + 1, cols[0] // 8, cols[-1] // 8 + 1
+        piece = tiles.reshape(25, 40, 32)[r0:r1, c0:c1].tobytes()
+        assert len(piece) <= BANK
+        if len(masks) % BANK + len(piece) > BANK:
+            masks += bytes(-len(masks) % BANK)
+        at = len(masks)
+        masks += piece
+        # one of a few pixels is too far off to take: the PC's mouse would have to be right on them
+        near = cols[-1] - cols[0] >= 7 and (a > 0).sum() >= 14
+        things.append(struct.pack('<BBBBBBBBH', k, (cols[0] + cols[-1]) // 4 if near else 255, rows[0], c0, r0, c1 - c0, r1 - r0,
+                                  PICTURE + at // BANK, 0xA000 + at % BANK))
+    assert len(things) <= MAX_THINGS
     ways = exits(places, doors, here, n)
-    record = struct.pack('<hhhB4H4BB', x, z, height, facing, *(w[0] for w in ways), *(w[1] for w in ways), len(items)) + b''.join(items)
+    record = struct.pack('<hhhB4H4BB', x, z, height, facing, *(w[0] for w in ways), *(w[1] for w in ways), len(things)) \
+        + b''.join(things).ljust(10 * MAX_THINGS, b'\0') + bytes([len(items)]) + b''.join(items)
     assert len(record) <= 0x200
-    picture_tiles, group, palettes = pack_picture(bg, pal)
     tmap = bytes((FIRST_PALETTE + g) << 4 | i >> 8 for i, g in enumerate(group))
     masks[:MASKS] = (tmap.ljust(0x400, b'\0') + vera(sum(palettes, []))).ljust(0x600, b'\0') + record.ljust(0x200, b'\0')
     return picture_tiles.ljust(PICTURE * BANK, b'\0') + masks
@@ -705,11 +821,12 @@ def reachable(places, doors):
 
 
 def font():
-    """8x8 4-bpp sprites, white with a black edge: 0-9, then F P S, T A L K."""
+    """8x8 4-bpp sprites, white with a black edge: 0-9, then F P S, T A L K, E, an arrow down."""
     rows = ['0e1b1b1b1b1b0e', '0c1c0c0c0c0c1e', '0e1b03060c181f', '0e1b030e031b0e', '060e161b1f0606',
             '1f181e03031b0e', '0e181e1b1b1b0e', '1f03060c0c0c0c', '0e1b1b0e1b1b0e', '0e1b1b0f03030e',
             '1f18181e181818', '1e1b1b1e181818', '0f18180e03031e',
-            '1f0e0e0e0e0e0e', '0e1b1b1f1b1b1b', '1818181818181f', '1b1b1e1c1e1b1b']
+            '1f0e0e0e0e0e0e', '0e1b1b1f1b1b1b', '1818181818181f', '1b1b1e1c1e1b1b',
+            '1f18181e18181f', '0404041f0e0400']
     out = bytearray()
     for g in rows:
         b = bytes.fromhex(g)
@@ -731,6 +848,7 @@ def scene(**n):
         out.extend(b''.join(struct.pack(kind, v) for v in [*values] + [0] * (size - len(values))))
     b('frames', 'speed', 'height', 'start', 'slot_bank', 'slot_banks', 'slots', 'sound_bank', 'loop_bank', 'film_bank', 'head_bank', 'voice_bank', 'head_tile_bank')
     h('head_tiles')
+    b('objects', 'object_bank')
     b('indoors_first', 'indoors_last', 'legs', 'steps', 'talks')
     for name in ('step_frame', 'step_banks', 'step_pages', 'step_size'):
         array('<B', n[name], 4)
@@ -767,26 +885,30 @@ def main():
     for i in kfgs:
         os.makedirs(os.path.join(out, f'PLACE{i}'), exist_ok=True)
 
-    def save(name, data):
+    def write(name, data):
         with open(os.path.join(out, name), 'wb') as f:
             f.write(data)
     print('The farmer...', flush=True)
     frames, count, speed, colours = character(hnm, gam)
     anim, at, sets = pack_character(frames, colours)
-    save('ANIM.BIN', anim)
-    save('PAL.BIN', vera(colours[:64]))
-    save('FONT.BIN', font())
+    write('ANIM.BIN', anim)
+    write('FONT.BIN', font())
     print('Sounds...', flush=True)
     sound, steps = pack_sound(game, gam)
-    save('SOUND.BIN', sound)
+    write('SOUND.BIN', sound)
     for i in kfgs:
-        save(f'LOOP{i}.BIN', signed(background(game, list(PLACES)[i])))
+        write(f'LOOP{i}.BIN', signed(background(game, list(PLACES)[i])))
     print('What he says...', flush=True)
+    objects, object_data, figure = pack_objects(game, {i: cryo.Kfg(d) for i, d in kfgs.items()}, colours)
+    if objects:
+        write('OBJECTS.BIN', object_data)
+        write('FIGURE.BIN', figure)
+    write('PAL.BIN', vera(colours[:64]))
     head = pack_head(game, gam, colours)
     if head:
-        save('HEAD.BIN', head[0])
+        write('HEAD.BIN', head[0])
         for n, data in head[6].items():
-            save(f'TALK{n:02}.BIN', data)
+            write(f'TALK{n:02}.BIN', data)
 
     doors = cryo.read_state_table(por, 6)
     views, films = reachable({i: cryo.Kfg(d) for i, d in kfgs.items()}, doors)
@@ -802,13 +924,13 @@ def main():
     workers = min(os.cpu_count() or 1, 61)
     with concurrent.futures.ProcessPoolExecutor(min(workers, 4)) as pool:        # (each takes a lot of memory)
         for k, (n, made) in enumerate(zip(jobs, pool.map(make_film, jobs.values())), 1):
-            save(f'FILM{n:03}.BIN', made[0])
-            save(f'FILM{n:03}.SND', made[1])
+            write(f'FILM{n:03}.BIN', made[0])
+            write(f'FILM{n:03}.SND', made[1])
             print(f'\rFilm {k} of {len(jobs)}', end='', flush=True)
     print()
-    with concurrent.futures.ProcessPoolExecutor(workers, initializer=open_places, initargs=(kfgs, doors)) as pool:
+    with concurrent.futures.ProcessPoolExecutor(workers, initializer=open_places, initargs=(kfgs, doors, objects)) as pool:
         for v, made in zip(views, pool.map(view_file, views, chunksize=4)):
-            save(f'PLACE{v >> 8}/V{v & 255:03}.BIN', made)
+            write(f'PLACE{v >> 8}/V{v & 255:03}.BIN', made)
             sizes.append(len(made))
             print(f'\rView {len(sizes)} of {len(views)}', end='', flush=True)
     print()
@@ -819,15 +941,17 @@ def main():
     head_bank = first = film_bank + 1
     if head:
         first += -(-len(head[0]) // BANK)
+    object_bank = first
+    first += -(-len(object_data) // BANK)
     banks = -(-max(sizes) // BANK)
     slots = min(24, (256 - first) // banks)
     assert slots >= 6, 'a view, its four neighbours and one to replace must fit'
     _, tile_bank, head_at, head_first, head_count, places, _ = head or (0, 0, [], [], [], 0, 0)
-    save('SCENE.BIN', scene(
+    write('SCENE.BIN', scene(
         frames=count, speed=speed, height=HEIGHT, start=START, slot_bank=first, slot_banks=banks, slots=slots,
         sound_bank=sound_bank, loop_bank=loop_bank, film_bank=film_bank, head_bank=head_bank, voice_bank=voice_bank,
         head_tile_bank=head_bank + tile_bank, head_tiles=places, indoors_first=INDOORS[0], indoors_last=INDOORS[1],
-        legs=len(ROUND), steps=len(steps), talks=len(TALKS) if head else 0,
+        objects=len(objects), object_bank=object_bank, legs=len(ROUND), steps=len(steps), talks=len(TALKS) if head else 0,
         step_frame=[t[0] for t in steps], step_banks=[t[1] for t in steps], step_pages=[t[2] for t in steps],
         step_size=[t[3] for t in steps], leg_state=[g[0] for g in legs()], leg_x=[g[1] for g in legs()],
         leg_z=[g[2] for g in legs()], start_x=ROUND[0][0], start_z=ROUND[0][1],

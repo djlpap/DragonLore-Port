@@ -23,11 +23,14 @@
  * The view turns grey, and his head is on layer 1: two pictures of it, in the hidden
  * picture's place and in the sprites', 15 a second. His voice comes from the card.
  *
+ * What lies in a view is drawn over its picture's tiles. You can take it, and look in your satchel.
+ *
  * What is heard in a place comes from the card as it plays, and goes to VERA in the background (sound.s).
  *
  * VRAM: $00000 and $09000 the pictures' tiles, $08000 and $11000 their maps,
  * $12000 and $17000 the two sprite sets, $1C000 the frame's map, $1C400 the
- * counter's digits, $1C800 the frame's tiles (up to 199).
+ * counter's digits, $1C800 the frame's tiles (up to 175), $1F400 a name. What you
+ * hold is in what is left at the end of the pictures' tiles and maps, a quarter in each.
  * Colours: 0-15 the counter's, 16-63 the farmer's, 64-255 the picture's. */
 
 #include <cbm.h>
@@ -57,12 +60,14 @@
 #define L0_TILE    0x9F2F
 
 /* ---- What convert.py's SCENE.BIN says of all the other files. scene() there has the same. */
-#define VERSION     2
+#define VERSION     3
 #define MAX_FRAMES  136
 #define MAX_HEADS   45
 #define MAX_LINES   16
 #define MAX_SLOTS   24
-#define MAX_ITEMS   48
+#define MAX_ITEMS   32
+#define MAX_THINGS  5            /* objects lying in a view */
+#define MAX_OBJECTS 16
 #define LOOP_BANKS  12           /* 8.9 seconds of the place's sounds, */
 #define VOICE_BANKS 8            /* and in FILM_BANKS a film's, or 5.9 of what he says */
 #define FILM_BANKS  12
@@ -77,6 +82,7 @@ static struct {
     uint8_t soundBank, loopBank;
     uint8_t filmBank, headBank, voiceBank, headTileBank;
     uint16_t headTiles;          /* in a frame of his head */
+    uint8_t objects, objectBank;
     uint8_t indoorsFirst, indoorsLast;
     uint8_t legs, steps, talks;
     uint8_t stepFrame[4], stepBanks[4], stepPages[4], stepSize[4];
@@ -106,13 +112,18 @@ uint8_t headFirst[25], headCount[25];        /* (for fx.s) */
 #define SETS_AT  0x2000u         /* $12000 */
 #define SET_SIZE 0x5000u
 #define BODY_SPRITES 16          /* most a set needs */
-#define HUD_SPRITES  9           /* "25 FPS" and "TALK" */
+#define HUD_SPRITES  20          /* "25 FPS", "TALK", "TAKE", a name (2), an arrow, what you hold (4) */
+#define NAME_AT    0xF400u       /* $1F400: the name's 2 sprites */
+#define LARGE_AT   0xD000u       /* $1D000, in the satchel: what you hold */
+#define BOX_AT     0xD800u       /* and the frame around a place, 64 x 64 */
 #define L1_CONFIG  0x9F34
 #define L1_MAP     0x9F35
 #define L1_TILE    0x9F36
 #define TALK_REACH 3200          /* 4 x his own, along both axes */
 
 void Upload(void);
+void __fastcall__ Stamp(uint8_t tiles);
+void StampTables(void);
 void ScaleColumn(void);
 void MaskColumn(void);
 void ClearRows(void);
@@ -168,6 +179,14 @@ typedef struct {
     uint8_t unused;
 } Item;
 
+typedef struct {
+    uint8_t object;
+    uint8_t x, y;                /* / 2, its middle (255: too far off to take); its top */
+    uint8_t col, row, cols, rows;/* the tiles it is on */
+    uint8_t bank;                /* from the view's first */
+    uint16_t at;
+} Thing;
+
 enum { LEFT, RIGHT, AHEAD, BEHIND };
 
 static struct {
@@ -175,6 +194,8 @@ static struct {
     uint8_t facing;
     uint16_t exits[4];
     uint8_t films[4];            /* on the way there; 0: none */
+    uint8_t things;
+    Thing thing[MAX_THINGS];
     uint8_t items;
     Item item[MAX_ITEMS];
 } view;
@@ -209,6 +230,12 @@ static uint8_t paused, flatOut, hud = 1, sound = 1;
 static uint8_t fps;
 static uint8_t canTalk;           /* enough to talk */
 static uint8_t talked;           /* how many times */
+
+/* ---- Objects, by their number in OBJECTS.BIN. */
+static uint8_t taken[MAX_OBJECTS];           /* else it is where it lay */
+static uint8_t satchel[20], held;            /* object + 1, 0: none */
+static uint8_t chosen;           /* the thing of this view to take, 0xFF none */
+static uint8_t pickNew;          /* to be shown */
 
 /* ---- Measuring, in the emulator only: its cycle counter. */
 #ifdef TEST
@@ -505,6 +532,35 @@ static void Prefetch(void)
 }
 
 /* Make view `v` ready in VERA's other picture. The next Swap shows it. */
+static void Things(uint8_t first)    /* those in the view, into the hidden picture */
+{
+    static uint8_t i, k;
+    static uint16_t at;
+    static Thing *t;
+
+    chosen = 0xFF;
+    pickNew = 1;
+    for(i = 0; i < view.things; i++) {
+        t = &view.thing[i];
+        if(taken[t->object])
+            continue;
+        if(chosen == 0xFF && t->x != 255)
+            chosen = i;
+        srcBank = first + t->bank;
+        srcPtr = (uint8_t *)t->at;
+        for(k = 0; k < t->rows; k++) {
+            at = ((t->row + k) * 40 + t->col) * 32u + (picture ? 0 : 0x9000);
+            VramAt(!picture && at < 0x9000, at);
+            POKE(VERA_CTRL, 1);
+            POKE(VERA_L, (uint8_t)at);
+            POKE(VERA_M, (uint8_t)(at >> 8));
+            POKE(VERA_H, 0x10 | (!picture && at < 0x9000));
+            POKE(VERA_CTRL, 0);
+            Stamp(t->cols);
+        }
+    }
+}
+
 static void GoTo(uint16_t v)
 {
     uint8_t i, first;
@@ -543,7 +599,8 @@ static void GoTo(uint16_t v)
         to[k] = RECORD[k];
     for(i = 0; i < view.items; i++)
         view.item[i].bank += first;
-    moved = srcBank;
+    Things(first);
+    moved = first + RECORD_BANK;
     settled = 0;
     MakeWants();
     if((loading && !Wanted(loading)) || (filmReading && filmReading != view.films[AHEAD]))
@@ -851,30 +908,104 @@ static void Swap(void)
     set ^= 1;
 }
 
-static void HudSprite(uint8_t n, uint8_t glyph, uint8_t x, uint8_t on)
+static void HudSprite(uint8_t n, uint8_t glyph, uint16_t x, uint8_t y, uint8_t on)
 {
     VramAt(1, 0xFC00 + (BODY_SPRITES + n) * 8);
     POKE(VERA_DATA0, (uint8_t)((FONT >> 5) + glyph));
     POKE(VERA_DATA0, 0x08 | (FONT + glyph * 32u) >> 13);
-    POKE(VERA_DATA0, x);
-    POKE(VERA_DATA0, 0);
-    POKE(VERA_DATA0, 4);
+    POKE(VERA_DATA0, (uint8_t)x);
+    POKE(VERA_DATA0, x >> 8);
+    POKE(VERA_DATA0, y);
     POKE(VERA_DATA0, 0);
     POKE(VERA_DATA0, on ? 0x0C : 0);
     POKE(VERA_DATA0, 0);
+}
+
+/* A sprite in VRAM's block `at` (of 32 bytes; | 0x8000: 8 bits a pixel) of `size`, as its last byte has it. */
+#define BLOCK(bank, at) ((uint16_t)(((bank) ? 0x800 : 0) + ((at) >> 5)))
+#define EIGHT 0x8000u
+#define WIDE  0xB0               /* 64 x 32 */
+static void Sprite(uint8_t n, uint16_t at, uint16_t x, uint8_t y, uint8_t size, uint8_t on)
+{
+    VramAt(1, 0xFC00 + n * 8);
+    POKE(VERA_DATA0, (uint8_t)at);
+    POKE(VERA_DATA0, at >> 8);
+    POKE(VERA_DATA0, (uint8_t)x);
+    POKE(VERA_DATA0, x >> 8);
+    POKE(VERA_DATA0, y);
+    POKE(VERA_DATA0, 0);
+    POKE(VERA_DATA0, on ? 0x0C : 0);
+    POKE(VERA_DATA0, size);
+}
+
+/* `tiles` x 64 bytes of an object, from page `page` of its 16, to VRAM. */
+#define NAME_PAGE 8
+static void ObjectTo(uint8_t bank, uint16_t at, uint8_t object, uint8_t page, uint8_t tiles)
+{
+    VramAt(bank, at);
+    upBank = scene.objectBank + (object >> 1);
+    upPage = (object & 1) * 16 + page;
+    upTiles = tiles;
+    Upload();
+}
+
+static void Name(uint8_t n, uint16_t x, uint8_t y, uint8_t object)   /* object + 1, 0 for none */
+{
+    if(object)
+        ObjectTo(1, NAME_AT, object - 1, NAME_PAGE, 16);
+    Sprite(n, BLOCK(1, NAME_AT), x, y, 0x70, object);
+    Sprite(n + 1, BLOCK(1, NAME_AT) + 16, x + 64, y, 0x70, object);
+}
+
+/* What you hold, 4 sprites of 64 x 8: there is room for them behind the pictures' tiles and maps. */
+static void Held(void)
+{
+    static const uint8_t banks[4] = {0, 0, 1, 1};
+    static const uint16_t at[4] = {0x7E00, 0x8E00, 0x0E00, 0x1E00};
+    uint8_t i;
+
+    for(i = 0; i < 4; i++) {
+        if(held)
+            ObjectTo(banks[i], at[i], held - 1, i * 2, 8);
+        Sprite(BODY_SPRITES + 16 + i, EIGHT | BLOCK(banks[i], at[i]), 252, 164 + i * 8, 0x30, held);
+    }
+}
+
+/* What there is to take. */
+static void NewPick(void)
+{
+    static const uint8_t take[4] = {13, 14, 16, 17};
+    Thing *t = &view.thing[chosen];
+    uint8_t on = chosen != 0xFF;
+    uint8_t i;
+    uint16_t x = 0;
+    uint8_t y = 0;
+
+    pickNew = 0;
+    if(on) {
+        x = t->x * 2u;
+        x = x > 4 ? x - 4 : 0;
+        y = t->y > 28 ? t->y - 9 : 20;
+    }
+    for(i = 0; i < 4; i++)
+        HudSprite(9 + i, take[i], 4 + i * 7, 14, on);
+    Name(BODY_SPRITES + 13, 36, 11, on ? t->object + 1 : 0);
+    HudSprite(15, 18, x, y, on);
 }
 
 static void Hud(void)
 {
     uint8_t i;
 
-    HudSprite(0, fps / 10, 4, hud);
-    HudSprite(1, fps % 10, 11, hud);
-    HudSprite(2, 10, 22, hud);
-    HudSprite(3, 11, 29, hud);
-    HudSprite(4, 12, 36, hud);
+    HudSprite(0, fps / 10, 4, 4, hud);
+    HudSprite(1, fps % 10, 11, 4, hud);
+    HudSprite(2, 10, 22, 4, hud);
+    HudSprite(3, 11, 29, 4, hud);
+    HudSprite(4, 12, 36, 4, hud);
     for(i = 0; i < 4; i++)
-        HudSprite(5 + i, 13 + i, 54 + i * 7, canTalk);
+        HudSprite(5 + i, 13 + i, 54 + i * 7, 4, canTalk);
+    NewPick();
+    Held();
 }
 
 /* ---- The films, in place of the picture. GoTo has made ready what comes after. */
@@ -1261,6 +1392,109 @@ static void Talk(void)
     Hud();
 }
 
+/* ---- The satchel: the view in grey, you, and 20 places. As in the PC game you take a thing in your hand from
+ * its place, or put what you hold there. */
+#define SATCHEL_SPRITES 40       /* what you hold, the frame, the name (2), the places, you (6) */
+
+static void Place(uint8_t i)
+{
+    if(satchel[i])
+        ObjectTo(1, SETS_AT + i * 2048u, satchel[i] - 1, 0, 32);
+    Sprite(SATCHEL_SPRITES + 4 + i, EIGHT | (BLOCK(1, SETS_AT) + i * 64), 108 + (i & 3) * 50,
+           4 + (i >> 2) * 40, WIDE, satchel[i]);
+}
+
+static void Frame(uint8_t i)     /* place i is the one chosen */
+{
+    uint16_t x = 108 + (i & 3) * 50;
+    uint8_t y = (i >> 2) * 40;
+
+    if(held)
+        ObjectTo(1, LARGE_AT, held - 1, 0, 32);
+    Sprite(SATCHEL_SPRITES, EIGHT | BLOCK(1, LARGE_AT), x + 6, y + 10, WIDE, held);
+    Sprite(SATCHEL_SPRITES + 1, BLOCK(1, BOX_AT), x, y, 0xF0, 1);
+    Name(SATCHEL_SPRITES + 2, 4, 184, held ? held : satchel[i]);
+}
+
+static void Satchel(void)
+{
+    static uint8_t at;
+    uint8_t i, k, key;
+
+    StopLoad();
+    MakeGrey();
+    NoFarmer();
+    srcBank = scene.filmBank;
+    VramAt(1, 0xFA00 + 64 * 2);
+    CopyPalettes();
+    HideSprites(BODY_SPRITES, BODY_SPRITES + HUD_SPRITES);
+    canTalk = 0;
+    Load("figure.bin", 2, picture ? 0 : 0x9000);     /* in the hidden picture's place */
+    VramAt(1, BOX_AT);           /* 48 x 38 of it */
+    for(i = 0; i < 64; i++)
+        for(k = 0; k < 32; k++)
+            POKE(VERA_DATA0, i < 1 || i > 38 || k < 4 || k > 27 ? 0 : i == 1 || i == 38 ? 0x33 :
+                 k == 4 ? 0x30 : k == 27 ? 0x03 : 0);
+    for(i = 0; i < 20; i++)
+        Place(i);
+    for(i = 0; i < 6; i++)
+        Sprite(SATCHEL_SPRITES + 24 + i, EIGHT | (BLOCK(0, picture ? 0 : 0x9000) + i * 128),
+               20 + (i & 1) * 64, 4 + (i >> 1) * 64, 0xF0, 1);
+    Frame(at);
+    for(;;) {
+        waitvsync();
+        MoreLoop();
+        key = cbm_k_getin();
+        if(key == 'i' || key == 'q' || key == 0x1B || key == 0x03)
+            break;
+        i = at;
+        if(key == 0x9D && (at & 3))      --at;
+        if(key == 0x1D && (at & 3) != 3) ++at;
+        if(key == 0x91 && at > 3)        at -= 4;
+        if(key == 0x11 && at < 16)       at += 4;
+        if(key == 'g' || key == 0x0D || key == ' ') {
+            i = held;
+            held = satchel[at];
+            satchel[at] = i;
+            Place(at);
+            i = 0xFF;
+        }
+        if(i != at)
+            Frame(at);
+    }
+    waitvsync();
+    HideSprites(SATCHEL_SPRITES, SATCHEL_SPRITES + 30);
+    srcBank = scene.slotBank + SlotOf(shown) * scene.slotBanks + RECORD_BANK;
+    VramAt(1, 0xFA00 + 64 * 2);
+    CopyPalettes();
+    Hud();
+}
+
+/* The thing chosen goes into the satchel's first free place. */
+static void Take(void)
+{
+    uint8_t object = view.thing[chosen].object;
+    uint8_t i;
+
+    for(i = 0; satchel[i]; i++)  /* (there are more places than objects) */
+        ;
+    satchel[i] = object + 1;
+    taken[object] = 1;
+    GoTo(shown);                 /* the picture without it */
+}
+
+static void NextThing(void)
+{
+    uint8_t i = chosen;
+
+    do {
+        if(++i >= view.things)
+            i = 0;
+    } while(taken[view.thing[i].object] || view.thing[i].x == 255);
+    chosen = i;
+    pickNew = 1;
+}
+
 /* Is he on the screen, and near enough to talk to? */
 static uint8_t Near(void)
 {
@@ -1329,6 +1563,11 @@ static uint8_t SetUp(void)
         POKE(BANK_REG, scene.headBank);
         Load("head.bin", 0, 0xA000);
     }
+    if(scene.objects) {
+        POKE(BANK_REG, scene.objectBank);
+        Load("objects.bin", 0, 0xA000);
+    }
+    StampTables();
     tableBank = scene.soundBank;
     loopBank = scene.loopBank;
     printf("and the farm...\n");
@@ -1422,6 +1661,17 @@ int main(void)
         if(key == 'f')  flatOut ^= 1;
         if(key == 's')  { sound ^= 1; if(sound) SoundOn(); else SoundOff(); }
         if(key == 'h')  { hud ^= 1; Hud(); }
+        if(chosen != 0xFF) {
+            if(key == 'g' || (key == 0x0D && !canTalk))
+                Take();
+            else if(key == 0x09)
+                NextThing();
+        }
+        if(key == 'i' && scene.objects) {
+            Satchel();
+            next = second = clock();
+            drawn = 0;
+        }
         if((key == 't' || key == 0x0D) && canTalk) {
             Talk();
             next = second = clock();
@@ -1477,6 +1727,8 @@ int main(void)
         Swap();
         if(sound)
             POKE(VERA_IEN, PEEK(VERA_IEN) | AFLOW);
+        if(pickNew)
+            NewPick();
         if(canTalk != Near()) {
             canTalk ^= 1;
             Hud();
