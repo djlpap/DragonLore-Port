@@ -33,7 +33,7 @@ OBJECTS.BIN  for the RAM banks before the head: each object that can be taken, 6
            as it looks in the satchel, and from a new bank their names, 128x16 at 4 bits. FIGURE.BIN is yours: 6 sprites
            of 64x64 at 8 bits. WORN000.BIN up are what you can wear, by the object's number there (the one after the last is
            a bare hand): x, y, width, height, then its pixels, 0 where there is none.
-ARMS04.BIN...  a weapon, by the object's number: its pictures before you, and the blood (pack_weapon() below).
+ARMS04.BIN...  a weapon, by the object's number: its pictures before you, and the blood (pack_weapon() below); or the Spell Book (pack_book()).
 FOE054.BIN...  who can be fought in a place: his numbers, the ground he can't walk on, his frames and what is heard (pack_foe() below).
 MENU.BIN   the words of the menu for saved games, as the objects' names are.
 HEAD001.BIN...  who talks, by his number in the dialogue, for the RAM banks after the sounds: colours 0-63 while he does and else, his head's frames, each
@@ -83,8 +83,8 @@ MAX_CUES = 5                 # of the dog's sounds
 DOG_HEADER = 1024
 MAX_PATCHES = 6              # of the obstacles in a view
 MAX_THINGS = 5               # objects lying in a view
-MAX_OBJECTS, MAX_PLACES, MAX_POINTS = 48, 20, 10
-VERSION = 13                 # of SCENE.BIN: main.c has it too
+MAX_OBJECTS, MAX_PLACES, MAX_POINTS = 48, 24, 10
+VERSION = 14                 # of SCENE.BIN: main.c has it too
 MAX_FRAMES, MAX_HEADS = 90, 45
 HEAD_TILES = 688             # most tiles of a head, with an empty one: fx.s's LIST_SIZE
 HEAD_BANKS = 23              # and most RAM for all of one
@@ -92,17 +92,12 @@ RATE = 48828.125 * 29 / 128  # samples a second (sound.s has the 29)
 LOOP = 44                    # seconds of a place's sounds, at least: enough for all of them to be heard
 # The places: their number in the game and its file. He is in the first.
 PLACES = {54: 'CAB1', 55: 'CAB2', 66: 'NICH', 65: 'RDOG', 51: 'PAT1', 47: 'DOL1', 48: 'DOL2', 50: 'DOL4', 57: 'CAT1', 58: 'CAT2', 79: 'TRAP', 80: 'TOMB', 63: 'CARU', 64: 'OBRG',
-          49: 'DOL3', 67: 'RUCH', 52: 'BAR1', 68: 'BAR2'}
-# Until the places between are here: where a way leads on to that goes to one of them.
-BRIDGES = {104: (63, 218), 106: (49, 7)}     # from beyond the avenue to the village, and back
+          49: 'DOL3', 67: 'RUCH', 52: 'BAR1', 68: 'BAR2', 104: 'MAGI', 105: 'TUNE', 106: 'MAGU', 116: 'TUN2', 121: 'BOOK'}
+# Where a way leads on to that goes to a place that isn't here. (TUN2 is the tunnel once it is open; without it you are past it at once.)
+BRIDGES = {116: (106, 7), (116, 18): (104, 98)}
 FARM, KENNEL, ROAD = 54, 66, 65
 CATACOMB, TOMB, TAVERN = 58, 80, 64      # the skeleton's, the Dragon Knight's, and of the giant with two heads
-BEYOND, HIVE, FERRY, BRIDGE, VILLAGE = 49, 67, 52, 68, 63
-# And until the Spell Book is here, which lies between too: its page for a ball of fire does as it is, for the web in the village's
-# gate. A script for that door, as the spell has it: (door, [condition, actions]) by the numbers in cond.py.
-PAGE, WEB_FILM = 130, 202
-WEB = (VILLAGE, 1), [dict(cond=(6, [38, 1]), actions=[]),
-                     dict(cond=(1, [PAGE]), actions=[(4, [VILLAGE, 1]), (5, [WEB_FILM]), (14, [VILLAGE, 1]), (6, [38, 1]), (30, [])])]
+BEYOND, HIVE, FERRY, BRIDGE = 49, 67, 52, 68
 # What is needed for all that is to be done in them (else the cabin is open, and the rest stays shut):
 BOWL, BONE = 21, 20          # what the farmer wants, and the dog
 CABIN = 54, 2                # its door
@@ -126,7 +121,8 @@ FIGURE = 14, 4               # where the picture of you is on the screen
 MENU = ('Game 1', 'Game 2', 'Game 3', 'Game 4', 'Save', 'Load', 'Back', 'Quit', 'Empty', 'Not saved')
 DEAD_WORDS = ('You are dead',)      # before the places'
 PLACE_NAMES = ('The farm', 'The cabin', 'The kennel', 'The farm road', 'The pasture', 'The stones', 'The stone avenue', 'The stone circle',
-               'The burial chamber', 'The catacombs', 'The trap', 'The tomb', 'The village', 'The tavern', 'Beyond the avenue', 'The hive', 'The ferry', 'The far bank')
+               'The burial chamber', 'The catacombs', 'The trap', 'The tomb', 'The village', 'The tavern', 'Beyond the avenue', 'The hive', 'The ferry', 'The far bank',
+               'The ruined tower', 'The tunnel', 'Above the village', 'The tunnel', 'The Spell Book')
 # Fighting. Who can be hit in which of the places, by his type; his animations: which are kept, one frame of so many
 # (2-4 he strikes, 5 taunts, 6 dies, 7 lies there, 8 is hurt, 13 parries, 1 walks; the dog walks, taunts and stands with DOG.BIN's).
 FOES = {FARM: TYPE, KENNEL: 12, ROAD: 12, CATACOMB: 1, TAVERN: 14, BEYOND: 16, HIVE: 21, FERRY: 25, BRIDGE: 6, TOMB: 4}
@@ -148,6 +144,12 @@ FOE_FRAMES, FOE_CUES, FOE_HEADER, FOE_BOX = 160, 24, 2 * BANK, 424      # (a fra
 DEATH_FILM = 177
 ARMS_TILES = 318             # most a picture of a weapon may have
 SPLASH = 4                   # pictures of the blood
+# Magic: the book, and the page it is read from; what its runes and the spells are drawn from; where they are drawn.
+BOOK, READING = 43, 121
+RUNES = tuple(f'MN\\ARUNE0{i}.SPR' for i in (1, 2, 3))
+BAR, CHOSEN, RUNE_STEP = (5, 170), (5, 5), 38
+FLIGHT, BURSTS = 16, (1, 3, 6, 11)      # main.c has them too: steps of a spell that flies till it is too far off to be seen, and where bursts are drawn
+SPELL_HEIGHT, SPELL_AHEAD, SPELL_FROM, SPELL_STEP = 100, 880, 220, 128
 LED_ITEM = bytes(10)         # (hides nothing)
 LED = 'AR\\VACH0001.HNM'     # she walks beside you: a picture over the view's,
 LED_IN = (54, 55, 66, 65)    # in these (into the pasture she goes by herself, and never past the dog on the road)
@@ -471,7 +473,7 @@ def weapons(game, gam, objects):
     for i, o in enumerate(objects):
         d = details[2 + 11 * 142 + 41 * (o - 1):][:41]
         k = struct.unpack_from('<H', d, 0x1F)[0]
-        if d[0x1C] and k and arms:
+        if d[0x1C] and 0 < k <= len(gam['table113']) and arms:
             rec = bytes(gam['table113'][k - 1])
             hnm = game.read('AR\\' + rec[:13].split(b'\0')[0].decode())
             if hnm:
@@ -532,20 +534,15 @@ def arrange(colours, arms):
     return order
 
 
-def pack_weapon(hnm, rec, damage, reach, colours):
-    """ARMS*.BIN: main.c's Arms; from $A100 the bank, $A180 the page of each picture: at rest, then the swings' (as HEAD*.BIN's are, but
-    with where each row starts and how many it has before it); the tiles; the blood."""
-    ways = swings(rec)
-    pals = [np.array(colours[16 * p:16 * p + 16], float) for p in range(4)]
-    shown = [0] + [n for _, kept, _, _ in ways for n in kept]
-
+def layer(pictures, pals):
+    """Those as main.c's ArmsPicture() has them: (the start of the file, the bank of the tiles, the next one, how many tiles)"""
     def cut(a, rgb):             # (its tiles, the palette of each)
         t, c = blocks(a), bright(rgb).reshape(a.shape[0] // 8, 8, a.shape[1] // 8, 8, 3).swapaxes(1, 2).reshape(-1, 3)
         d = np.stack([distances(c, bright(p[1:])).reshape(len(t), 64, 15) for p in pals])
         return t, d
     known, lists = {bytes(32): 0}, []
-    for n in shown:
-        t, d = cut(*weapon_frame(hnm, n))
+    for one in pictures:
+        t, d = cut(*one)
         there = t.any(1).reshape(25, 40)
         p = (d.min(3) * (t > 0)).sum(2).argmin(0)
         px = nibbles(np.where(t > 0, d[p, np.arange(1000)].argmin(2) + 1, 0))
@@ -572,7 +569,20 @@ def pack_weapon(hnm, rec, damage, reach, colours):
     tiles = len(data) // BANK
     data += b''.join(known)
     data += bytes(-len(data) % BANK)
-    blood = len(data) // BANK
+    assert len(at) <= 192
+    data[0x40:0x40 + len(at)] = bytes(b for b, _ in at)
+    data[0x100:0x100 + len(at)] = bytes(p for _, p in at)
+    return data, tiles, len(data) // BANK, len(known)
+
+
+def pack_weapon(hnm, rec, damage, reach, colours):
+    """ARMS*.BIN: main.c's Arms; from $A040 the bank, $A100 the page of each picture: at rest, then the swings' (as HEAD*.BIN's are, but
+    with where each row starts and how many it has before it); the tiles; the blood."""
+    ways = swings(rec)
+    pals = [np.array(colours[16 * p:16 * p + 16], float) for p in range(4)]
+    shown = [0] + [n for _, kept, _, _ in ways for n in kept]
+
+    data, tiles, blood, known = layer((weapon_frame(hnm, n) for n in shown), pals)
     first, count = struct.unpack_from('<HH', rec, 0x3D + 40)
     drops = []
     for i in range(SPLASH):      # in the middle of 64 x 64
@@ -593,10 +603,112 @@ def pack_weapon(hnm, rec, damage, reach, colours):
         place += len(kept)
     head += struct.pack('<BBBHB', tiles, blood, min(damage, 255), reach, bloody)
     data[:len(head)] = head
-    data[0x100:0x100 + len(at)] = bytes(b for b, _ in at)
-    data[0x180:0x180 + len(at)] = bytes(p for _, p in at)
-    print(f'(a weapon: {len(shown)} pictures, {len(known)} different tiles, {len(data) // 1024} KB)')
+    print(f'(a weapon: {len(shown)} pictures, {known} different tiles, {len(data) // 1024} KB)')
     return bytes(data)
+
+
+def spells(game, gam):
+    """[(its animation, first and count of what it is as it goes, first and count of its burst; what it costs, its script)]"""
+    out, table = [], game.read('VARIABLE.MAN')
+    for i, rec in enumerate(gam['table23'][:9]):
+        hnm = game.read('MN\\' + bytes(rec[:13]).split(b'\0')[0].decode())
+        if not (hnm and table):
+            return None
+        out.append((cryo.Hnm(hnm), *struct.unpack_from('<4H', rec, 13), *struct.unpack_from('<H4xH', table, 2 + 8 * i)))
+    return out
+
+
+def spell_picture(hnm, n, depth):
+    """Frame n (from 1) that far before you, on the whole screen."""
+    a, rgb = np.zeros((H, W), np.uint8), np.zeros((H, W, 3))
+    (x, y, w, h), px = actors.draw(hnm.frame(n - 1), 0, depth, SPELL_HEIGHT, 0)
+    colours = np.zeros((256, 3))
+    for i, c in hnm.palette.items() if isinstance(hnm.palette, dict) else enumerate(hnm.palette):
+        colours[i] = tuple(c)[:3]
+    if w and h:
+        px = np.frombuffer(bytes(px), np.uint8).reshape(h, w)
+        x0, y0, x1, y1 = max(x, 0), max(y, 0), min(x + w, W), min(y + h, H)
+        a[y0:y1, x0:x1] = px[y0 - y:y1 - y, x0 - x:x1 - x]
+    return a, colours[a]
+
+
+def rune_pictures(game):
+    """[in each of the three sets: [of each of the four: its 10 pictures as it turns over]]"""
+    sets = []
+    for name in RUNES:
+        data = game.read(name)
+        if not data:
+            return None
+        spr = cryo.Spr(data)
+        colours = np.zeros((256, 3))
+        for i, c in spr.palette.items():
+            colours[i] = c
+        one = []
+        for i in range(40):
+            w, h, px = spr.frame(i)
+            a = np.frombuffer(bytes(px), np.uint8).reshape(h, w)
+            one.append((a, colours[a]))
+        sets.append([one[10 * k:10 * k + 10] for k in range(4)])
+    return sets
+
+
+def pack_book(game, gam, colours):
+    """ARMS*.BIN for the Spell Book: main.c's Book, then as a weapon's: its pictures (the four runes to choose from, in three sets, and as
+    they turn over; nothing; the spells); and in place of the blood the runes, 64x32, of all three sets."""
+    runes, all_spells = rune_pictures(game), spells(game, gam)
+    if not (runes and all_spells):
+        return None
+    pals = [np.array(colours[16 * p:16 * p + 16], float) for p in range(4)]
+    pictures = []
+
+    def bar(which, turn):
+        a, rgb = np.zeros((H, W), np.uint8), np.zeros((H, W, 3))
+        for k in range(4):
+            b, c = runes[which][k][turn]
+            x, y = BAR[0] + RUNE_STEP * k, BAR[1]
+            a[y:y + b.shape[0], x:x + b.shape[1]], rgb[y:y + b.shape[0], x:x + b.shape[1]] = b, c
+        pictures.append((a, rgb))
+    for which, turn in ((0, 0), (0, 2), (0, 4), (1, 6), (1, 8), (1, 0), (1, 2), (1, 4), (2, 6), (2, 8), (2, 0), (2, 2), (2, 4)):
+        bar(which, turn)
+    pictures.append((np.zeros((H, W), np.uint8), np.zeros((H, W, 3))))
+    firsts, counts = [], []
+    for hnm, first, count, then, burst, _, _ in all_spells:
+        firsts.append(len(pictures))
+        far = [SPELL_FROM + 256 + SPELL_STEP * k for k in range(FLIGHT)]     # (the game takes it for that much further off, at first)
+        if burst:
+            pictures += [spell_picture(hnm, first + k % count, d) for k, d in enumerate(far)]
+            pictures += [spell_picture(hnm, then + k, far[at]) for at in BURSTS for k in range(0, burst, 2)]
+        else:
+            pictures += [spell_picture(hnm, first + k, SPELL_AHEAD) for k in range(0, count, 2)]
+        counts.append(len(range(0, burst or count, 2)))
+    data, tiles, at, known = layer(pictures, pals)
+    small = [r[0] for one in runes for r in one]
+    d = [np.stack([distances(bright(rgb).reshape(-1, 3), bright(p[1:])).reshape(*a.shape, 15) for p in pals]) for a, rgb in small]
+    best = int(np.argmin([sum((e[p].min(-1) * (a > 0)).sum() for (a, _), e in zip(small, d)) for p in range(4)]))
+    for (a, _), e in zip(small, d):
+        b = np.zeros((32, 64), np.uint8)
+        b[:a.shape[0], :a.shape[1]] = np.where(a > 0, e[best].argmin(-1) + 1, 0)
+        data += nibbles(b).tobytes()
+    head = b'BK' + bytes(firsts + counts + [min(s[5], 255) for s in all_spells] + [min(s[6], 255) for s in all_spells])
+    head = head.ljust(46, b'\0') + struct.pack('<BBBHB', tiles, at, 0, 0, best)
+    data[:len(head)] = head
+    print(f'(the Spell Book: {len(pictures)} pictures, {known} different tiles, {len(data) // 1024} KB)')
+    return bytes(data)
+
+
+def flight(kfg, camera):
+    """How many steps a spell flies from there till it is out of the place: as the game has them, along each axis by itself."""
+    _, scale = actors.read_paths(kfg)
+    bounds = [actors.scaled(v, scale) for v in struct.unpack_from('<4h', kfg.d, kfg.globals[0] + 6)]
+    x, z, _, facing = camera
+    dx, dz = [(0, 1, 1, 1, 0, -1, -1, -1)[(facing + k) & 7] for k in (0, 2)]
+    by = SPELL_STEP if not (dx and dz) else 92
+    x, z = x + dx * SPELL_FROM, z + dz * SPELL_FROM
+    for n in range(1, 255):
+        x, z = x + dx * by, z + dz * by
+        if x <= bounds[0] or x >= bounds[1] or z <= bounds[2] or z >= bounds[3]:
+            return n
+    return 255
 
 
 def bright(c):
@@ -1196,7 +1308,7 @@ def lying(game, places):
     mon = game.read('VARIABLE.MON') or bytes(9999)
     vids, scripts = cryo.read_state_table(game.read('VARIABLE.VID'), 3), cond.parse_file(game.read('COND.VID'))
     carried = {o for i in PATROLS if i in places for o in mon[2 + 45 * (i - 1):][0x1F:0x23] if o}
-    objects |= {args[0] for i in places for v in vids[i - 1] if v[1] for rule in scripts[v[1] - 1] for op, args in rule['actions'] if op == 1}
+    objects |= {args[0] for i in places for v in vids[i - 1] if v[1] for rule in scripts[v[1] - 1] for op, args in rule['actions'] if op in (1, 25)}
     return first + [*GIVEN] * (3 in first) + [FIRE] * ({SULPHUR, FLINT} <= set(first)) + sorted((objects | carried) - {*FIRST})
 
 
@@ -1215,7 +1327,7 @@ def in_hand(game, o):
     return a, rgb[a]
 
 
-def pack_objects(game, places, colours, pointers, arms):
+def pack_objects(game, gam, places, colours, pointers, arms):
     """(the objects lying in the places, OBJECTS.BIN's data, FIGURE.BIN's), and colours 3-15 for them."""
     table, icons, names, spr = [game.read(n) for n in ('VARIABLE.OBJ', 'OBJE0001.HNM', 'SMALLENG.BIN', 'FONT.SPR')]
     figure = game.read('INVE0001.HNM')
@@ -1240,7 +1352,8 @@ def pack_objects(game, places, colours, pointers, arms):
                           if details[at]), (255, None)))
     worn.append((0, look(figure, 37)))
     more_colours(small * 4 + [(whole, whole_rgb)] + [t[2:] for _, t in worn if t] + [p for f in pointers for p in f[::3]] * 4
-                 + [weapon_frame(hnm, n) for hnm, rec, _, _ in arms.values() for _, kept, _, _ in swings(rec)[:2] for n in kept[2::4]], colours)
+                 + [weapon_frame(hnm, n) for hnm, rec, _, _ in arms.values() for _, kept, _, _ in swings(rec)[:2] for n in kept[2::4]]
+                 + ([spell_picture(p[0], p[1] + p[2] * 2 // 3, SPELL_AHEAD // 3) for p in spells(game, gam) or ()] if BOOK in objects else []), colours)
     data = bytearray()
     words = b''.join(label(names[o - 1], spr) for o in objects)
     for a, rgb in small:
@@ -1401,9 +1514,9 @@ def exits(places, doors, here, n):
     return out
 
 
-def bridge(places, location):
-    """The view that a way to a place that isn't here leads to for now (0: none)."""
-    place, view = BRIDGES.get(location, (0, 0))
+def bridge(places, location, view=0):
+    """The view that a way to that one leads to, of a place that isn't here (0: none)."""
+    place, view = BRIDGES.get((location, view), BRIDGES.get(location, (0, 0)))
     return place << 8 | view if place in places else 0
 
 
@@ -1418,14 +1531,14 @@ def ways(places, doors, here, n):
             _, _, _, view, location, film = doors[here - 1][p['door'] - 1]
             if location in places:
                 out.append((c, box, BY_DOOR | door_number(doors, here, p['door']), film))
-            elif bridge(places, location):
-                out.append((c, box, bridge(places, location), film))
+            elif bridge(places, location, view):
+                out.append((c, box, bridge(places, location, view), film))
     for (c, kind, p), box in zip(spots, boxes):
         location = p.get('location') or here
         if kind == 'move' and location in places:
             out.append((c, box, location << 8 | p['view'], p['animation']))
-        elif kind == 'move' and bridge(places, location):
-            out.append((c, box, bridge(places, location), 0))
+        elif kind == 'move' and bridge(places, location, p['view']):
+            out.append((c, box, bridge(places, location, p['view']), 0))
     return [w for w in out if w[0] in SPOTS]
 
 
@@ -1469,8 +1582,13 @@ def compact(scripts):
 
 
 def scripts(game, name):
-    """A COND.* file's, and WEB at the end of the doors'."""
-    return cond.parse_file(game.read(name)) + ([WEB[1]] if name == 'COND.POR' else [])
+    """A COND.* file's, with where they send you as BRIDGES has it."""
+    there = [i for i, n in PLACES.items() if game.read(n + '.KFG')]
+    all_of = cond.parse_file(game.read(name))
+    for rule in (r for script in all_of for r in script):
+        rule['actions'] = [(op, divmod(bridge(there, *args), 256)) if op == 11 and args[0] not in there and bridge(there, *args) else (op, args)
+                           for op, args in rule['actions']]
+    return all_of
 
 
 def pack_scripts(game):
@@ -1495,7 +1613,9 @@ def played(game, doors, blocks, vids, objects, places):
     """({the films that the scripts of these places show}, {the views they send you to}, {who talks: his lines}, {place: those who talk there})."""
     table, mon, inv = game.read('VARIABLE.OBJ'), game.read('VARIABLE.MON'), game.read('VARIABLE.INV')
     word = lambda d, at: struct.unpack_from('<H', d, at)[0]
-    used = {'COND.POR': [(r[1], p) for p in places for r in doors[p - 1]], 'COND.BLK': [(r[1], p) for p in places for r in blocks[p - 1]],
+    man = game.read('VARIABLE.MAN') or b''
+    used = {'COND.MAN': [(word(man, 2 + 8 * i + 6), 0) for i in range(9) if BOOK in objects and len(man) >= 74],
+            'COND.POR': [(r[1], p) for p in places for r in doors[p - 1]], 'COND.BLK': [(r[1], p) for p in places for r in blocks[p - 1]],
             'COND.VID': [(r[1], p) for p in places for r in vids[p - 1]], 'COND.OBJ': [(table[2 + 11 * (o - 1) + 7], 0) for o in objects],
             'COND.INV': [(word(inv, 2 + 2 * p), p) for p in places]}
     used.update({n: [(word(mon, 2 + 45 * (p - 1) + at), p) for p in places]
@@ -1505,9 +1625,11 @@ def played(game, doors, blocks, vids, objects, places):
         all_of = scripts(game, name)
         for n, here in set(numbers):
             for rule in all_of[n - 1] if 0 < n <= len(all_of) else ():
-                if rule['cond'][0] != 1 or rule['cond'][1][0] in (0, *objects):
+                if (rule['cond'][0] != 1 or rule['cond'][1][0] in (0, *objects)) and (rule['cond'][0] != 11 or rule['cond'][1][0] in places):
                     out |= {args[0] for op, args in rule['actions'] if op == 5}
                     views |= {args[0] << 8 | args[1] for op, args in rule['actions'] if op == 11 and args[0] in places and args[1]}
+                    if rule['cond'][0] == 11:        # (the same view of another place)
+                        views |= {args[0] << 8 | rule['cond'][1][1] for op, args in rule['actions'] if op == 11 and args[0] in places and not args[1]}
                     views |= {here << 8 | args[1] for op, args in rule['actions'] if op == 37 and here and args[1]}
                     who = 0
                     for op, args in rule['actions']:
@@ -1517,6 +1639,8 @@ def played(game, doors, blocks, vids, objects, places):
                             said.setdefault(who, set()).add(args[0])
                             if name == 'CONDCLIC.MON':
                                 talkers.setdefault(here, dict())[who] = 1
+    if BOOK in objects and READING in places:
+        views |= {READING << 8 | n for n in range(1, 9)}
     return out, views, said, talkers
 
 
@@ -1686,7 +1810,7 @@ def view_file(view):
         if len(masks) > MASK_ROOM and here in HEIGHTS:
             overlays = [t for o in overlays for t in [within(o, height, here)] if t]
     assert len(items) < MAX_ITEMS
-    items.insert(0, LED_ITEM)
+    items.insert(0, LED_ITEM[:-1] + bytes([flight(kfg, (x, z, height, facing))]))
     lying, pictures, things = [], [], []
     boxes = {p['object']: (h['x'], h['y'], h['w'], h['h']) for h in kfg.navigation()[n - 1]['hotspots']
              for kind, p in [cryo.hotspot_kind(h)] if kind == 'object'}
@@ -1849,7 +1973,7 @@ def main():
         write(f'LOOP{i:03}.BIN', signed(background(game, i)))
     print('What he says...', flush=True)
     pointers = cursors(game)
-    objects, object_data, figure, worn = pack_objects(game, opened, colours, pointers, arms)
+    objects, object_data, figure, worn = pack_objects(game, gam, opened, colours, pointers, arms)
     cursor_data, cursor_first, cursor_count = pack_cursors(pointers, colours)
     cow = led_cow(game)
     led_bank = 0
@@ -1884,6 +2008,11 @@ def main():
             data = pack_weapon(*a, colours)
             write(f'ARMS{i:02}.BIN', data)
             arms_banks = max(arms_banks, -(-len(data) // BANK))
+        if BOOK in objects:
+            data = pack_book(game, gam, colours)
+            if data:
+                write(f'ARMS{objects.index(BOOK):02}.BIN', data)
+                arms_banks = max(arms_banks, -(-len(data) // BANK))
         for i, kind in FOES.items():
             if i in opened and (i not in DOG_PLACES or dog):
                 data = pack_foe(game, gam, i, opened[i], sets if i == FARM else dog_sets if i in DOG_PLACES else None, colours, order if i == FARM else None,
@@ -1899,8 +2028,6 @@ def main():
                     if i not in LENT:
                         foe_banks = max(foe_banks, -(-len(data) // BANK))
     doors, blocks_table, vids_table = [cryo.read_state_table(game.read('VARIABLE.' + n), size) for n, size in (('POR', 6), ('BLK', 5), ('VID', 3))]
-    here, k = WEB[0]
-    doors[here - 1][k - 1] = bytes([doors[here - 1][k - 1][0], len(scripts(game, 'COND.POR'))]) + bytes(doors[here - 1][k - 1][2:])
     shown, sent, said, talkers = played(game, doors, blocks_table, vids_table, objects, kfgs)
     said[FARMER] = {*range(1, LINES + 1)}
     talkers[FARM] = {FARMER: 1}

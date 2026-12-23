@@ -5,7 +5,7 @@ PYTHON ?= python3
 OUT ?= build
 CFLAGS = -t cx16 -C farm.cfg -Oirs
 
-FARM.PRG: main.c fight.c rules.c farm.cfg test.h fx.s sound.s
+FARM.PRG: main.c fight.c rules.c magic.c farm.cfg test.h fx.s sound.s
 	$(CL65) $(CFLAGS) $(FLAGS) -o $@ main.c fx.s sound.s
 	rm -f main.o fx.o sound.o
 

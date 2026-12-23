@@ -524,7 +524,6 @@ static void Hit(void)            /* the picture is there where it hits what it m
 }
 
 /* Which swing is it? Into `swing`, + 1: the one that belongs to where you click, or with the keys one that meets him. */
-static uint8_t byKey;
 static void Choose(void)
 {
     static uint8_t last;
@@ -687,6 +686,9 @@ static void Look(void)           /* (the cursor: `look`) */
     if(ON_BAG && scene.objects) {
         over = THE_BAG;
         n = BAG;
+    } else if(BAR_SHOWN && (overWhich = RuneAt()) < 4) {
+        over = A_RUNE;
+        n = TAKE;
     } else if(canTalk && canTalk != 3 && spriteCount && x >= bodyLeft && x <= bodyRight && y >= bodyTop && y <= bodyBottom && x >= 16 && x < 144) {
         /* (at the sides you turn, whoever is there) */
         over = SOMEONE;
@@ -724,6 +726,7 @@ static void HudIn(void)
     uint8_t i;
     uint8_t word = canTalk > 3 ? canTalk - 1 : canTalk;
     uint8_t n = fps;
+    uint8_t on = hud && !(hasBook && runesIn);       /* (they are there) */
 
     lifeShown = 0;
     if(foe && foe->how == ANGRY) {           /* what is left of yours, in place of the counter */
@@ -737,11 +740,11 @@ static void HudIn(void)
             HudSprite(5 + i, life[i], 30 + i * 7, 4, 1);
         return;
     }
-    HudSprite(0, n / 10, 4, 4, hud);
-    HudSprite(1, n % 10, 11, 4, hud);
-    HudSprite(2, 10, 22, 4, hud);
-    HudSprite(3, 11, 29, 4, hud);
-    HudSprite(4, 12, 36, 4, hud);
+    HudSprite(0, n / 10, 4, 4, on);
+    HudSprite(1, n % 10, 11, 4, on);
+    HudSprite(2, 10, 22, 4, on);
+    HudSprite(3, 11, 29, 4, on);
+    HudSprite(4, 12, 36, 4, on);
     for(i = 0; i < 4; i++)
         HudSprite(5 + i, words[word * 4 + i], 54 + i * 7, 4, word && (word != 3 || i != 3));
 }

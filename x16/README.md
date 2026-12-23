@@ -4,7 +4,7 @@ An experiment, kept on its own branch: can an 8 MHz 65C02 with a VERA draw Drago
 It has the farm (`CAB1.KFG`) with the cabin on it, and the places round it: out of the gate to the fork in the road
 (`CAB2`), from there to the dog's kennel (`NICH`) and past it the pasture (`PAT1`), or to the farm road (`RDOG`), and beyond that the standing stones (`DOL1`), the avenue
 of them (`DOL2`) and the stone circle at its end (`DOL4`). From the avenue two tombs go down: a burial chamber (`CAT1`) and
-the catacombs (`CAT2`), under whose trapdoor is a passage (`TRAP`) to the tomb of a Dragon Knight (`TOMB`). And there are the village (`CARU`), its tavern (`OBRG`), the hive (`RUCH`) and, on the way to the castle, the ferry (`BAR1`) and the far bank (`BAR2`). Between the avenue and the village is one more bit of road (`DOL3`). They are 1739 views, to turn and step between as in the game, with its films of the doors and roads between. The farmer stands
+the catacombs (`CAT2`), under whose trapdoor is a passage (`TRAP`) to the tomb of a Dragon Knight (`TOMB`). And there are the village (`CARU`), its tavern (`OBRG`), the hive (`RUCH`) and, on the way to the castle, the ferry (`BAR1`) and the far bank (`BAR2`). The road from the avenue to the village is there too: past one more knight (`DOL3`) to a ruined tower (`MAGI`), through the tunnel under it (`TUNE`) and down the other side (`MAGU`). They are 1979 views, to turn and step between as in the game, with its films of the doors and roads between. The farmer stands
 where he does there, at his work beside the cabin's door, and you see him from wherever you stand: scaled by his distance, hidden by whatever is in front of him.
 
 You hear him, louder the nearer he is, over each place's own animals, background and music.
@@ -37,13 +37,22 @@ Further in are a lever, what it sets going, and a second key.
 The tomb opens to a ring. The Dragon Knight in it goes his round too. Touch what lies on the tomb and he has something to say, then talk to him.
 What is in the tomb itself is for much later: it opens to a second ruby, from the castle, which isn't here yet.
 
-At the far end of the avenue one more knight goes his round, and at the end of that road is the village, for now: what lies between in the game (`MAGI`, `TUNE`
-and `MAGU`) isn't here yet, so a step off the road's end takes you there, and that way back takes you back (`BRIDGES` in `convert.py`). In the tavern stands
-a giant with two heads, George and Albert, who talk by turns. They want something fetched, and give you a ladle for it. It is in the hive, where someone guards
+At the far end of the avenue one more knight goes his round, and the road leads on to the ruined tower and into a tunnel. Something is buried
+there: the war hammer from the cabin digs it up (hold it, `USE`). It is the Spell Book. The door at the tunnel's end is shut to all but a spell.
+
+The spells are on pages that you find: the first is the Dragon Knight's in the tomb. In the satchel, hold a page and click the book, and it is in it. To
+see what is in it, hold the book and use it on yourself (click your head in the satchel): each page shows a spell's three runes. Click the bottom or the top
+of a page to turn it. The right button closes the book.
+
+To cast, put the book on your right hand. There are four runes at the bottom of the view then. Click the first of the spell's (or press 1 to 4), and they turn over: choose the
+second, and the third. Then the right button, or A, casts it. Each rune costs 5 of your 64 mana, as does the spell; you get that back in a few seconds, but nothing shows it, as in
+the PC game. Without enough, nothing happens. All nine spells of the game are in, and two of their pages can be got so far: the one that opens doors
+and the ball of fire. A spell that hits someone starts a fight, but does him no harm: in the PC game only two can be hurt by one, and those are in places that aren't here yet.
+
+Beyond the tunnel is the village. In the tavern stands a giant with two heads, George and Albert, who talk by turns. They want something fetched, and give you a ladle for it. It is in the hive, where someone guards
 it: only when she is dead can the ladle be filled. Bring it to the giant and he has three things for you.
 
-One is a page with a fire spell, for the web in the village's gate. In the PC game it goes into the Spell Book first, which isn't here yet; till then hold the page
-and use it on the web (`WEB` in `convert.py`). Beyond is the ferry. The ferryman isn't what he seems: talk to him, or strike him, and he turns into
+One is the page with the ball of fire, for the web in the village's gate. Beyond is the ferry. The ferryman isn't what he seems: talk to him, or strike him, and he turns into
 something else, and comes for you. He has the pole that the barge needs. Use it there, and it takes you to the far bank, where another knight is. The castle isn't here yet.
 
 And you can fight. Put a sword on your right hand and it is there before you: the right button strikes, or A. The farmer, both dogs, the
@@ -74,7 +83,7 @@ py convert.py D:\
 It takes the CD's drive or folder, an image of it (`.iso` or `.bin`), the file `DRAGON1` that is on it, or a folder
 of files you took out of that. A second argument says where the result goes, `build` if there is none.
 
-`build` then has the program, `FARM.PRG`, `FIGHT.BIN`, `RULES.BIN`, `SEEN.BIN` and `OLD.BIN`, with its other `.BIN` and `.SND` files and a `PLACE` directory for each place, about 105 MB in all. Those five
+`build` then has the program, `FARM.PRG`, `FIGHT.BIN`, `RULES.BIN`, `SEEN.BIN` and `OLD.BIN`, with its other `.BIN` and `.SND` files and a `PLACE` directory for each place, about 120 MB in all. Those five
 have nothing of the game in them and can be passed on, as can the rest of this repository. **The other files are made of
 the game's pictures, sounds and words: keep them to yourself.** Whoever wants them can make them from their own CD.
 
@@ -149,7 +158,7 @@ They change one state of the world: every door, obstacle and object of the whole
 violent you have been. It is 1 KB, is what a saved game has, and is there already for places that aren't.
 
 Run on a PC beside `script.cpp`, 103,000 made-up situations over all scripts but 16 came out the same, but for one that the game doesn't get into: a thing
-lying in its place again while you still hold it. Those are for things that aren't here yet: the Spell Book, the map, the trial and the end.
+lying in its place again while you still hold it. Those are for things that aren't here yet: the maps, the trial and the end.
 
 It takes two RAM banks: `RULES.BIN` with `WORLD.BIN` behind it, the state as the game begins, and `COND.BIN`, the scripts, 6.5 KB.
 
@@ -194,6 +203,19 @@ Not every weapon can strike: in the PC game the farmer's staff can't either. Wit
 die and the film of that is there (`MORT01`), you see it.
 
 The rules are 7 KB in a RAM bank, and run there: `FIGHT.BIN`. So is what the mouse is on and what is written over the picture: `SEEN.BIN`.
+
+## Magic
+
+`magic.c` has it, in the bank of `SEEN.BIN`. The Spell Book takes the place of a weapon: a file of 172 KB in the same banks, with 173 pictures for VERA's other layer. They
+are the four runes, their three sides and how they turn over, and all nine spells. A spell starts before you and flies straight away from you, so how
+large it is at each step is always the same: `convert.py` draws it that way (`pack_book()`) and nothing is scaled while you play. A ball
+that bursts does so at one of four sizes. The runes you have chosen are three sprites. How far it can fly from each view until it
+is out of the place is in the view's file.
+
+When a spell is over its own script runs, as the PC game's: that opens the door, or burns the web, if you are where it should.
+
+The far side of the tunnel's door is a place of its own in the game, `TUN2`, the tunnel as it is once the door is open. If `TUN2.KFG` isn't there, you
+are past the tunnel as soon as the spell is done, and the way back leaves it out too (`BRIDGES`).
 
 ## The skeleton
 

@@ -6,7 +6,7 @@
  * What a script does to the world is done here. What you see of it, a film, a line that is said, another view, main.c's
  * Do() does: Step() goes on till there is such a thing, or the script is over.
  *
- * Still to come, with the places that need them: the end of the game (29), the special places (36, 42, 43), the trial
+ * Still to come, with the places that need them: the end of the game (29), the maps (42, 43), the trial
  * (51) and the two who answer in turn (54). */
 #pragma code-name(push, "RULES")
 #pragma rodata-name(push, "RULES")
@@ -348,6 +348,7 @@ static void Step(void)
             case 31: noDefault = 0; break;
             case 32: ToSatchel(a); break;
             case 33: truth.keptAt = shown; break;
+            case 36: actTo = READING << 8; act = ACT_GO; return;     /* (Do() has the page) */
             case 34: act = ACT_GO; actTo = truth.keptAt; return;
             case 37: act = ACT_GO; actTo = (shown & 0xFF00) | b; return;
             case 40: truth.lost = Number(held); if(held) Gone(truth.lost, 0); break;

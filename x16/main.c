@@ -69,7 +69,7 @@
 #define L0_TILE    0x9F2F
 
 /* ---- What convert.py's SCENE.BIN says of all the other files. scene() there has the same. */
-#define VERSION     13
+#define VERSION     14
 #define MAX_FRAMES  90
 #define MAX_HEADS   45
 #define MAX_SLOTS   24
@@ -77,7 +77,7 @@
 #define MAX_CUES    5            /* of the dog's sounds */
 #define MAX_THINGS  5            /* objects lying in a view */
 #define MAX_OBJECTS 48
-#define MAX_PLACES  20
+#define MAX_PLACES  24
 #define MAX_POINTS  10           /* of someone's round */
 #define MAX_PATCHES 6            /* of the obstacles there */
 #define MAX_SPOTS   10           /* ways out of a view, and what has a script */
@@ -171,14 +171,24 @@ typedef struct {                 /* the start of ARMS*.BIN: a thing to strike wi
     uint16_t reach;
     uint8_t bloody;              /* the blood's colours */
 } Arms;
-#define ARMS_BANKS 0xA100u
-#define ARMS_PAGES 0xA180u
+#define ARMS_BANKS 0xA040u       /* where each picture is */
+#define ARMS_PAGES 0xA100u
+
+#define SPELLS 9
+typedef struct {                 /* the same of the Spell Book's: in place of the blood it has the runes */
+    char magic[2];               /* "BK" */
+    uint8_t first[SPELLS], count[SPELLS];    /* the spells' pictures, one for two steps; those that fly have FLIGHT before them, and four */
+    uint8_t cost[SPELLS], script[SPELLS];    /* sets of `count` for how far off they burst */
+} Book;
+#define book (*(Book *)&arms)
+#define FLIGHT 16
 
 /* A view is its place x 256 + its number there; a place, the number the game has for it. */
 #define PLACE(v) ((uint8_t)((v) >> 8))
 #define START_VIEW (FARM << 8 | scene.startView)
 #define FARM   54                /* where the farmer is */
 #define KENNEL 66                /* where the dog can be fed */
+#define READING 121              /* the Spell Book open */
 #define ROAD   65                /* where the other is, till you use the whistle */
 #define DOGS(v) (scene.dogSlots != 255 && (PLACE(v) == KENNEL || (PLACE(v) == ROAD && dogOnRoad)))
 /* In place of a view, where a click goes: what has a script (rules.c), by its number in WORLD.BIN. */
@@ -275,7 +285,7 @@ typedef struct {
     uint16_t depth;
     uint16_t at;                 /* in the RAM window */
     uint8_t bank;                /* from the view's first */
-    uint8_t unused;
+    uint8_t flight;              /* of the first: how many steps a spell flies from here till it is out of the place */
 } Item;
 
 typedef struct {                 /* a picture over the view's */
@@ -390,7 +400,7 @@ static uint8_t bodyLeft, bodyTop, bodyRight, bodyBottom;     /* where he is on t
 
 /* ---- The mouse. */
 enum { PLAIN, TALK, TAKE, ON, TURN, BACK, BAG, ROPED, TURN_RIGHT };  /* the cursors, as convert.py has them */
-enum { NOTHING, SOMEONE, SOMETHING, SOMEWHERE, THE_BAG };
+enum { NOTHING, SOMEONE, SOMETHING, SOMEWHERE, THE_BAG, A_RUNE };
 static uint8_t pointing;         /* you use it, not the keys */
 static uint8_t over, overWhich;  /* what it is on */
 static uint8_t inSatchel;
@@ -545,6 +555,16 @@ static void Fetch(void)
 {
     FetchFrom(SCRIPT_BANK);
 }
+static uint8_t FromRules(void *at)
+{
+    uint8_t was = PEEK(BANK_REG);
+    uint8_t n;
+
+    POKE(BANK_REG, RULES_BANK);
+    n = *(uint8_t *)at;
+    POKE(BANK_REG, was);
+    return n;
+}
 static void Settle(void);
 static void Lead(void);
 static void Useful(void);
@@ -571,12 +591,34 @@ static Arms arms;
 static uint8_t inHand;           /* object + 1, of which arms is, */
 static uint8_t canStrike;        /* and it can */
 #define ARMED (canStrike && !game.led)
+/* ---- Or the Spell Book is: the runes to choose from (Magic). */
+static uint8_t hasBook, mana;
+static uint8_t runes[4], runesIn;        /* those chosen, 1-4 */
+static uint8_t barAt;            /* the picture of the bar: BAR_SET x the set of runes it is at, and on as it turns over */
+static uint8_t casting;          /* the spell that is on its way, 0: none */
+static uint8_t burst, castAt;    /* it isn't flying (any more); its step */
+static uint8_t castBase;         /* and first picture then */
+static uint8_t bookPicture;      /* to be shown */
+static uint8_t castHit;          /* it has reached him who is here */
+static uint8_t spellDone;        /* its script, when it is over */
+#define BAR_SET 5
+#define BAR_LAST (2 * BAR_SET)
+#define NO_PICTURE 13            /* (nothing on it) */
+#define RUNE_COST 5
+#define MOST_MANA 64
+#define RUNE_SPRITES 72          /* (behind the satchel's) */
+#define RUNES_AT 0x6000u         /* in the hidden picture's place, as the blood */
+#define BAR_SHOWN (hasBook && !casting && barAt <= BAR_LAST + 2 && PLACE(shown) != READING)
+static uint8_t RuneAt(void);
+static void Magic(void);
+static void CastSpell(void);
+static void PickRune(void);
 static uint8_t swing, swingAt;   /* the one that is on, + 1, and its picture */
 static uint8_t bloodStep, bloodX, bloodY;    /* (x / 2) */
 static uint8_t jolt;             /* he hit you */
 static uint8_t lifeShown;        /* 0: it is not */
 #define FOE_FILE 7
-#define FOE_WANTED (foe && foeOpen < 2 && (canStrike || patrols || foe->how >= ANGRY))
+#define FOE_WANTED (foe && foeOpen < 2 && (canStrike || hasBook || patrols || foe->how >= ANGRY))
 
 static void VramAt(uint8_t bank, uint16_t addr)
 {
@@ -1082,13 +1124,22 @@ static void Things(uint8_t first)    /* those in the view, and its obstacles */
 static uint8_t armsOn, armsNew;  /* it is to be seen; there is a new picture for the next Swap */
 static uint8_t armsTwo, armsMap, armsTile;
 
+static void HideSprites(uint8_t first, uint8_t end)
+{
+    for(; first < end; first++) {
+        VramAt(1, 0xFC00 + first * 8 + 6);
+        POKE(VERA_DATA0, 0);
+    }
+}
+
 static void ArmsOff(void)
 {
     if(armsOn)
         POKE(DC_VIDEO, PEEK(DC_VIDEO) & ~0x20);
     armsOn = armsNew = swing = bloodStep = 0;
-    VramAt(1, 0xFC00 + BLOOD * 8 + 6);
-    POKE(VERA_DATA0, 0);
+    HideSprites(BLOOD, BLOOD + 1);
+    if(hasBook)
+        HideSprites(RUNE_SPRITES, RUNE_SPRITES + 3);
 }
 
 static void ArmsPicture(uint8_t i)           /* 0: at rest */
@@ -1884,14 +1935,6 @@ static uint8_t FirstSector(uint16_t to)
         chunkTo += n;
     } while(n && (uint16_t)chunkTo < end);
     return (uint16_t)chunkTo == end;
-}
-
-static void HideSprites(uint8_t first, uint8_t end)
-{
-    for(; first < end; first++) {
-        VramAt(1, 0xFC00 + first * 8 + 6);
-        POKE(VERA_DATA0, 0);
-    }
 }
 
 static void NoFarmer(void)       /* his sprites make way */
@@ -2793,6 +2836,19 @@ static void Go(uint16_t v)
     }
 }
 
+/* The book opens at the first spell you know: a page for each. 0: none. */
+static uint16_t Page(void)
+{
+    uint8_t n = 1;
+    uint8_t known = FromRules(&truth.globals[14]);
+
+    if(!known)
+        return 0;
+    for(; !(known & 1); known >>= 1)
+        ++n;
+    return READING << 8 | n;
+}
+
 /* What a click on `what` does by the game's scripts, or an event: KIND's, or 0x80 + one of COND_*, x 256 + which. The
  * films wait till all that has been done, so that what you see then is as it is after them. */
 static void Do(uint16_t what)
@@ -2824,7 +2880,7 @@ static void Do(uint16_t what)
             talkBy = speaker;
             lines[linesIn++] = actN;
         } else if(act == ACT_GO)
-            to = actTo;
+            to = actTo == READING << 8 ? Page() : actTo;
         else if(filmsIn < sizeof films)
             films[filmsIn++] = actN;
     }
@@ -2843,8 +2899,71 @@ static void Do(uint16_t what)
         Held();
 }
 
+/* The key or the button there was: what is to be done, or the way to go. */
+static uint8_t key, way, film, hand;
+static uint16_t to;
+static uint8_t byKey;            /* you strike, by the keys */
+
+#pragma code-name(push, "SEEN")
+#pragma rodata-name(push, "SEEN")
+static void Press(void)
+{
+    static const uint8_t ways[9] = {0, 0, 0, AHEAD, LEFT, BEHIND, 0, 0, RIGHT};     /* the cursors' */
+
+    if(casting) {            /* (a second or so: till then all waits) */
+        if(key != 'q' && key != 0x03)
+            key = 0;
+        mouseHit = 0;
+    }
+    to = hand = 0;
+    byKey = key == 'a';
+    if(mouseHit == 2 && ON_BAG) {
+        key = 'm';
+    } else if(hasBook && runesIn && (mouseHit == 2 || (mouseHit && !over && foe && foe->how == ANGRY))) {
+        key = 'a';
+    } else if(mouseHit && over == A_RUNE) {
+        key = '1' + overWhich;
+    } else if(ARMED && (mouseHit == 2 || (mouseHit && foe && foe->how == ANGRY && !over))) {
+        key = 'a';           /* (while you fight either button will do) */
+    } else if(mouseHit == 2 || (mouseHit && over == THE_BAG)) {
+        key = 'i';
+    } else if(mouseHit) {
+        if(over == SOMEONE)
+            key = canTalk == 2 || canTalk == 5 ? 'g' : 't';
+        if(over == SOMETHING) {
+            chosen = overWhich;
+            hand = key = 'g';
+        }
+        if(over == SOMEWHERE && (KIND(view.spot[overWhich].to) == A_VID || KIND(view.spot[overWhich].to) == A_BLOCK)) {
+            if(canTalk == 3) {
+                useSpot = overWhich;
+                key = 'g';
+            }
+        } else if(over == SOMEWHERE) {
+            to = view.spot[overWhich].to;
+            film = view.spot[overWhich].film;
+            way = ways[view.spot[overWhich].cursor];
+        }
+    }
+    mouseHit = 0;
+    if(!to) {
+        way = 0xFF;
+        if(key == 0x9D) way = LEFT;              /* the arrow keys */
+        if(key == 0x1D) way = RIGHT;
+        if(key == 0x91) way = AHEAD;
+        if(key == 0x11) way = BEHIND;
+        if(way != 0xFF) {
+            to = view.exits[way];
+            film = view.films[way];
+        }
+    }
+}
+#pragma rodata-name(pop)
+#pragma code-name(pop)
+
 #include "fight.c"
 #include "rules.c"
+#include "magic.c"
 
 static void NewFoe(void)         /* you are in another place */
 {
@@ -2867,7 +2986,8 @@ static void Arm(void)
     if(n == inHand)
         return;
     inHand = n;
-    canStrike = 0;
+    canStrike = hasBook = 0;
+    barAt = runesIn = casting = 0;
     if(!n)
         return;
     --n;
@@ -2879,6 +2999,53 @@ static void Arm(void)
     POKE(BANK_REG, scene.armsBank);
     memcpy(&arms, (void *)0xA000, sizeof arms);
     canStrike = arms.magic[0] == 0x41 && arms.magic[1] == 0x52;
+    hasBook = arms.magic[0] == 0x42 && arms.magic[1] == 0x4B;
+}
+
+/* A step of the runes' and the spell's, and the runes chosen, a sprite each. */
+static void Spells(void)
+{
+    static uint8_t was, up;
+    uint16_t at;
+
+    if(PLACE(shown) == READING)
+        return;
+    if(!moved) {
+        if(!armsOn && !armsNew) {
+            was = 255;
+            up = 0;
+        }
+        InSeen(Magic);
+        if(bookPicture != was) {
+            was = bookPicture;
+            ArmsPicture(was);
+        }
+    }
+    if(up > runesIn) {
+        HideSprites(RUNE_SPRITES, RUNE_SPRITES + 3);
+        up = 0;
+        Hud();
+    }
+    if(up < runesIn && armsOn) {
+        at = HIDDEN + RUNES_AT + up * 1024u;
+        VramAt(0, at);
+        upBank = up * 4 + runes[up] - 1;     /* 1 KB each */
+        upPage = (upBank & 7) * 4;
+        upBank = scene.armsBank + arms.blood + (upBank >> 3);
+        upTiles = 32;
+        Upload();
+        Sprite(RUNE_SPRITES + up, BLOCK(0, at), 5 + up * 38, 5, WIDE | arms.bloody, 1);
+        if(!up)
+            Hud();
+        ++up;
+    }
+    if(castHit) {
+        while(foeOpen < 2)
+            MoreFoe();
+        if(foeOpen == 2)
+            InBank(Rouse);       /* (there is nobody yet whom it would hurt) */
+        castHit = 0;
+    }
 }
 
 /* A step of the swing, 15 pictures in nine tenths of a second, and of the blood. */
@@ -2887,6 +3054,10 @@ static void Strike(void)
     static uint8_t part;
     uint16_t at;
 
+    if(hasBook) {
+        Spells();
+        return;
+    }
     if(swing) {
         if(swingAt == 255)
             part = 1;
@@ -2931,6 +3102,7 @@ static void Strike(void)
 
 static void NewGame(void)
 {
+    casting = 0;
     Fresh();
     shown = START_VIEW;
 }
@@ -3079,9 +3251,6 @@ int main(void)
     clock_t next, now, second, rested = 0;
     uint8_t drawn = 0;
     uint8_t part = 0;
-    uint8_t key, way, film, hand;
-    uint16_t to;
-    static const uint8_t ways[9] = {0, 0, 0, AHEAD, LEFT, BEHIND, 0, 0, RIGHT};     /* the cursors' */
 
     if(!SetUp())
         return 1;
@@ -3105,39 +3274,28 @@ int main(void)
         key = cbm_k_getin();
         if(key)
             KeysNow();
-        to = hand = 0;
-        byKey = key == 'a';
-        if(mouseHit == 2 && ON_BAG) {
-            key = 'm';
-        } else if(ARMED && (mouseHit == 2 || (mouseHit && foe && foe->how == ANGRY && !over))) {
-            key = 'a';           /* (while you fight either button will do) */
-        } else if(mouseHit == 2 || (mouseHit && over == THE_BAG)) {
-            key = 'i';
-        } else if(mouseHit) {
-            if(over == SOMEONE)
-                key = canTalk == 2 || canTalk == 5 ? 'g' : 't';
-            if(over == SOMETHING) {
-                chosen = overWhich;
-                hand = key = 'g';
-            }
-            if(over == SOMEWHERE && (KIND(view.spot[overWhich].to) == A_VID || KIND(view.spot[overWhich].to) == A_BLOCK)) {
-                if(canTalk == 3) {
-                    useSpot = overWhich;
-                    key = 'g';
-                }
-            } else if(over == SOMEWHERE) {
-                to = view.spot[overWhich].to;
-                film = view.spot[overWhich].film;
-                way = ways[view.spot[overWhich].cursor];
-            }
-        }
-        mouseHit = 0;
+        InSeen(Press);
         if(key == 'a' && ARMED && !swing) {
             InBank(Choose);
             swingAt = 255;
         }
+        if(hasBook && key == 'a' && !casting && PLACE(shown) != READING)
+            InSeen(CastSpell);
+        if(BAR_SHOWN) {
+            if((uint8_t)(key - '1') < 4) {
+                overWhich = key - '1';
+                InSeen(PickRune);
+            }
+        }
         if(key == 'q' || key == 0x03)
             break;
+        if(key == 'i' && PLACE(shown) == READING) {      /* (the book is in your hand again) */
+            POKE(BANK_REG, RULES_BANK);
+            to = truth.keptAt;
+            film = 0;
+            way = BEHIND;
+            key = 0;
+        }
         if(key == ' ')  paused ^= 1;
         if(key == 'f')  flatOut ^= 1;
         if(key == 's')  { sound ^= 1; if(sound) SoundOn(); else SoundOff(); }
@@ -3174,17 +3332,6 @@ int main(void)
             next = second = clock();
             drawn = 0;
         }
-        if(!to) {
-            way = 0xFF;
-            if(key == 0x9D) way = LEFT;              /* the arrow keys */
-            if(key == 0x1D) way = RIGHT;
-            if(key == 0x91) way = AHEAD;
-            if(key == 0x11) way = BEHIND;
-            if(way != 0xFF) {
-                to = view.exits[way];
-                film = view.films[way];
-            }
-        }
         if(to && !(to & 0x8000u && IN_WAY)) {
             lastWay = way;
             hand = PLACE(shown);
@@ -3212,6 +3359,12 @@ int main(void)
             InBank(Live);
             if(sound)
                 Steps();
+        }
+        if(spellDone) {
+            Do(SCRIPT(COND_SPELL) | spellDone);
+            spellDone = 0;
+            next = second = clock();
+            drawn = 0;
         }
         if(event) {              /* he hit you, or you him */
             Do(SCRIPT(event));
@@ -3270,8 +3423,10 @@ int main(void)
         }
         ++drawn;
         now = clock();
-        if(game.skill < game.maxSkill && now - rested >= 45) {
-            ++game.skill;
+        if((game.skill < game.maxSkill || mana < MOST_MANA) && now - rested >= 45) {
+            if(game.skill < game.maxSkill)
+                ++game.skill;
+            mana = mana < MOST_MANA - 5 ? mana + 5 : MOST_MANA;
             rested = now;
         }
         if(now - second >= 60) {
