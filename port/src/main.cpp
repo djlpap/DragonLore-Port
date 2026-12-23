@@ -821,6 +821,7 @@ struct PlayAm : PlayAnim {
     size_t frame = 0;
     Screen shown;
     Bytes back;   // the scene under the animation, put back before every frame (0x233fc)
+    Image im;     // the frame shown
     PlayAm(Bytes d, std::string n, const Resources& res, Mixer* m, const Bytes& backdrop, const Palette& backPal)
         : PlayAnim(n, "A4\\" + n.substr(n.find('\\') + 1, n.rfind('.') - n.find('\\') - 1) + ".GLD", res, m),
           h(std::move(d)) {
@@ -832,7 +833,9 @@ struct PlayAm : PlayAnim {
     }
     void drawFrame() {
         if (frame >= h.frameCount()) return;
-        Image im = h.frame(frame);
+        // A frame that can't be read leaves the one before it (the second of AM\LIGHTNIN.HNM is
+        // damaged in the game's own files: the first 10 bytes of its header).
+        try { im = h.frame(frame); } catch (std::exception&) {}
         // The original copies the clean scene (0x597f0) to the work screen (0x497f0) and then
         // draws the frame over it with colour 0 transparent (0x23c20), so frames don't pile up.
         if (!back.empty()) shown.px = back;
