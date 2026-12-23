@@ -48,6 +48,7 @@ PLACE054...  a directory for each of PLACES, by the game's number, with a file a
            the hidden pixels of the character.
 """
 import concurrent.futures
+import contextlib
 import functools
 import os
 import shutil
@@ -863,7 +864,7 @@ def background(game, here):
 def film(hnm, rate):
     """A film as the X16 has it: 160 x 96 and 15 pictures a second, one set of palettes for all of it. VERA
     shows it with pixels 4 wide and 400 / 96.875 high."""
-    frames = list(hnm4.Hnm4(hnm).frames())
+    frames = hnm if isinstance(hnm, list) else list(hnm4.Hnm4(hnm).frames())
     small = []
     for k in range(int(len(frames) * 15 / rate)):
         pal, px = frames[int(k * rate / 15)]
@@ -908,6 +909,41 @@ def film(hnm, rate):
         g = group[f] + FIRST_PALETTE
         out += (nibbles(px).tobytes() + (g[0::2] << 4 | g[1::2]).astype(np.uint8).tobytes()).ljust(FRAME, b'\0')
     return bytes(out)
+
+
+def page_films(game, kfgs, doors):
+    """{(film, page under it): its frames} of the Spell Book, in the older format: a page turned forward curls
+    away over the one you see next, and turned back over the one it hides. Pages you haven't found are passed over."""
+    if READING not in kfgs:
+        return {}
+    kfg, out = cryo.Kfg(kfgs[READING]), {}
+    all_of, names = scripts(game, 'COND.POR'), world.parse(game.read('TMP.GAM'))['animations']
+    for n, view in enumerate(kfg.navigation(), 1):
+        for h in view['hotspots']:
+            kind, p = cryo.hotspot_kind(h)
+            if kind != 'door':
+                continue
+            door = doors[READING - 1][p['door'] - 1]
+            for rule in all_of[door[1] - 1]:
+                f = next((args[0] for op, args in rule['actions'] if op == 5), 0)
+                page = max([n] + [args[1] for op, args in rule['actions'] if op == 37])
+                data = game.read('AM\\' + names[f - 1]) if f and (f, page) not in out else None
+                if not data or data[:4] == b'HNM4':
+                    continue
+                hnm = cryo.Hnm(data)
+                pal, under, _ = picture(kfg, page)
+                pal, out[f, page] = {**pal, **hnm.palette}, []
+                w = 0
+                for i in range(len(hnm)):
+                    with contextlib.suppress(struct.error, IndexError, ValueError):      # (LIGHTNIN's second is damaged)
+                        x, y, w, high, px = hnm.frame(i)
+                    a = np.frombuffer(bytearray(under), np.uint8).reshape(H, W)
+                    if w:
+                        own = np.frombuffer(bytes(px), np.uint8).reshape(high, w)[:H - y, :W - x]
+                        there = a[y:y + own.shape[0], x:x + own.shape[1]]
+                        there[own > 0] = own[own > 0]
+                    out[f, page].append((pal, a.tobytes()))
+    return out
 
 
 def film_sound(gld, sounds, banks):
@@ -1060,6 +1096,11 @@ def pack_head(game, gam, colours, who, lines):
         c = np.flatnonzero(row)
         first.append(int(c[0]) if len(c) else 0)
         count.append(int(c[-1] - c[0] + 1) if len(c) else 0)
+    most = (full > 0).sum(2).max(0).reshape(H // 8, W // 8)
+    while sum(count) >= HEAD_TILES:      # too large: without what has least in it at its edges
+        _, r, right = min((most[r, c + (n - 1) * right], r, right) for r, (c, n) in enumerate(zip(first, count)) if n for right in (0, 1))
+        first[r] += 1 - right
+        count[r] -= 1
     places = np.concatenate([np.arange(c, c + n) + r * (W // 8) for r, (c, n) in enumerate(zip(first, count))]).astype(int)
     assert len(places) < HEAD_TILES
     t = full[:, places].reshape(-1, 64)
@@ -1638,6 +1679,7 @@ def played(game, doors, blocks, vids, objects, places):
             for rule in all_of[n - 1] if 0 < n <= len(all_of) else ():
                 if (rule['cond'][0] != 1 or rule['cond'][1][0] in (0, *objects)) and (rule['cond'][0] != 11 or rule['cond'][1][0] in places):
                     out |= {args[0] for op, args in rule['actions'] if op == 5}
+                    out |= {args[0] + n for op, args in rule['actions'] if op == 28 for n in range(5)}      # (any of them)
                     views |= {args[0] << 8 | args[1] for op, args in rule['actions'] if op == 11 and args[0] in places and args[1]}
                     if rule['cond'][0] == 11:        # (the same view of another place)
                         views |= {args[0] << 8 | rule['cond'][1][1] for op, args in rule['actions'] if op == 11 and args[0] in places and not args[1]}
@@ -2068,19 +2110,23 @@ def main():
     views, films = reachable({i: cryo.Kfg(d) for i, d in kfgs.items()}, doors, sent)
     jobs = {}
     films = sorted({*films} | shown) + [DEATH_FILM] * bool(foes and arms_banks)
+    pages = page_films(game, kfgs, doors) if BOOK in objects else {}
     for n in films:
         name = gam['animations'][n - 1].split('.')[0]
-        film_file, gld = game.read(f'A4\\{name}.HNM'), game.read(f'A4\\{name}.GLD')
-        if film_file:
-            gld = cryo.read_gld(gld) if gld else None
+        turned = {f'FIL{page}{n:03}': frames for (f, page), frames in pages.items() if f == n}
+        film_file, gld = None if turned else game.read(f'A4\\{name}.HNM'), game.read(f'A4\\{name}.GLD')
+        for file, film_file in (turned or {f'FILM{n:03}': film_file}).items():
+            if not film_file or not isinstance(film_file, list) and film_file[:4] != b'HNM4':
+                continue
+            gld = cryo.read_gld(gld) if isinstance(gld, bytes) else gld
             used = {c[1] for t in gld['tracks'] for c in t} if gld else ()
-            jobs[n] = film_file, gld, {i: game.read('SD\\' + gld['names'][i - 1]) for i in used}, LONG_BANKS if n == DEATH_FILM else FILM_BANKS
+            jobs[file] = film_file, gld, {i: game.read('SD\\' + gld['names'][i - 1]) for i in used}, LONG_BANKS if n == DEATH_FILM else FILM_BANKS
     sizes = []
     workers = min(os.cpu_count() or 1, 61)
     with concurrent.futures.ProcessPoolExecutor(min(workers, 4)) as pool:        # (each takes a lot of memory)
         for k, (n, made) in enumerate(zip(jobs, pool.map(make_film, jobs.values())), 1):
-            write(f'FILM{n:03}.BIN', made[0])
-            write(f'FILM{n:03}.SND', made[1])
+            write(f'{n}.BIN', made[0])
+            write(f'FILM{n[4:]}.SND', made[1])
             print(f'\rFilm {k} of {len(jobs)}', end='', flush=True)
     print()
     with concurrent.futures.ProcessPoolExecutor(workers, initializer=open_places, initargs=(kfgs, doors, blocks_table, vids_table, objects, (cow, LED_ITEM))) as pool:
@@ -2096,7 +2142,7 @@ def main():
     code_bank = film_bank + 1                # (FIGHT.BIN, RULES.BIN with WORLD.BIN, COND.BIN, SEEN.BIN)
     arms_bank = code_bank + 4
     foe_bank = arms_bank + arms_banks
-    if DEATH_FILM in jobs:
+    if f'FILM{DEATH_FILM}' in jobs:
         foe_banks = max(foe_banks, LONG_BANKS)       # what is heard in it goes there
     object_bank = foe_bank + foe_banks
     details = game.read('VARIABLE.OBJ') or bytes(9999)

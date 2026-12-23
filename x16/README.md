@@ -42,7 +42,7 @@ there: the war hammer from the cabin digs it up (hold it, `USE`). It is the Spel
 
 The spells are on pages that you find: the first is the Dragon Knight's in the tomb. In the satchel, hold a page and click the book, and it is in it. To
 see what is in it, hold the book and use it on yourself (click your head in the satchel): each page shows a spell's three runes. Click the bottom or the top
-of a page to turn it. The right button closes the book.
+of a page to turn it, with the film of it. The right button closes the book.
 
 To cast, put the book on your right hand. There are four runes at the bottom of the view then. Click the first of the spell's (or press 1 to 4), and they turn over: choose the
 second, and the third. Then the right button, or A, casts it. Each rune costs 5 of your 64 mana, as does the spell; you get that back in a few seconds, but nothing shows it, as in

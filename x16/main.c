@@ -1962,6 +1962,7 @@ static uint8_t Skip(void)        /* the space bar or the mouse's button, while c
 }
 
 static uint8_t films[4], filmsIn;            /* those to be shown */
+static uint8_t under;            /* the Spell Book's page beneath the one that turns, or 0 */
 
 static void Film(void)           /* the first, and what follows it. Space ends one */
 {
@@ -1990,6 +1991,7 @@ again:
     StopLoad();
     while(LoopFill() <= LOOP_FULL)           /* there is no time to while it runs */
         MoreLoop();
+    name[3] = under ? under + '0' : 'm';
     Digits(name + 4, n);
     cbm_k_setlfs(2, 8, 2);
     cbm_k_setnam(name);
@@ -2823,11 +2825,14 @@ static void NextThing(void)
 /* To view `v`, with the films there are to be shown first. */
 static void Go(uint16_t v)
 {
-    uint8_t place = PLACE(shown);
+    uint16_t from = shown;
+    uint8_t place = PLACE(from);
 
     GoTo(v);
+    under = place == READING && PLACE(v) == READING ? (uint8_t)(v > from ? v : from) : 0;
     if(moved)
         Film();
+    under = 0;
     filmsIn = 0;
     if(place != PLACE(shown)) {
         NewLoop();
