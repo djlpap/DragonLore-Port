@@ -127,6 +127,8 @@ static void Enter(void)
 {
     entered = PLACE(shown);
     EnterThat();
+    entered = world.whoAt[ROAD];             /* (before who is here is looked at) */
+    dogOnRoad = entered != NOBODY && !(entered == hereIs ? game.here.away : truth.chars[entered].away);
 }
 
 /* ---- A script. */
@@ -242,23 +244,7 @@ static uint8_t Script(void)
 /* Do() begins with `scriptKind` and `scriptOf`. */
 static void Begin(void)
 {
-    static uint8_t i;
-
     noDefault = skipRule = ended = 0;
-    if(scriptKind == COND_CLICK && game.here.how == DEAD) {
-        for(i = 0; i < 4 && !game.here.carries[i]; i++)
-            ;
-        if(i < 4) {              /* what he had is yours, one by one */
-            a = game.here.carries[i];
-            game.here.carries[i] = 0;
-            if(toHand && !held)
-                ToHand(a);
-            else
-                ToSatchel(a);
-        }
-        matched = 0;
-        return;
-    }
     if(scriptKind == COND_SELF) {            /* what works anywhere, or else what does here */
         scriptOf = 0;
         matched = Script();
@@ -430,8 +416,6 @@ static void Settle(void)
     if(KIND(leadTo) == BY_DOOR)
         leadTo = world.doors[(uint8_t)leadTo].to;
     ahead = leadTo;
-    i = world.whoAt[ROAD];
-    dogOnRoad = i != NOBODY && !(i == hereIs ? game.here.away : truth.chars[i].away);
 }
 
 static void Lead(void)                       /* where the door leadTo is one of goes, 0: it is shut */
@@ -487,6 +471,18 @@ static void Useful(void)
 }
 
 /* What you hold goes to place `putAt` of the satchel, and what is there to your hand; unless the two make something. */
+/* You search him who is dead: what you hold goes there, and what he had is in your hand. */
+static void PutBody(void)
+{
+    a = game.here.carries[putAt];
+    b = Number(held);
+    if(b)
+        Gone(b, 5);
+    game.here.carries[putAt] = b;
+    if(a)
+        ToHand(a);
+}
+
 static void Put(void)
 {
     static uint8_t h, there;

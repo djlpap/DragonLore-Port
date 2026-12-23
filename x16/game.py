@@ -70,6 +70,15 @@ class Image:
         return out
 
 
+# 16 bytes in each of these views are scrambled on the CD, and make a stripe in the picture (as in port/src/kfg.cpp).
+SCRAMBLED = {
+    '12405a9812405a9808e2d3e7c143cee7': '08e2d3e7c143cee707d8cfcfc9accfbd',     # FAA2, view 113
+    'aff9d7f7330555edf62d01e260f7ff00': '330555edaff9d7f760f7ff00f62d01e2',     # FEG1, view 114
+    '03ffff381155f9ff9c03db00fd1439f5': '1155f9ff9c03db00fd1439f554091423',     # FEG1, view 8
+    '03ffff786ae32a98b3ec79e2fdf6e879': '6ae32a98b3ec79e2fdf6e879dcee545d',     # MAGU, view 53
+}
+
+
 class Game:
     def __init__(self, path):
         self.archives, self.loose, self.missing = [], {}, []
@@ -91,6 +100,14 @@ class Game:
 
     def read(self, name):
         """The file, by its name in DRAGON1 ('SD\\\\FARM.SND'). None, and it is noted, if there is none."""
+        data = self.find(name)
+        if data and name.endswith('.KFG'):
+            for bad, good in SCRAMBLED.items():
+                if data.count(bytes.fromhex(bad)) == 1:
+                    data = data.replace(bytes.fromhex(bad), bytes.fromhex(good))
+        return data
+
+    def find(self, name):
         for a in self.archives:
             if name in a.entries:
                 return a.read(name)

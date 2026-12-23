@@ -1,4 +1,4 @@
-# The X16 test: "make" builds FARM.PRG, FIGHT.BIN, RULES.BIN, SEEN.BIN and OLD.BIN (it needs cc65), "make GAME=/path/to/the/CD" also the files
+# The X16 test: "make" builds FARM.PRG, FIGHT.BIN, RULES.BIN, SEEN.BIN, OVER.BIN and OLD.BIN (it needs cc65), "make GAME=/path/to/the/CD" also the files
 # it needs, of your own copy of the game (Python 3 with numpy), all into OUT.
 CL65 ?= cl65
 PYTHON ?= python3

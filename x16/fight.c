@@ -683,7 +683,7 @@ static void Look(void)           /* (the cursor: `look`) */
     look = PLAIN;
     if(!pointing)
         return;
-    if(ON_BAG && scene.objects) {
+    if(ON_BAG && scene.objects && PLACE(shown) != READING) {
         over = THE_BAG;
         n = BAG;
     } else if(BAR_SHOWN && (overWhich = RuneAt()) < 4) {
@@ -706,7 +706,7 @@ static void Look(void)           /* (the cursor: `look`) */
             for(i = 0; i < view.spots; i++) {
                 Spot *s = &view.spot[i];
                 if(x >= s->left && x <= s->right && y >= s->top && y <= s->bottom &&
-                   s->cursor != CLOSED && !(s->to & 0x8000u && IN_WAY) && (held || KIND(s->to) != A_BLOCK)) {
+                   s->cursor != CLOSED && !(s->to & 0x8000u && IN_WAY) && (IN_HAND || KIND(s->to) != A_BLOCK)) {
                     over = SOMEWHERE;
                     n = s->cursor;
                     break;
@@ -756,12 +756,12 @@ static void Near(void)           /* (into isNear) */
     int16_t dx, dz;
     uint8_t n;
 
-    isNear = 0;
+    isNear = lateHead = 0;
     if(useSpot != NOBODY) {
         isNear = 3;
         return;
     }
-    if(canSelf) {
+    if(canSelf && PLACE(shown) != READING) {
         isNear = 4;
         return;
     }
@@ -773,13 +773,18 @@ static void Near(void)           /* (into isNear) */
         n = n < 4 ? 5 : 0;
     } else {
         n = canWho;
-        if(talker ? guest != talker || guestBanks != 255 : PLACE(shown) == FARM)
-            return;
+        if(talker ? guest != talker || guestBanks != 255 : PLACE(shown) == FARM) {
+            if(!talker)
+                return;
+            lateHead = n;
+        }
     }
     dx = hisX - view.x;
     dz = hisZ - view.z;
     if(dx < TALK_REACH && dx > -TALK_REACH && dz < TALK_REACH && dz > -TALK_REACH)
-        isNear = n;
+        isNear = lateHead ? 0 : n;
+    else
+        lateHead = 0;
 }
 
 #pragma rodata-name(pop)

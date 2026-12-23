@@ -4,7 +4,7 @@ An experiment, kept on its own branch: can an 8 MHz 65C02 with a VERA draw Drago
 It has the farm (`CAB1.KFG`) with the cabin on it, and the places round it: out of the gate to the fork in the road
 (`CAB2`), from there to the dog's kennel (`NICH`) and past it the pasture (`PAT1`), or to the farm road (`RDOG`), and beyond that the standing stones (`DOL1`), the avenue
 of them (`DOL2`) and the stone circle at its end (`DOL4`). From the avenue two tombs go down: a burial chamber (`CAT1`) and
-the catacombs (`CAT2`), under whose trapdoor is a passage (`TRAP`) to the tomb of a Dragon Knight (`TOMB`). And there are the village (`CARU`), its tavern (`OBRG`), the hive (`RUCH`) and, on the way to the castle, the ferry (`BAR1`) and the far bank (`BAR2`). The road from the avenue to the village is there too: past one more knight (`DOL3`) to a ruined tower (`MAGI`), through the tunnel under it (`TUNE`) and down the other side (`MAGU`). Beyond the far bank are a valley with a flower that eats people (`CARN`), a field of toadstools (`CHAM`) and a fountain with a cross where the roads part (`CROI`). They are 2299 views, to turn and step between as in the game, with its films of the doors and roads between. The farmer stands
+the catacombs (`CAT2`), under whose trapdoor is a passage (`TRAP`) to the tomb of a Dragon Knight (`TOMB`). And there are the village (`CARU`), its tavern (`OBRG`), the hive (`RUCH`) and, on the way to the castle, the ferry (`BAR1`) and the far bank (`BAR2`). The road from the avenue to the village is there too: past one more knight (`DOL3`) to a ruined tower (`MAGI`), through the tunnel under it (`TUNE`) and down the other side (`MAGU`). Beyond the far bank are a valley with a flower that eats people (`CARN`), a field of toadstools (`CHAM`) and a fountain with a cross where the roads part (`CROI`). From there you get to the white lake (`FEE2`) with a house in it (`FEE1`), the tree house (`FEXT`, `FEG1`, `FEG2`) and the flower garden (`REVE`). They are 2708 views, to turn and step between as in the game, with its films of the doors and roads between. The farmer stands
 where he does there, at his work beside the cabin's door, and you see him from wherever you stand: scaled by his distance, hidden by whatever is in front of him.
 
 You hear him, louder the nearer he is, over each place's own animals, background and music.
@@ -42,7 +42,7 @@ there: the war hammer from the cabin digs it up (hold it, `USE`). It is the Spel
 
 The spells are on pages that you find: the first is the Dragon Knight's in the tomb. In the satchel, hold a page and click the book, and it is in it. To
 see what is in it, hold the book and use it on yourself (click your head in the satchel): each page shows a spell's three runes. Click the bottom or the top
-of a page to turn it, with the film of it. The right button closes the book.
+of a page to turn it, with the film of it. The dragon is the cursor there, though you hold the book. The right button closes it, and you are in your satchel again.
 
 To cast, put the book on your right hand. There are four runes at the bottom of the view then. Click the first of the spell's (or press 1 to 4), and they turn over: choose the
 second, and the third. Then the right button, or A, casts it. Each rune costs 5 of your 64 mana, as does the spell; you get that back in a few seconds, but nothing shows it, as in
@@ -57,10 +57,13 @@ something else, and comes for you. He has the pole that the barge needs. Use it 
 
 Beyond him the flower bars the valley. Touch it and it bites: twice, and you are dead. Over it hangs the branch of a tree. A skull lies beside it, and the giant gave
 you a rope: in the satchel, hold the one and click the other, and they are a grappling hook. Hold that and click the branch (`USE`). Past the flower is a Dragon Knight,
-then the toadstools with another, and the fountain. The roads on from there, and the castle, aren't here yet.
+then the toadstools with another, and the fountain.
+
+Three roads go on from there. At the white lake a beast is in the way to the house; it likes what lies red on the shore. In the house someone old has a lot to say. In the tree
+house is another like her, who sends you away at first. In the garden are flowers, and picking some of them takes you back to the fountain, where someone waits for you then. The maze behind the garden, and the castle, aren't here yet.
 
 And you can fight. Put a sword on your right hand and it is there before you: the right button strikes, or A. The farmer, both dogs, the
-skeleton, the giant and all whom you meet after that fight back, by the PC game's rules, and who dies stays where he fell. So can you: then there is the menu, with the games you saved.
+skeleton, the giant and all whom you meet after that fight back, by the PC game's rules, and who dies stays where he fell. Click him when `TAKE` shows, and you search him as in the PC game: he lies at the top left, beneath him is what he had, and to the right your satchel. Take what you want, or leave him something. You can die too: then there is the menu, with the games you saved.
 
 That is as far as it goes yet. There is no putting things down. It has been
 run on a real machine (before it had sound) as well as in the emulator, x16emu; the figures below are the
@@ -72,7 +75,7 @@ branch's history: one view that fitted a 512 KB machine, and the farm at 256 col
 ## Making it
 
 You need your own copy of the game, and Python 3 with numpy (`python3 -m pip install numpy`). One command makes
-everything from the first CD, in about five minutes on a computer with four cores:
+everything from the first CD, in about six minutes on a computer with four cores:
 
 ```bash
 python3 convert.py /path/to/the/CD
@@ -87,14 +90,30 @@ py convert.py D:\
 It takes the CD's drive or folder, an image of it (`.iso` or `.bin`), the file `DRAGON1` that is on it, or a folder
 of files you took out of that. A second argument says where the result goes, `build` if there is none.
 
-`build` then has the program, `FARM.PRG`, `FIGHT.BIN`, `RULES.BIN`, `SEEN.BIN` and `OLD.BIN`, with its other `.BIN` and `.SND` files and a `PLACE` directory for each place, about 160 MB in all. Those five
-have nothing of the game in them and can be passed on, as can the rest of this repository. **The other files are made of
+`build` then has all of it, about 190 MB:
+
+| | |
+|---|---|
+| `FARM.PRG` | the program: what you start |
+| `SAVE1.BIN` to `SAVE4.BIN` | the games you save, once there are any |
+| `SYSTEM` | the rest of the program (`FIGHT.BIN`, `RULES.BIN`, `SEEN.BIN`, `OVER.BIN`, `OLD.BIN`), and what there is one of |
+| `PLACES` | a folder for each place, by the game's number, with a file for each view and its name for the menu |
+| `PEOPLE` | who can be fought, who talks, and how they lie there |
+| `SPEECH` | what is said, a file for each line |
+| `FILMS`, `SOUNDS`, `THINGS` | the films, what is heard in each place, and what you can wear and strike with |
+
+An earlier version had all its files side by side. Start with an empty folder, and copy only your `SAVE` files over: they are still good.
+
+`FARM.PRG` and the five in `SYSTEM` have nothing of the game in them and can be passed on, as can the rest of this repository. **The other files are made of
 the game's pictures, sounds and words: keep them to yourself.** Whoever wants them can make them from their own CD.
+
+Four pictures are damaged on the CD, 16 bytes each, and have a stripe: one behind the door that a spell opens, two in the tree house and one on the way to the castle.
+`convert.py` puts those right, as the PC port does.
 
 If some of the game's files are missing `convert.py` names them and leaves out what needs them: sounds are silent, a
 door without its film is a cut, a place that isn't there can't be gone to, and the farmer doesn't talk unless all he needs is there.
 
-To change the program you also need [cc65](https://github.com/cc65/cc65): `make` builds those five, and
+To change the program you also need [cc65](https://github.com/cc65/cc65): `make` builds those six, and
 `make GAME=/path/to/the/CD` all of it.
 
 ## Running
@@ -206,6 +225,8 @@ other frames, for fighting, take 308 KB and a dog's 278 KB, half size. They are 
 Not every weapon can strike: in the PC game the farmer's staff can't either. Without a weapon's own file from the CD (`AR\*.HNM`) it can be worn, no more. If you
 die and the film of that is there (`MORT01`), you see it.
 
+Near a person who isn't in memory yet the view says `LOADING`. He is read before his talking head is, and how he stands and walks before how he fights.
+
 The rules are 7 KB in a RAM bank, and run there: `FIGHT.BIN`. So is what the mouse is on and what is written over the picture: `SEEN.BIN`.
 
 ## Magic
@@ -247,7 +268,7 @@ So in a place that `convert.py` has in `DARK`, and in films as dark, the pixels 
 
 ## Saved games
 
-The menu has four, `SAVE1.BIN` to `SAVE4.BIN`, next to the program: 1.1 KB each with where you are, what you have and
+The menu has four, `SAVE1.BIN` to `SAVE4.BIN`, next to `FARM.PRG`: 1.1 KB each with where you are, what you have and
 wear, how you are, and the state of the whole game's world. They go by the game's own numbers, so they stay good when places are added. Those of
 earlier versions (54 and 82 bytes) can still be loaded: `OLD.BIN` turns them into this. They are not the PC game's. After
 saving the file is read again, and if it isn't right the menu says `Not saved`. `convert.py` leaves them alone.
@@ -297,7 +318,7 @@ you in only when he is a little way off, about a second and a half after the fil
 
 The PC game mixes recorded sounds, and so does this: signed 8-bit samples at 11 kHz (half the PC's rate). Each place's music, background and animals are thrown by the game's own dice when the files are
 made, and mixed into a loop of about 47 seconds, a whole number of times its music. That is read from the card as it plays, up to 8.9 seconds ahead,
-and nothing else is read while it runs low. The farmer's sounds, which are in RAM, are mixed in as he works, at a volume
+and nothing else is read for long while it runs low, a view neither. The farmer's sounds, which are in RAM, are mixed in as he works, at a volume
 from the game's sum.
 
 VERA interrupts when its audio buffer is under a quarter full, and `sound.s` adds 128 samples. That touches
@@ -311,15 +332,14 @@ The PC's are 320x200, 51 to 121 pictures at 15 to 20 a second, and nearly all of
 A picture is 7.6 KB. The KERNAL reads the card straight into VERA's memory at about 145 KB a second, quicker than
 into RAM, so all are shown on time at 15 a second, with 13% to spare. The card has no time for sound as well: a film's own
 is read beforehand, while you stand at the door, and the background plays on from RAM. If you go straight through
-the film starts up to 1.4 seconds late, else after a quarter of a second.
+the film starts up to 1.4 seconds late, else after a quarter of a second. Till then the view says `LOADING`, and a click doesn't end the film before you have seen any of it.
 
 They go where the farmer's sprites were: four pictures' room, so two or three are always in hand. The frame's
 interrupt shows them as they fall due. The view behind the door is put in VERA's other picture first, and is there
 as soon as the film ends.
 
-The one when you die (`MORT01`, 25.7 seconds, 3 MB) is much longer than the others. Its sound takes 35 banks, those of
-whoever killed you, who is read again for the next fight. The background's 9 seconds in RAM run out on the way, and the
-film's sound goes on without it.
+A film's sound has 12 banks, 8.9 seconds. Four films are longer, up to the 25.7 seconds of the one when you die (`MORT01`): the rest of their sound is a file of its own (`.SN2`)
+and goes where three of the views were, which are read again after it. The background's 9 seconds in RAM can run out on the way, and the film's sound goes on without it.
 
 ## Talking
 
@@ -329,7 +349,7 @@ and who says them where, `convert.py` finds in the game's scripts. The head of h
 The view turns grey by its palettes alone. The farmer's head is on VERA's other layer, 539 tiles with three palettes,
 15 pictures a second by the game's own lip-sync, and what is around it is transparent. Two of them are in VRAM, one
 in the hidden picture's place and one where his sprites were. The game's lines use 21 of his 45 frames, and those
-about 4700 different tiles: they stay in RAM. The Dragon Knight's has 686 tiles, and would need 255 KB for the 184 KB there are, so where a tile hardly
+about 4700 different tiles: they stay in RAM. A head can be as large as the screen, 1000 tiles (the fairies' have about 850). The Dragon Knight's has 687, and would need 255 KB for the 184 KB there are, so where a tile hardly
 changes from one picture to the next it stays as it was (`alike()`). The giant's two heads are in memory together, the second where three of the views would be, so that one can answer the other at once. A line is shown at the rate the game has for it: some have 10 pictures a second. A picture takes 57% of its time at most.
 
 The words are 5 sprites, drawn by the converter in the game's letters. The voice comes from the card as it is
@@ -339,24 +359,25 @@ played, through 64 KB of RAM: it can be 5.9 seconds ahead.
 
 | | 8 bits a pixel | Now |
 |---|---|---|
-| The farmer: standing, and a step in 8 directions | (his whole walk: 1432 KB) | 328 KB |
+| The farmer: standing, and a step in 8 directions | (his whole walk: 1432 KB) | 328 KB, on the farm only, in 6 views' place |
 | A view, with its masks (the largest) | 96 KB | 64 KB |
 | Sound: his, and what is ahead of the card | none | 216 KB |
 | The head of him who talks | none | 184 KB |
 | The objects | none | 94 KB |
 | The cursors, and the mask of the cow led along | none | 96 KB |
 | The dog | none | 362 KB, in the head's place and 3 views' |
-| Fighting: the weapon, and who you fight | none | 136 KB, and up to 319 KB (the Dragon Knight: and 3 views') |
+| Fighting: the weapon, and who you fight | none | 184 KB, and up to 312 KB (the Dragon Knight: and 3 views') |
 | The rules, the scripts and the state of the world | none | 32 KB |
-| Views in memory at a time | 6 | 9 (6 where the dogs are, in the tomb and in the tavern) |
+| Views in memory at a time | 6 | 13 (fewer, but at least 6, on the farm, where the dogs are, in the tomb and in the tavern) |
 
 The views fill whatever RAM is left. In the time left over between his steps the program reads the ones you could
 go to next, then the ones next to those. Six are enough to turn without waiting, so there
 is room for what the farmer needs and, where he isn't, for another character by turns.
 
-The program itself has the 38 KB below VERA's registers, which it nearly fills. What is seldom needed, 4 KB with the start, the
-satchel and the menu, is kept in a RAM bank and copied to $0900 when it is, where the tables for drawing the farmer
+The program itself has the 38 KB below VERA's registers, which it nearly fills. What is seldom needed, 4 KB with the
+satchel and the menu (`OVER.BIN`), is kept in a RAM bank and copied to $0900 when it is, where the tables for drawing the farmer
 are the rest of the time (`farm.cfg`, and `OverIn()` in `main.c`). It can't run in its bank, because it needs others.
+What gets everything ready at the start is there first, and gone after that.
 
 ## What it costs
 

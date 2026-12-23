@@ -66,9 +66,11 @@ _headTileBank: .res 1
 _headTiles: .res 2          ; in a frame
 many:      .res 2
 high:      .res 1
-LIST_SIZE = 688             ; most tiles a frame has
+LIST_SIZE = 1000            ; most tiles a frame has: a screen
 lows:      .res LIST_SIZE
-highs:     .res LIST_SIZE
+highsAt:    .res 2           ; where their high bytes are:
+FEW        = lows + 320     ; a weapon's here,
+MANY       = $0400          ; a head's where main.c has the dog, who isn't there then
 
         .code
 
@@ -652,8 +654,12 @@ _KeyWaiting:
 ; their numbers, then the high ones, with 32 x the palette. The tiles, 256 to a bank, go
 ; where ADDR0 points, and the palettes into the map. About 430 cycles a tile.
 _HeadFrame:
+        lda #<MANY
+        sta highsAt
+        lda #>MANY
+        sta highsAt+1
         jsr HeadTiles
-        lda #>highs         ; the map's high bytes
+        lda #>MANY          ; the map's high bytes
         sta pal+2
         stz high            ; of the tile's number in VRAM
         stz row
@@ -679,7 +685,7 @@ headRow:   ldy row
         ora #$20
         sta ADDR_H
 headCol:
-pal:    lda highs,x
+pal:    lda MANY,x
         and #$60
         lsr
         ora high
@@ -702,8 +708,12 @@ _ArmsFrame:
         lda _headTiles
         ora _headTiles+1
         beq :+
+        lda #<FEW
+        sta highsAt
+        lda #>FEW
+        sta highsAt+1
         jsr HeadTiles
-:       lda #>highs
+:       lda #>FEW
         sta armsPal+2
         stz number
         stz high
@@ -732,7 +742,7 @@ armsRow: lda row
         sta left
 armsCell: lda number
         sta DATA0
-armsPal: lda highs,x
+armsPal: lda FEW,x
         and #$60
         lsr
         ora high
@@ -774,15 +784,16 @@ HeadTiles:
         lda #>lows
         sta put+2
         jsr List
-        lda #<highs
+        lda highsAt
         sta put+1
-        lda #>highs
+        sta hi+1
+        lda highsAt+1
         sta put+2
         jsr List
 
         lda #>lows
         sta low+2
-        lda #>highs
+        lda highsAt+1
         sta hi+2
         jsr Count
         ldx #0
@@ -801,7 +812,7 @@ low:    lda lows,x
         asl
         asl
         sta _srcPtr
-hi:     lda highs,x
+hi:     lda $FF00,x
         and #$1F
         clc
         adc _headTileBank
