@@ -3,7 +3,7 @@
 An experiment, kept on its own branch: can an 8 MHz 65C02 with a VERA draw Dragon Lore as the PC does?
 It has the farm (`CAB1.KFG`) with the cabin on it, and the places round it: out of the gate to the fork in the road
 (`CAB2`), from there to the dog's kennel (`NICH`) and past it the pasture (`PAT1`), or to the farm road (`RDOG`). They
-are 552 views, to turn and step between as in the game, with its films of the doors and roads between. The farmer walks a round of the
+are 664 views, to turn and step between as in the game, with its films of the doors and roads between. The farmer walks a round of the
 middle of the farm, and you see him from wherever you stand: scaled by his distance, turned the right way, hidden by whatever is in front of him.
 
 You hear his footsteps, louder the nearer he is, over each place's own animals, background and music.
@@ -13,7 +13,10 @@ When `TALK` shows, press T to talk to him: his head, voice and words as in the g
 What lies about can be taken: when `TAKE` shows, with its name and an arrow over it, press G. It is then in your satchel,
 the game's own with its 20 places, from which you can take one thing in your hand.
 
-There is not much of a game here yet: no dog and no cow, nothing to do with what you hold, no putting it down, no
+The dog guards the kennel's gate, and what is behind it. Hold the thing he wants, and when `GIVE` shows press G: he
+takes it, with the game's film, and goes off to the barn. The way in is then open. Another like him stands by the farm road.
+
+There is not much of a game here yet: no cow, nothing else to do with what you hold, no putting it down, no
 wearing it; the cabin isn't locked as it is when the game starts,
 and his round is made up for the test. What he says goes by what you have done for him, in the game; here
 each time you talk is the next thing, as if you had done it. It has been
@@ -41,7 +44,7 @@ py convert.py D:\
 It takes the CD's drive or folder, an image of it (`.iso` or `.bin`), the file `DRAGON1` that is on it, or a folder
 of files you took out of that. A second argument says where the result goes, `build` if there is none.
 
-`build` then has the program, `FARM.PRG`, with its `.BIN` and `.SND` files and a `PLACE` directory for each place, 32 MB in all. `FARM.PRG`
+`build` then has the program, `FARM.PRG`, with its `.BIN` and `.SND` files and a `PLACE` directory for each place, 37 MB in all. `FARM.PRG`
 has nothing of the game in it and can be passed on, as can the rest of this repository. **The other files are made of
 the game's pictures, sounds and words: keep them to yourself.** Whoever wants them can make them from their own CD.
 
@@ -67,6 +70,7 @@ From an SD card it takes about 11 seconds to load.
 | up, down | step forward, step back (where the game lets you) |
 | T or return | talk to the farmer, when `TALK` shows |
 | G | take the thing under the arrow (return too, when the farmer is not there to talk to) |
+| G or return | give the dog what you hold, when `GIVE` shows |
 | Tab | the arrow to the next thing |
 | I | the satchel: arrows to move, G to take in your hand or put back, I to close it |
 | space | the farmer stops, or goes on; ends a film, or what he is saying |
@@ -99,7 +103,20 @@ if the mouse is right on them. The arrow would give those away, so here you have
 
 The satchel's things and you are sprites of 8 bits a pixel, in the farmer's colours and 12 more that they lack. You are
 where the hidden picture was, they where his sprites were. What you hold in a view is in four strips, in the gaps
-after the pictures' tiles and maps: VRAM is full.
+after the pictures' tiles and maps, and its name in four more: VRAM is full.
+
+## The dog
+
+He is drawn as the farmer is, from frames of his own: standing, and walking off in eight directions. They are far larger
+than the farmer's (up to 269 pixels long), so those of the walk, which is only seen from afar, are kept at half size, and
+three of the directions are the others mirrored: FX steps through them backwards. His colours are the farmer's.
+
+With his growl and his steps he takes 362 KB. That goes where the farmer's head is, who isn't there, and three of the
+views in memory; it is read while you walk up, his standing first. On the farm the head comes back.
+
+In the PC game he also takes a step or two to the side while you stand at the gate, and waits when you come near him on
+his way to the barn. Here he does neither: from the side and that near he is too large for the sprites. So the gate lets
+you in only when he is a little way off, about a second and a half after the film.
 
 ## Sound
 
@@ -144,11 +161,12 @@ played, through 64 KB of RAM: it can be 5.9 seconds ahead.
 | Sound: his steps, and what is ahead of the card | none | 216 KB |
 | His head | none | 184 KB |
 | The objects | none | 48 KB |
-| Views in memory at a time | 6 | 13 |
+| The dog | none | 362 KB, in the head's place and 3 views' |
+| Views in memory at a time | 6 | 13 (10 where the dogs are) |
 
 The views fill whatever RAM is left. In the time left over between his steps the program reads the ones you could
-go to next, then the ones next to those. Six are enough to turn without waiting, so that is
-as much as fits at once: another character would have to take turns with this one.
+go to next, then the ones next to those. Six are enough to turn without waiting, so there
+is room for what the farmer needs and, where he isn't, for another character by turns.
 
 ## What it costs
 

@@ -21,6 +21,7 @@ ANIM.BIN   for RAM banks 1 up: his walk in 8 directions. A frame starts on a pag
            them again as it copies them to VERA (FX's affine helper can't change palettes by the tile).
 SOUND.BIN  signed samples, 11063 a second, for RAM banks: in the first every value at 32 volumes, then
            his two steps.
+DOG.BIN    the kennel's dog: his frames, growl and steps, read where he is.
 LOOP0.BIN up  what is to be heard in each place, mixed into a loop that is read from the card as it plays.
 FILM043.BIN...  the films between views and places, by the game's number, 160x96 and 15 pictures a second: a
            sector with VERA's 12 palettes and at 384 the number of frames, then FRAME bytes for each: 240 tiles
@@ -67,10 +68,13 @@ MASKS = 0x800                # where in that one the masks start
 SETS = 8                     # of 15 colours, for the character
 PALETTES, FIRST_PALETTE = 12, 4   # VERA's, for a view
 MAP_W, MAP_H, HEADER = 18, 23, 448
+FRAME_TILES = 198            # most a frame may have
 MAX_ITEMS = 32
+MAX_CUES = 5                 # of the dog's sounds
+DOG_HEADER = 1024
 MAX_THINGS = 5               # objects lying in a view
 MAX_OBJECTS = 16
-VERSION = 3                  # of SCENE.BIN: main.c has it too
+VERSION = 4                  # of SCENE.BIN: main.c has it too
 MAX_FRAMES, MAX_HEADS, MAX_LINES = 136, 45, 16
 RATE = 48828.125 * 29 / 128  # samples a second (sound.s has the 29)
 LOOP = 44                    # seconds of a place's sounds, at least: enough for all of them to be heard
@@ -81,6 +85,18 @@ FRAME = 7808                 # bytes of a film's frame
 FARMER = 1                   # his number in the dialogue
 TALKS = ((1,), (2,), (3,), (4,), (5, 6, 10), (7,), (8,), (9,))   # his lines, as CONDCLIC.MON's script 1 has them
 LINES = 11
+DOG = 12                     # the kennel's guard, and the one on the road
+BONE = 20                    # what he wants, for which door 3 is opened (CONDCLIC.MON's script 2)
+DOG_FILM = 254
+DOG_HEIGHT = 120             # his VARIABLE.MON records'
+DOG_STANDS = (88, 48, 132, 148)      # where his frames are on their canvas: x, y, width, height
+DOG_WALKS = (12, 12, 298, 184)
+GATE = (66, 3)               # the door that opens
+SHUT = 0x8000                # in an exit: till then
+DOG_WALK = 40                # frames of each of his animations, 25 a second. Fewer are kept:
+DOG_KEEP = (4, 4, 4, 2, 2, 2)    # one of so many: walking away 0, 1 .. 4 eighths of a turn from towards you; standing
+DOG_ORDER = (5, 4, 3, 2, 1, 0)   # in the file: he can be drawn as soon as what he does is there
+DOG_PLACES = {2: (0, 1), 3: (0,)}    # and his paths there (from 0) that are used
 INDOORS = (113, 128)         # the cabin's views. His round can't be seen from them, windows and all
 LOOP_BANKS, FILM_BANKS = 12, 12   # what is in RAM of a loop, and a film's sound: 8.9 seconds
 EXITS = (5, 4, 3, 7)         # cursors: left, right, forward, back
@@ -164,8 +180,24 @@ def nibbles(t):
     return (t[:, 0::2] << 4 | t[:, 1::2]).astype(np.uint8)
 
 
-def pack_character(frames, colours):
-    """(ANIM.BIN's data, [(bank, page)], the sets: 8 x 16 colour numbers)."""
+def settle(frame):
+    """The frame moved on its canvas to where it touches the fewest of the grid's tiles."""
+    x, y, w, h, px = frame
+    a = np.frombuffer(px, np.uint8).reshape(h, w)
+    best = None
+    for dy in range(min(8, MAP_H * 8 - h + 1)):
+        for dx in range(min(8, MAP_W * 8 - w + 1)):
+            z = np.zeros((MAP_H * 8, MAP_W * 8), np.uint8)
+            z[dy:dy + h, dx:dx + w] = a
+            n = z.reshape(MAP_H, 8, MAP_W, 8).any((1, 3)).sum()
+            if best is None or n < best[0]:
+                best = n, dx, dy, z[:dy + h, :dx + w].tobytes()
+    _, dx, dy, px = best
+    return x - dx, y - dy, w + dx, h + dy, px
+
+
+def pack_character(frames, colours, start=0):
+    """(ANIM.BIN's data, from byte `start` of it, [(bank, page)], the sets: 8 x 16 colour numbers)."""
     cut = []
     for x, y, w, h, px in frames:
         a = np.zeros((MAP_H * 8, MAP_W * 8), np.uint8)
@@ -184,7 +216,7 @@ def pack_character(frames, colours):
     to = np.zeros((SETS, 256), np.uint8)
     for g, p in enumerate(palettes):
         to[g, used] = distances(rgb, p).argmin(1) + 1
-    data, at = bytearray(), []
+    data, at = bytearray(start), []
     for f, t in enumerate(cut):
         g = group[f * len(t):(f + 1) * len(t)]
         small = nibbles(to[g[:, None], t])
@@ -198,13 +230,13 @@ def pack_character(frames, colours):
                     known[s, key] = len(order)
                 tmap[k] = known[s, key]
             counts.append(len(order) - before)
-        assert len(order) <= 175, 'the VRAM has room for 175 tiles'
+        assert len(order) <= FRAME_TILES, f'a frame of {len(order)} tiles: the VRAM has room for {FRAME_TILES}'
         data += bytes(-len(data) % 256)
         if len(data) % BANK == BANK - 256:      # the header's two pages stay in one bank
             data += bytes(256)
         at.append((1 + len(data) // BANK, len(data) % BANK // 256))
         data += (tmap.tobytes() + bytes(counts)).ljust(HEADER, b'\0') + b''.join(order)
-    return bytes(data), at, sets
+    return bytes(data[start:]), at, sets
 
 
 def bright(c):
@@ -596,6 +628,54 @@ def character(hnm, gam):
     return frames, count, int.from_bytes(rec[15:17], 'little'), colours
 
 
+def pack_dog(game, gam, colours):
+    """DOG.BIN, which takes the head's place in memory where he is: main.c's `dog`, his frames, his sounds.
+    Walking he is only seen from afar: those frames are half as large. The other three directions are mirrored."""
+    hnm = game.read('MO\\DOGI0001.HNM')
+    if not hnm:
+        return b''
+    hnm = cryo.Hnm(hnm)
+    rec = gam['monster_types'][DOG - 1]
+    frames = []
+    first = [0] * 6
+    for k in DOG_ORDER:
+        keep, first[k] = DOG_KEEP[k], len(frames)
+        n, count = actors.frame_number(rec, *((1, k) if k < 5 else (15, 0)), 0)
+        assert count == DOG_WALK
+        for i in range(0, count, keep):
+            x, y, a, rgb = look(hnm, n - 1 + i)
+            rows, cols = np.flatnonzero(a.any(1)), np.flatnonzero(a.any(0))
+            part = np.s_[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1]
+            a, rgb = a[part], rgb[part]
+            if k < 5:
+                a, rgb = a[::2, ::2], rgb[::2, ::2]
+            frame = x + int(cols[0]), y + int(rows[0]), a.shape[1], a.shape[0], eight_bits(a, rgb, colours).tobytes()
+            frames.append(frame if k < 5 else settle(frame))
+    data, at, sets = pack_character(frames, colours, DOG_HEADER)
+    data = bytearray(DOG_HEADER) + data
+    cues = []                    # (animation, frame, bank, page, blocks of 128)
+    bank = game.read('SD\\DOGI.SND')
+    for k, anim in (0, 1), (5, 15):
+        walk = gam['monster_animations'][DOG - 1][anim - 1] if bank else []
+        for i, cue in enumerate(walk):       # each ends the one before
+            end = walk[i + 1][0] if i + 1 < len(walk) else walk[0][0] + DOG_WALK
+            p, size = struct.unpack_from('<II', bank, 2 + 8 * (cue[2] - 1))
+            a = signed(samples(bank[p:p + size])[:int((end - cue[0]) * RATE / 25) + 256])
+            a += bytes(-len(a) % 256)
+            data += bytes(-len(data) % 256)
+            cues.append((k, cue[0], len(data) // BANK, 0xA0 + len(data) % BANK // 256, len(a) // 128))
+            assert len(a) // 128 < 256
+            data += a
+    assert len(cues) <= MAX_CUES
+    cues += [(255, 0, 0, 0, 0)] * (MAX_CUES - len(cues))
+    head = cast(sets, [(b - 1, p) + f[:4] for (b, p), f in zip(at, frames)]) + bytes(first) + bytes(DOG_KEEP) \
+        + b''.join(bytes(c[i] for c in cues) for i in range(5))
+    assert len(head) <= DOG_HEADER
+    data[:len(head)] = head
+    print(f'(the dog: {len(frames)} frames, {len(data) // 1024} KB)')
+    return bytes(data)
+
+
 def more_colours(images, colours):
     """Fill colours 3-15 with what these pictures (colours, 0 transparent) miss most among 16-62."""
     seen = np.concatenate([rgb[a > 0] for a, rgb in images]).astype(int)
@@ -714,6 +794,27 @@ def mask(o):
     return first, y, len(rows[0]) if rows else 0, rows
 
 
+def dog_paths(kfg):
+    """[[(x, z)]]: the points of his paths, as the cameras have them."""
+    paths, scale = actors.read_paths(kfg)
+    return [[(actors.scaled(p['x'], scale), actors.scaled(p['z'], scale)) for p in path] for path in paths]
+
+
+def dog_boxes(kfg, here, camera):
+    """Where he may be on the screen: [(depth, x0, y0, x1, y1)]."""
+    out = []
+    trig = actors.trig_table()
+    for k in DOG_PLACES[here]:
+        path = dog_paths(kfg)[k]
+        (x0, z0), (x1, z1) = path[0], path[-1]
+        for i in range(41):
+            lateral, depth = actors.to_camera(trig, camera, x0 + (x1 - x0) * i // 40, z0 + (z1 - z0) * i // 40)
+            if 50 < depth <= FAR:
+                x, y, w, h = actors.project(lateral, depth, DOG_HEIGHT, camera[2], *(DOG_STANDS if len(path) == 1 else DOG_WALKS))
+                out.append((depth, x, y, x + w, y + h))
+    return out
+
+
 def exits(places, doors, here, n):
     """From view n of place `here`, left, right, ahead and behind: (view, film) with a view as place * 256 +
     its number (0: none, or somewhere else). A door is a way ahead where there is no other."""
@@ -730,8 +831,9 @@ def exits(places, doors, here, n):
         for c, kind, p in spots:
             if not to[0] and c == cursor and kind == 'door':
                 shut, _, _, view, location, film = doors[numbers[here] - 1][p['door'] - 1]
-                if (not shut or (numbers[here], p['door']) in UNLOCKED) and known(location):
-                    to = numbers.index(location) << 8 | view, film
+                gate = (numbers[here], p['door']) == GATE
+                if (not shut or gate or (numbers[here], p['door']) in UNLOCKED) and known(location):
+                    to = numbers.index(location) << 8 | view | (SHUT if gate else 0), film
         out.append(to)
     return out
 
@@ -756,7 +858,11 @@ def view_file(view):
     _, scale = actors.read_paths(kfg)
     x, z, height, facing = actors.cameras(kfg, scale)[n - 1]
     items, masks = [], bytearray(MASKS)
-    if here:                     # he doesn't come here: nothing has to hide him
+    if here in DOG_PLACES:       # only what he can be behind
+        boxes = dog_boxes(kfg, here, (x, z, height, facing))
+        overlays = [o for o in overlays if any(o['depth'] <= d and o['x'] < x1 and o['x'] + o['w'] > x0 and
+                                               o['y'] < y1 and o['y'] + o['h'] > y0 for d, x0, y0, x1, y1 in boxes)]
+    elif here:                   # there is nobody to hide
         overlays = []
     for o in sorted((o for o in overlays if o['depth'] <= FAR), key=lambda o: o['depth']):
         first, y, stride, rows = mask(o)
@@ -812,6 +918,7 @@ def reachable(places, doors):
     while todo:
         at = todo.pop()
         for to, film in exits(places, doors, at >> 8, at & 255):
+            to &= ~SHUT
             if to:
                 films.add(film)
                 if to not in seen:
@@ -821,12 +928,13 @@ def reachable(places, doors):
 
 
 def font():
-    """8x8 4-bpp sprites, white with a black edge: 0-9, then F P S, T A L K, E, an arrow down."""
+    """8x8 4-bpp sprites, white with a black edge: 0-9, then F P S, T A L K, E, an arrow down, G I V."""
     rows = ['0e1b1b1b1b1b0e', '0c1c0c0c0c0c1e', '0e1b03060c181f', '0e1b030e031b0e', '060e161b1f0606',
             '1f181e03031b0e', '0e181e1b1b1b0e', '1f03060c0c0c0c', '0e1b1b0e1b1b0e', '0e1b1b0f03030e',
             '1f18181e181818', '1e1b1b1e181818', '0f18180e03031e',
             '1f0e0e0e0e0e0e', '0e1b1b1f1b1b1b', '1818181818181f', '1b1b1e1c1e1b1b',
-            '1f18181e18181f', '0404041f0e0400']
+            '1f18181e18181f', '0404041f0e0400',
+            '0f18181b1b1b0f', '1e0c0c0c0c0c1e', '1b1b1b1b1b0e04']
     out = bytearray()
     for g in rows:
         b = bytes.fromhex(g)
@@ -835,6 +943,12 @@ def font():
         px = [1 if (x, y) in on else 2 if (x, y) in edge else 0 for y in range(8) for x in range(8)]
         out += bytes(px[i] << 4 | px[i + 1] for i in range(0, 64, 2))
     return bytes(out)
+
+
+def cast(sets, table):
+    """main.c's Cast: how to draw someone's frames, of (bank, page, x, y, width, height)."""
+    assert len(table) <= MAX_FRAMES
+    return bytes(sum(sets, [])) + b''.join(bytes(t[i] for t in table).ljust(MAX_FRAMES, b'\0') for i in range(6))
 
 
 def scene(**n):
@@ -848,6 +962,9 @@ def scene(**n):
         out.extend(b''.join(struct.pack(kind, v) for v in [*values] + [0] * (size - len(values))))
     b('frames', 'speed', 'height', 'start', 'slot_bank', 'slot_banks', 'slots', 'sound_bank', 'loop_bank', 'film_bank', 'head_bank', 'voice_bank', 'head_tile_bank')
     h('head_tiles')
+    b('dog_slots', 'dog_speed', 'dog_height', 'bone')
+    h('dog_reach')
+    array('<h', n['dog_points'], 12)
     b('objects', 'object_bank')
     b('indoors_first', 'indoors_last', 'legs', 'steps', 'talks')
     for name in ('step_frame', 'step_banks', 'step_pages', 'step_size'):
@@ -862,10 +979,7 @@ def scene(**n):
     array('<B', n['head_count'], 25)
     array('<B', n['head_banks'], MAX_HEADS)
     array('<H', n['head_at'], MAX_HEADS)
-    array('<B', sum(n['sets'], []), SETS * 16)
-    for i in range(6):           # bank, page, x, y, width, height
-        array('<B', [t[i] for t in n['table']], MAX_FRAMES)
-    return bytes(out)
+    return bytes(out) + cast(n['sets'], n['table'])
 
 
 def main():
@@ -904,6 +1018,9 @@ def main():
         write('OBJECTS.BIN', object_data)
         write('FIGURE.BIN', figure)
     write('PAL.BIN', vera(colours[:64]))
+    dog = pack_dog(game, gam, colours)
+    if dog:
+        write('DOG.BIN', dog)
     head = pack_head(game, gam, colours)
     if head:
         write('HEAD.BIN', head[0])
@@ -913,7 +1030,7 @@ def main():
     doors = cryo.read_state_table(por, 6)
     views, films = reachable({i: cryo.Kfg(d) for i, d in kfgs.items()}, doors)
     jobs = {}
-    for n in films:
+    for n in films + [DOG_FILM] * bool(dog):
         name = gam['animations'][n - 1].split('.')[0]
         film_file, gld = game.read(f'A4\\{name}.HNM'), game.read(f'A4\\{name}.GLD')
         if film_file:
@@ -938,17 +1055,22 @@ def main():
     loop_bank = sound_bank + -(-len(sound) // BANK)
     voice_bank = loop_bank + LOOP_BANKS
     film_bank = voice_bank + FILM_BANKS      # (one for a film's or a line's first sector)
-    head_bank = first = film_bank + 1
-    if head:
-        first += -(-len(head[0]) // BANK)
-    object_bank = first
-    first += -(-len(object_data) // BANK)
+    object_bank = film_bank + 1
+    head_bank = object_bank + -(-len(object_data) // BANK)
+    first = head_bank + (-(-len(head[0]) // BANK) if head else 0)
     banks = -(-max(sizes) // BANK)
     slots = min(24, (256 - first) // banks)
-    assert slots >= 6, 'a view, its four neighbours and one to replace must fit'
+    dog_slots = max(0, -(-(head_bank + -(-len(dog) // BANK) - first) // banks))      # he takes these too
+    assert slots - dog_slots >= 6, 'a view, its four neighbours and one to replace must fit'
     _, tile_bank, head_at, head_first, head_count, places, _ = head or (0, 0, [], [], [], 0, 0)
+    ways = {i: dog_paths(cryo.Kfg(kfgs[i])) for i in DOG_PLACES if i in kfgs}      # where he waits, and goes from and to
+    dog_points = [v for i in DOG_PLACES for p in ((ways[i][0][0], ways[i][1][0], ways[i][1][-1]) if i in ways else ((0, 0),) * 3)
+                  for v in p]
     write('SCENE.BIN', scene(
         frames=count, speed=speed, height=HEIGHT, start=START, slot_bank=first, slot_banks=banks, slots=slots,
+        dog_slots=dog_slots if dog else 255, dog_speed=int.from_bytes(gam['monster_types'][DOG - 1][15:17], 'little'),
+        dog_height=DOG_HEIGHT, dog_reach=int.from_bytes(gam['monster_types'][DOG - 1][13:15], 'little'),
+        dog_points=dog_points, bone=objects.index(BONE) if BONE in objects else 255,
         sound_bank=sound_bank, loop_bank=loop_bank, film_bank=film_bank, head_bank=head_bank, voice_bank=voice_bank,
         head_tile_bank=head_bank + tile_bank, head_tiles=places, indoors_first=INDOORS[0], indoors_last=INDOORS[1],
         objects=len(objects), object_bank=object_bank, legs=len(ROUND), steps=len(steps), talks=len(TALKS) if head else 0,
