@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Make the files of the X16 test from your own copy of Dragon Lore.
 
-    python3 convert.py GAME [OUTDIR]
+    python3 convert.py GAME [OUTDIR] [--cd2 GAME2]
 
 GAME is the game's first CD: its drive or folder, an image of it (.iso or .bin), its file DRAGON1, or a
-folder with files that came out of that. OUTDIR (build, if left out) then has all that the test needs:
+folder with files that came out of that. GAME2 is the second, the same way: the castle is on it. It isn't
+needed if GAME is a folder with what is on both (DRAGON1 and DRAGON2, say), and without it the castle stays shut. OUTDIR (build, if left out) then has all that the test needs:
 FARM.PRG, and the games you save beside it; in SYSTEM the rest of the program (FIGHT.BIN, RULES.BIN, SEEN.BIN, OVER.BIN and OLD.BIN, which hold none
 of the game either) and what there is one of; in FILMS, PEOPLE, PLACES, SOUNDS, SPEECH and THINGS what there are many of (FOLDERS below). All those are
 made of the game: they are yours, not to be shared.
@@ -33,7 +34,7 @@ FILM043.BIN...  the films between views and places, by the game's number, 160x96
            sector with VERA's 12 palettes and at 384 the number of frames, then FRAME bytes for each: 240 tiles
            and two of them to a byte their palettes. FILM043.SND is what is heard in it,
            the first 8.9 seconds, and .SN2 the rest.
-OBJECTS.BIN  for the RAM banks before the head: each object that can be taken, 64x32 pixels of 8 bits
+OBJECTS.BIN  for the RAM banks before the head: each object that can be taken, packed; 64x32 pixels of 8 bits
            as it looks in the satchel, and from a new bank their names, 128x16 at 4 bits. FIGURE.BIN is yours: 6 sprites
            of 64x64 at 8 bits. WORN000.BIN up are what you can wear, by the object's number there (the one after the last is
            a bare hand): x, y, width, height, then its pixels, 0 where there is none. BODY001.BIN up: who lies dead, by his type, as you search him.
@@ -89,8 +90,8 @@ MAX_CUES = 5                 # of the dog's sounds
 DOG_HEADER = 1024
 MAX_PATCHES = 6              # of the obstacles in a view
 MAX_THINGS = 5               # objects lying in a view
-MAX_OBJECTS, MAX_POINTS = 64, 10
-VERSION = 17                 # of SCENE.BIN: main.c has it too
+MAX_OBJECTS, MAX_POINTS = 128, 10
+VERSION = 18                 # of SCENE.BIN: main.c has it too
 MAX_FRAMES, MAX_HEADS = 90, 45
 HEAD_TILES = 1001            # most tiles of a head, with an empty one: fx.s's LIST_SIZE
 HEAD_BANKS = 23              # and most RAM for all of one
@@ -101,7 +102,8 @@ PLACES = {54: 'CAB1', 55: 'CAB2', 66: 'NICH', 65: 'RDOG', 51: 'PAT1', 47: 'DOL1'
           49: 'DOL3', 67: 'RUCH', 52: 'BAR1', 68: 'BAR2', 104: 'MAGI', 105: 'TUNE', 106: 'MAGU', 116: 'TUN2',
           69: 'CARN', 56: 'CHAM', 70: 'CROI', 73: 'FEXT', 75: 'FEG1', 76: 'FEG2', 71: 'FEE2', 72: 'FEE1', 82: 'REVE',
           78: 'LABY', 84: 'LYB1', 85: 'LYB2', 86: 'LYB3', 87: 'LYB4', 88: 'LYB7', 90: 'LYB5', 91: 'LYB6', 92: 'LYB8', 81: 'BAL1', 89: 'BAL2',
-          108: 'CHEM', 77: 'BROC', 98: 'BRUC', 83: 'BRAC', 93: 'CHUT', 94: 'GROT', 95: 'HELE', 99: 'HEL2', 101: 'FALI', 103: 'FAI2', 102: 'FAA2', 97: 'LACK', 121: 'BOOK'}
+          108: 'CHEM', 77: 'BROC', 98: 'BRUC', 83: 'BRAC', 93: 'CHUT', 94: 'GROT', 95: 'HELE', 99: 'HEL2', 101: 'FALI', 103: 'FAI2', 102: 'FAA2', 97: 'LACK',
+          1: 'BASR', 2: 'LAVE', 3: 'PONT', 4: 'GRAN', 13: 'PTIT', 15: '3CHA', 14: '2CHA', 7: 'CHAP', 8: 'BISH', 9: 'BIBL', 5: 'ESC1', 6: 'ESC2', 31: 'ESC3', 121: 'BOOK'}
 # Where a way leads on to that goes to a place that isn't here. (TUN2 is the tunnel once it is open; without it you are past it at once.)
 BRIDGES = {116: (106, 7), (116, 18): (104, 98)}
 FARM, KENNEL, ROAD = 54, 66, 65
@@ -111,6 +113,7 @@ VALLEY, MUSHROOMS, CROSS = 69, 56, 70
 TREE, LAKE, HUT = 75, 71, 72              # the fairies', and the lake between
 MAZE, CRYPT = 78, 91
 ROCKS, PIKE, CAVE, SEATS, TRUNK, THIEVES, SHORE = 108, 83, 94, 99, 101, 102, 97        # on the way to the castle
+DRAWBRIDGE, HALL = 3, 4      # the castle's
 # What is needed for all that is to be done in them (else the cabin is open, and the rest stays shut):
 BOWL, BONE = 21, 20          # what the farmer wants, and the dog
 CABIN = 54, 2                # its door
@@ -140,12 +143,14 @@ PLACE_NAMES = ('The farm', 'The cabin', 'The kennel', 'The farm road', 'The past
                'The maze gate', 'The maze', 'A passage', 'The well', 'The locked door', 'The crossing', 'The red hall', 'The dark hall', 'The skull gate',
                'The silver scales', 'The golden scales',
                'The red rocks', 'The river cave', 'Inside the pike', 'Under water', 'The waterfall', 'The crystal cave', 'The mountain road', 'The high stones',
-               'The dead tree', 'The fallen tree', 'The thieves\' wood', 'The castle\'s lake', 'The Spell Book')
+               'The dead tree', 'The fallen tree', 'The thieves\' wood', 'The castle\'s lake',
+               'The castle gate', 'The lava cave', 'The drawbridge', 'The great hall', 'The small room', 'The third room', 'The second room', 'The chapel', 'The bishop\'s room', 'The library',
+               'The stairs', 'The lower stairs', 'The upper stairs', 'The Spell Book')
 # Fighting. Who can be hit in which of the places, by his type; his animations: which are kept, one frame of so many
 # (2-4 he strikes, 5 taunts, 6 dies, 7 lies there, 8 is hurt, 13 parries, 1 walks; the dog walks, taunts and stands with DOG.BIN's).
 FOES = {FARM: TYPE, KENNEL: 12, ROAD: 12, CATACOMB: 1, TAVERN: 14, BEYOND: 16, HIVE: 21, FERRY: 25, BRIDGE: 6, VALLEY: 13, MUSHROOMS: 26, CROSS: 18,
         TREE: 15, LAKE: 23, HUT: 10, MAZE: 24, CRYPT: 17,
-        ROCKS: 30, PIKE: 29, CAVE: 9, SEATS: 27, TRUNK: 25, THIEVES: 31, SHORE: 32, TOMB: 4}
+        ROCKS: 30, PIKE: 29, CAVE: 9, SEATS: 27, TRUNK: 25, THIEVES: 31, SHORE: 32, HALL: 3, DRAWBRIDGE: 4, TOMB: 4}
 FORMS = {FERRY: (11, 2)}      # he turns into this, and then has that path: in a file of his own, by the place's number + 128
 USUAL = {7: 1, 15: 3, 1: 4, 5: 3, 2: 2, 3: 2, 4: 2, 6: 3, 8: 3, 13: 4}       # for who isn't in FIGHTS, or fewer till they fit:
 FOE_MOST = 39                # banks
@@ -156,10 +161,10 @@ FIGHTS = {TYPE: {7: 1, 1: 3, 2: 2, 3: 2, 4: 2, 5: 2, 6: 2, 8: 2, 13: 2}, 12: {7:
 DARK = (57, 58, 79, 80)         # places so dark that VERA has too few colours for them: see mixed()
 DARK_FILM = 40               # and a film: half of it is darker than this, but not black
 ORDER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]])
-LENT = {TOMB}                # who has some of the views' room there, as he is so large
+LENT = {TOMB, DRAWBRIDGE}                # who has some of the views' room there, as he is so large
 HEIGHTS = {FERRY: 120, CROSS: 130}        # of who is there, where his view's masks are too much
 PATROLS = (CATACOMB, TOMB, TAVERN, BEYOND, HIVE, FERRY, BRIDGE, VALLEY, MUSHROOMS, CROSS, TREE, LAKE, HUT, MAZE, CRYPT,
-           ROCKS, PIKE, CAVE, SEATS, TRUNK, THIEVES, SHORE)        # where someone goes his round, or stands at the one point it has
+           ROCKS, PIKE, CAVE, SEATS, TRUNK, THIEVES, SHORE, DRAWBRIDGE, HALL)        # where someone goes his round, or stands at the one point it has
 FOE_POINTS, FOE_CUE_BANKS, FOE_SETS = 204, 132, 0x300      # where that is, in the head of his file, and his own colours
 FOE_FRAMES, FOE_CUES, FOE_HEADER, FOE_BOX = 160, 24, 2 * BANK, 424      # (a frame's box is after its map: main.c's Pack)
 DEATH_FILM = 177
@@ -1393,12 +1398,14 @@ def lying(game, places):
             n = struct.unpack_from('<H', m, at)[0]
             carried |= {args[0] for rule in (rules[n - 1] if m[0] and 0 < n <= len(rules) else ()) for op, args in rule['actions'] if op == 26 and args[0]}
     made = cond.parse_file(game.read('COND.OBJ') or bytes(2))
-    here = objects | carried
-    for o in here:               # (a script of its own makes another of it and what you hold)
-        n = struct.unpack_from('<H', table, 2 + 11 * (o - 1) + 7)[0]
-        for rule in made[n - 1] if 0 < n <= len(made) else ():
-            if rule['cond'][0] == 1 and rule['cond'][1][0] in here:
-                objects |= {args[0] for op, args in rule['actions'] if op == 1 and args[0]}
+    here = set()
+    while here != objects | carried:         # (what is made can be part of something again)
+        here = objects | carried
+        for o in here:           # (a script of its own makes another of it and what you hold)
+            n = struct.unpack_from('<H', table, 2 + 11 * (o - 1) + 7)[0]
+            for rule in made[n - 1] if 0 < n <= len(made) else ():
+                if rule['cond'][0] == 1 and rule['cond'][1][0] in here:
+                    objects |= {args[0] for op, args in rule['actions'] if op == 1 and args[0]}
     first += [*GIVEN] * (3 in first) + [FIRE] * ({SULPHUR, FLINT} <= set(first))
     return first + sorted((objects | carried) - {*FIRST, *first})
 
@@ -1437,6 +1444,23 @@ def bodies(figure):
     return out
 
 
+def packed(page):
+    """256 bytes for fx.s's Unpack."""
+    out, i = bytearray(), 0
+    while i < 256:
+        j = i + 1
+        if page[i]:
+            while j < min(256, i + 128) and (page[j] or (j < 255 and page[j + 1])):
+                j += 1
+            out += bytes([127 + j - i]) + page[i:j]
+        else:
+            while j < min(256, i + 128) and not page[j]:
+                j += 1
+            out.append(j - i - 1)
+        i = j
+    return struct.pack('<H', len(out) + 2) + out
+
+
 def pack_objects(game, gam, places, colours, pointers, arms):
     """(the objects lying in the places, OBJECTS.BIN's data, FIGURE.BIN's), and colours 3-15 for them."""
     table, icons, names, spr = [game.read(n) for n in ('VARIABLE.OBJ', 'OBJE0001.HNM', 'SMALLENG.BIN', 'FONT.SPR')]
@@ -1465,15 +1489,25 @@ def pack_objects(game, gam, places, colours, pointers, arms):
     more_colours(small * 4 + [(whole, whole_rgb)] + [*dead.values()] + [t[2:] for _, t in worn if t] + [p for f in pointers for p in f[::3]] * 4
                  + [weapon_frame(hnm, n) for hnm, rec, _, _ in arms.values() for _, kept, _, _ in swings(rec)[:2] for n in kept[2::4]]
                  + ([spell_picture(p[0], p[1] + p[2] * 2 // 3, SPELL_AHEAD // 3) for p in spells(game, gam) or ()] if BOOK in objects else []), colours)
-    data = bytearray()
-    words = b''.join(label(names[o - 1] if o <= len(names) else ' ', spr) for o in objects)     # (the last has none in the game)
-    for a, rgb in small:
+    pieces = []
+    words = [label(names[o - 1] if o <= len(names) else ' ', spr) for o in objects]     # (the last has none in the game)
+    for (a, rgb), name in zip(small, words):
         a, rgb = a[:32, :64], rgb[:32, :64]
         icon = np.zeros((32, 64), np.uint8)
         y, x = (32 - a.shape[0]) // 2, (64 - a.shape[1]) // 2
         icon[y:y + a.shape[0], x:x + a.shape[1]] = eight_bits(a, rgb, colours)
-        data += icon.tobytes()
-    data += words                # (none crosses from bank to bank)
+        pieces.append(b''.join(packed((icon.tobytes() + name)[p:p + 256]) for p in range(0, 3072, 256)))
+    ends, where = [3 * MAX_OBJECTS], [None] * len(pieces)    # none crosses from bank to bank: the largest first, where there is room
+    for i in sorted(range(len(pieces)), key=lambda i: -len(pieces[i])):
+        k = next((k for k, end in enumerate(ends) if end + len(pieces[i]) <= BANK), len(ends))
+        ends += [0] * (k == len(ends))
+        where[i] = k, ends[k]
+        ends[k] += len(pieces[i])
+    data = bytearray(BANK * len(ends))
+    for i, (k, at) in enumerate(where):
+        data[i], data[MAX_OBJECTS + i], data[2 * MAX_OBJECTS + i] = k, at & 255, 0xA0 + (at >> 8)
+        data[k * BANK + at:k * BANK + at + len(pieces[i])] = pieces[i]
+    data = data[:BANK * (len(ends) - 1) + ends[-1]]
     whole = eight_bits(whole, whole_rgb, colours)
     files = []
     for k, t in worn:
@@ -1789,6 +1823,7 @@ def pack_world(game, doors, blocks, vids, objects, complete):
     out += fill(states, 124) + fill([b[4] if b[0] else 0 for b in all_blocks], 76) + fill([v[0] for v in all_vids], 92)
     out += fill([table[2 + 11 * i] for i in range(142)], 142)
     out += fill(b''.join(bytes([m[0], m[0x2B] & 1, 0, 0, 0, m[0x11]]) + bytes(5) + m[0x1F:0x23] for m in (people[i] for i in here)), 15 * CHARACTERS)
+    assert len(out) <= 0xC000 - 0xB4F0, 'it is behind RULES.BIN'
     return out
 
 
@@ -2050,9 +2085,9 @@ def scene(**n):
     return bytes(out) + cast(n['sets'], n['table'])
 
 
-def open_game(path):
+def open_game(*paths):
     global GAME
-    GAME = Game(path)
+    GAME = Game(*paths)
 
 
 def with_game(what, *args):
@@ -2074,13 +2109,24 @@ def folder(name):
 
 
 def main():
-    if len(sys.argv) not in (2, 3) or sys.argv[1] in ('-h', '--help'):
+    args, second = sys.argv[1:], []
+    if '--cd2' in args[:-1]:
+        at = args.index('--cd2')
+        second = [args[at + 1]]
+        del args[at:at + 2]
+    if len(args) not in (1, 2) or args[0].startswith('-') or args[-1].startswith('-'):
         sys.exit(__doc__.split('\n\nBoth ')[0])
-    out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, 'build')
-    try:
-        game = Game(sys.argv[1])
-    except OSError as e:
-        sys.exit(f'{sys.argv[1]}: {e.strerror or e}')
+    out = args[1] if len(args) > 1 else os.path.join(HERE, 'build')
+    game = None
+    for path in args[:1] + second:           # (each by itself first, to say which it is that can't be read)
+        try:
+            game = Game(path)
+        except OSError as e:
+            sys.exit(f'{path}: {e.strerror or e}')
+    if second:
+        if game.find('GRAN.KFG') is None:
+            sys.exit(f"{second[0]} doesn't look like Dragon Lore's second CD: it should have the file DRAGON2.")
+        game = Game(args[0], second[0])
     kfgs = [game.read(n + '.KFG') for n in PLACES.values()]
     hnm, gam, por = [game.read(n) for n in ('MO\\FARM0001.HNM', 'TMP.GAM', 'VARIABLE.POR')]
     if not (kfgs[0] and hnm and gam and por):
@@ -2149,7 +2195,7 @@ def main():
     foe_banks = arms_banks = 0
     foes = {}
     workers = min(os.cpu_count() or 1, 61)
-    crew = concurrent.futures.ProcessPoolExecutor(workers, initializer=open_game, initargs=(sys.argv[1],))
+    crew = concurrent.futures.ProcessPoolExecutor(workers, initializer=open_game, initargs=(args[0], *second))
 
     def done(job):
         made, missing = job.result()
@@ -2312,6 +2358,8 @@ def main():
             shutil.copy(name, os.path.join(out, 'SYSTEM'))
     else:
         print('There is no FARM.PRG here: make it with cc65 ("make"), and put it with the rest.')
+    if HALL not in kfgs:
+        print('The castle is on the second CD: with --cd2 and where that is, it is made too.')
     if game.missing:
         print('Not there, so left out:', ', '.join(game.missing))
     if os.path.exists(os.path.join(out, 'SCENE.BIN')):

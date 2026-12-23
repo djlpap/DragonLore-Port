@@ -1,4 +1,4 @@
-"""The files of Dragon Lore's CD, wherever they are: in DRAGON1 on it (tools/archive.py), in an image of
+"""The files of Dragon Lore's CDs, wherever they are: in DRAGON1 or DRAGON2 on it (tools/archive.py), in an image of
 the CD, or already taken out into a folder."""
 import os
 import struct
@@ -80,23 +80,33 @@ SCRAMBLED = {
 
 
 class Game:
-    def __init__(self, path):
+    def __init__(self, *paths):
         self.archives, self.loose, self.missing = [], {}, []
+        for path in paths:       # (what is on both CDs is taken from the first)
+            for name, f in self.within(path).items():
+                self.loose.setdefault(name, f)
+        for name, f in list(self.loose.items()):
+            if name.split('\\')[-1] in ('DRAGON1', 'DRAGON2'):
+                self.archives.append(Archive(f))
+        self.archives.sort(key=lambda a: 'CAB1.KFG' not in a.entries)
+        self.short = {}          # a file taken out without its folder will do too
+        for name in self.loose:
+            self.short.setdefault(name.split('\\')[-1], name)
+
+    @staticmethod
+    def within(path):
+        """{name with its folders: where it is}"""
+        loose = {}
         if os.path.isdir(path):
             for where, _, names in os.walk(path):
                 for n in names:
                     folder = os.path.relpath(where, path).replace(os.sep, '\\').upper()
-                    self.loose[(folder + '\\' if folder != '.' else '') + n.upper()] = os.path.join(where, n)
+                    loose[(folder + '\\' if folder != '.' else '') + n.upper()] = os.path.join(where, n)
         elif os.path.basename(path).upper().startswith('DRAGON'):
-            self.loose['DRAGON1'] = path
+            loose[os.path.basename(path).upper().split('.')[0]] = path
         else:
-            self.loose = Image(path).files()
-        for name, f in list(self.loose.items()):
-            if name.split('\\')[-1] in ('DRAGON1', 'DRAGON2'):
-                self.archives.append(Archive(f))
-        self.short = {}          # a file taken out without its folder will do too
-        for name in self.loose:
-            self.short.setdefault(name.split('\\')[-1], name)
+            loose = Image(path).files()
+        return loose
 
     def read(self, name):
         """The file, by its name in DRAGON1 ('SD\\\\FARM.SND'). None, and it is noted, if there is none."""

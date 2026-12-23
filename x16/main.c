@@ -69,14 +69,14 @@
 #define L0_TILE    0x9F2F
 
 /* ---- What convert.py's SCENE.BIN says of all the other files. scene() there has the same. */
-#define VERSION     17
+#define VERSION     18
 #define MAX_FRAMES  90
 #define MAX_HEADS   45
 #define MAX_SLOTS   24
 #define MAX_ITEMS   32
 #define MAX_CUES    5            /* of the dog's sounds */
 #define MAX_THINGS  5            /* objects lying in a view */
-#define MAX_OBJECTS 64
+#define MAX_OBJECTS 128
 #define MAX_POINTS  10           /* of someone's round */
 #define MAX_PATCHES 6            /* of the obstacles there */
 #define MAX_SPOTS   10           /* ways out of a view, and what has a script */
@@ -221,6 +221,7 @@ uint8_t headFirst[25], headCount[25];        /* (for fx.s) */
 #define TALK_REACH 3200          /* 4 x his own, along both axes */
 
 void Upload(void);
+extern void Unpack(void);
 void __fastcall__ Stamp(uint8_t tiles);
 void StampTables(void);
 void ScaleColumn(void);
@@ -521,8 +522,9 @@ typedef struct {
     } file;                      /* from here on, a file of a saved game */
     State state;
 } World;
-#define WORLD_AT 0xB500u         /* (farm.cfg) */
+#define WORLD_AT 0xB4F0u         /* (farm.cfg) */
 #define world (*(World *)WORLD_AT)
+typedef char worldFits[WORLD_AT + sizeof(World) <= 0xC000u ? 1 : -1];
 #define truth world.state
 #define saved world.file
 #define RULES_BANK (scene.codeBank + 1)
@@ -1824,20 +1826,19 @@ static void Sprite(uint8_t n, uint16_t at, uint16_t x, uint8_t y, uint8_t size, 
     POKE(VERA_DATA0, size);
 }
 
-/* `tiles` x 64 bytes of an object, from page `page` of its 12, to VRAM. */
-#define NAME_PAGE 8              /* (from here on it is its name, and those are behind all the pictures) */
+/* `tiles` x 64 bytes of an object, from page `page` of its 12, to VRAM. They are packed: OBJECTS.BIN begins with each
+ * one's bank and address, and there each page has how long it is before it. */
+#define NAME_PAGE 8              /* (from here on it is its name) */
 static void ObjectTo(uint8_t bank, uint16_t at, uint8_t object, uint8_t page, uint8_t tiles)
 {
     VramAt(bank, at);
-    upBank = scene.objectBank + (object >> 2);
-    upPage = (object & 3) * 8 + page;
-    if(page >= NAME_PAGE) {
-        object += scene.objects * 2;         /* (a picture takes as much as two names) */
-        upBank = scene.objectBank + (object >> 3);
-        upPage = (object & 7) * 4 + page - NAME_PAGE;
-    }
-    upTiles = tiles;
-    Upload();
+    POKE(BANK_REG, scene.objectBank);
+    srcPtr = (uint8_t *)(PEEK(0xA080 + object) | (uint16_t)PEEK(0xA100 + object) << 8);
+    POKE(BANK_REG, scene.objectBank + PEEK(0xA000 + object));
+    for(tiles = page + (tiles >> 2); page; --page, --tiles)
+        srcPtr += *(uint16_t *)srcPtr;
+    for(; tiles; --tiles)
+        Unpack();
 }
 
 /* A name, 4 sprites of 64 x 8 where there is room: behind the pictures' maps, in the frame's (which has rows to spare)

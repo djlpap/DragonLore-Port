@@ -72,12 +72,17 @@ On that road a Dragon Knight sits who likes jewels. In the river cave is a pike:
 having, and it can't stand yellow flowers. From the river's far end stones lead over the lake to a waterfall and the cave behind it, where a dragon guards the best jewel of all, and will leave it for another.
 On the mountain road a tree lies in the way, and someone at the standing stones has the tool for it: she must know whose son you are, and then wants a fight, but not to the death. Past the tree Diakonov
 has an axe for you, for the dead tree by the ditch. In the wood wait two thieves, who can't agree who is to kill you, and at the lake two Dragon Knights who can't agree on anything.
-There the castle's gate is, and it is shut: the castle isn't here yet.
+There the castle's gate is.
+
+The castle is on the game's second CD, and its first part is here: the lava cave under the gate, the drawbridge, the great hall and the rooms around it. What lies in the lava cave is guarded, and you can't have it yet.
+A dragon keeps the drawbridge: it knows a certain ring, or you fight it, and it is the hardest fight so far. In the hall a dead man walks, and the throne remembers something. Three pieces of a seal are hidden
+in the rooms: one behind a shield that lacks a sword, one in a chest whose key hangs from the ceiling, one in the chapel's table, which wants its candles back. Click one on another in the satchel and they are joined.
+The library has a book worth reading. The door that the whole seal opens leads to the courtyard, which isn't here yet, and the stairs up are blocked till you have what is to come from there.
 
 And you can fight. Put a sword on your right hand and it is there before you: the right button strikes, or A. The farmer, both dogs, the
 skeleton, the giant and all whom you meet after that fight back, by the PC game's rules, and who dies stays where he fell. Click him when `TAKE` shows, and you search him as in the PC game: he lies at the top left, beneath him is what he had, and to the right your satchel. Take what you want, or leave him something. You can die too: then there is the menu, with the games you saved.
 
-That is as far as it goes yet: 55 places. There is no putting things down. It has been
+That is as far as it goes yet: 68 places. There is no putting things down. It has been
 run on a real machine (before it had sound) as well as in the emulator, x16emu; the figures below are the
 emulator's, and the real one's loading and speed agreed with them.
 
@@ -87,22 +92,30 @@ branch's history: one view that fitted a 512 KB machine, and the farm at 256 col
 ## Making it
 
 You need your own copy of the game, and Python 3 with numpy (`python3 -m pip install numpy`). One command makes
-everything from the first CD, in five to fifteen minutes on a computer with four cores:
+everything from the two CDs, in five to fifteen minutes on a computer with four cores:
 
 ```bash
-python3 convert.py /path/to/the/CD
+python3 convert.py /path/to/the/first/CD --cd2 /path/to/the/second/CD
 ```
 
-On Windows, with the CD in drive D:
+On Windows, with the CDs in drives D and E:
 
 ```bash
-py convert.py D:\
+py convert.py D:\ --cd2 E:\
 ```
 
-It takes the CD's drive or folder, an image of it (`.iso` or `.bin`), the file `DRAGON1` that is on it, or a folder
-of files you took out of that. A second argument says where the result goes, `build` if there is none.
+With one drive, copy the file `DRAGON1` from the first and `DRAGON2` from the second into a folder, and give it that folder:
 
-`build` then has all of it, about 330 MB:
+```bash
+python3 convert.py /path/to/the/folder
+```
+
+Without the second CD all is made but the castle, whose gate then stays shut.
+
+It takes a CD's drive or folder, an image of it (`.iso` or `.bin`), the file `DRAGON1` or `DRAGON2` that is on it, or a folder
+of files you took out of those. A second argument says where the result goes, `build` if there is none.
+
+`build` then has all of it, about 370 MB:
 
 | | |
 |---|---|
@@ -207,7 +220,8 @@ the picture shows through. They are drawn over the picture's tiles in VRAM while
 you take one the picture is made again without it. The game lets you take things a pixel or two in size from far off,
 if the mouse is right on them. The arrow would give those away, so here you have to go nearer.
 
-The satchel's things and you are sprites of 8 bits a pixel, in the farmer's colours and 12 more that they lack. You are
+The satchel's things and you are sprites of 8 bits a pixel, in the farmer's colours and 12 more that they lack. Most of each sprite is empty, so in RAM they are packed,
+with their names: 79 take 7 banks and not 30. You are
 where the hidden picture was, they where his sprites were. What you hold in a view is in four strips, in the gaps
 after the pictures' tiles and maps, and its name in four more: VRAM is full.
 
@@ -350,7 +364,7 @@ They go where the farmer's sprites were: four pictures' room, so two or three ar
 interrupt shows them as they fall due. The view behind the door is put in VERA's other picture first, and is there
 as soon as the film ends.
 
-A film's sound has 12 banks, 8.9 seconds. Sixteen films are longer, up to the 25.7 seconds of the one when you die (`MORT01`): the rest of their sound is a file of its own (`.SN2`)
+A film's sound has 12 banks, 8.9 seconds. Eighteen films are longer, up to the 25.7 seconds of the one when you die (`MORT01`): the rest of their sound is a file of its own (`.SN2`)
 and goes where three of the views were, which are read again after it. When the background's 9 seconds in RAM run low on the way, more is read whenever the film is three pictures ahead.
 
 ## Talking
@@ -375,12 +389,12 @@ played, through 64 KB of RAM: it can be 5.9 seconds ahead.
 | A view, with its masks (the largest) | 96 KB | 64 KB |
 | Sound: his, and what is ahead of the card | none | 216 KB |
 | The head of him who talks | none | 184 KB |
-| The objects | none | 94 KB |
+| The objects | none | 56 KB, packed |
 | The cursors, and the mask of the cow led along | none | 96 KB |
 | The dog | none | 362 KB, in the head's place and 3 views' |
 | Fighting: the weapon, and who you fight | none | 184 KB, and up to 312 KB (the Dragon Knight: and 3 views') |
 | The rules, the scripts and the state of the world | none | 32 KB |
-| Views in memory at a time | 6 | 13 (fewer, but at least 6, on the farm, where the dogs are, in the tomb and in the tavern) |
+| Views in memory at a time | 6 | 13 (fewer, but at least 6, on the farm, where the dogs are, in the tomb, on the castle's drawbridge and in the tavern) |
 
 The views fill whatever RAM is left. In the time left over between his steps the program reads the ones you could
 go to next, then the ones next to those. Six are enough to turn without waiting, so there

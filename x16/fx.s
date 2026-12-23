@@ -1,6 +1,6 @@
 ; fx.s - drawing a scaled, masked character with VERA FX (see main.c).
 
-        .export _Upload, _ScaleColumn, _MaskColumn, _ClearRows, _FxOff
+        .export _Upload, _Unpack, _ScaleColumn, _MaskColumn, _ClearRows, _FxOff
         .export _upBank, _upPage, _upTiles
         .export _dstLo, _dstMid, _dstHi, _groups, _rows
         .export _startX, _startXHi, _stepX, _stepY, _startY
@@ -132,6 +132,46 @@ _StampTables:
 :       inx
         bne @each
         rts
+
+; 256 bytes from `srcPtr` in this bank to where ADDR0 points, and srcPtr to what follows. First are two bytes with how
+; long it is, then runs: 0-127, so many zeros + 1; 128-255, so many bytes - 127 that follow.
+        .segment "CODE"
+_Unpack:
+        jsr skip
+        jsr skip
+        stz number              ; how many there are, 0: 256
+unrun:  lda (_srcPtr)
+        jsr skip
+        cmp #128
+        bcs bytes
+        tax
+        sec
+        adc number
+        sta number
+:       stz DATA0
+        dex
+        bpl :-
+        bra unmore
+bytes:  and #127
+        tax
+        sec
+        adc number
+        sta number
+:       lda (_srcPtr)
+        sta DATA0
+        inc _srcPtr
+        bne :+
+        inc _srcPtr + 1
+:       dex
+        bpl :--
+unmore: lda number
+        bne unrun
+        rts
+
+skip:   inc _srcPtr             ; (keeps A)
+        bne :+
+        inc _srcPtr + 1
+:       rts
 
 ; ---------------------------------------------------------------------------
 ; Copy upTiles (0: 256) x 64 bytes from upBank, page $A0 + upPage, to VRAM where ADDR0
