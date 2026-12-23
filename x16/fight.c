@@ -397,6 +397,7 @@ static void FoeStep(void)
             state = LIES;
             facing = view.facing;
             foe->how = DEAD;
+            event = COND_DEAD;
         }
     } else if(state == IDLE) {
         Animate(STANDS);
@@ -447,6 +448,21 @@ static uint8_t Meets(uint8_t k)  /* does it reach where he is on the screen? */
            bodyBottom > arms.swing[k].hitTop && bodyTop < arms.swing[k].hitBottom;
 }
 
+static void Rouse(void)          /* now he fights */
+{
+    if(foe->how != ANGRY) {
+        if(foe->how == FRESH)
+            foe->life = pack.life;
+        foe->how = ANGRY;
+        mode = WAITS;
+        state = IDLE;
+        deep = counter = pacing = paces = 0;
+        if(foe->walks)
+            foe->walks = THERE;  /* (he goes no further) */
+        canTalk = 0;
+    }
+}
+
 static void Hit(void)            /* the picture is there where it hits what it meets */
 {
     uint8_t k = swing - 1;
@@ -455,18 +471,9 @@ static void Hit(void)            /* the picture is there where it hits what it m
         return;
     bloodX = Middle(arms.swing[k].hitLeft, arms.swing[k].hitRight, bodyLeft, bodyRight);
     bloodY = Middle(arms.swing[k].hitTop, arms.swing[k].hitBottom, bodyTop, bodyBottom);
-    if(foe->how != ANGRY) {
-        if(foe->how == FRESH)
-            foe->life = pack.life;
-        foe->how = ANGRY;
-        mode = WAITS;
-        state = IDLE;
-        deep = counter = pacing = paces = 0;
-        if(DOGS(shown) && dogFed == 1)
-            dogFed = 2;          /* (he goes no further) */
-        canTalk = 0;
-    }
+    Rouse();
     hit = 1;
+    event = COND_HIT;
 }
 
 /* Which swing is it? Into `swing`, + 1: the one that belongs to where you click, or with the keys one that meets him. */
@@ -497,12 +504,8 @@ static void Choose(void)
 static void WhoIsHere(void)
 {
     const int16_t *home;
-    uint8_t place = PLACE(shown);
-    uint8_t k = place == KENNEL ? 1 : place == ROAD ? 2 : 0;
 
-    foe = 0;
-    if(!place || DOGS(shown))
-        foe = game.foes + k;
+    foe = hereIs != NOBODY && (PLACE(shown) == FARM || DOGS(shown)) ? &game.here : 0;
     anim = STANDS;
     facing = 4;
     frame = dogFrame = pacing = paces = hit = mode = deep = counter = bloodStep = 0;
@@ -515,8 +518,8 @@ static void WhoIsHere(void)
         facing = foe->facing;
         if(foe->how == DEAD)
             anim = 7;
-    } else if(!place) {
-        home = scene.homes[scene.bowl != 255 && bowlGiven];
+    } else {
+        home = PLACE(shown) == FARM ? scene.homes[foe->path == 2] : scene.dogPoints[0][1];     /* (and see WalkDog) */
         hisX = home[0];
         hisZ = home[1];
     }
@@ -549,8 +552,6 @@ static void Idle(void)
     if(++frame < scene.frames)
         return;
     frame = 0;
-    if(PLACE(shown))
-        return;
     paceWay = (uint8_t)(rand() >> 3) % 11;
     if(paceWay > 6)
         return;
@@ -573,17 +574,17 @@ static void Idle(void)
  * paces up and down a little while you are near. From the side he is too long for the sprites.) */
 static void WalkDog(void)
 {
-    int16_t *to = scene.dogPoints[PLACE(shown) - KENNEL][0];
+    int16_t *to = scene.dogPoints[PLACE(shown) == ROAD][0];
 
     if(++dogFrame == DOG_FRAMES)
         dogFrame = 0;
     anim = STANDS;
     if(foe->how != FRESH)
         return;
-    if(PLACE(shown) != KENNEL || !dogFed) {
+    if(!foe->walks) {
         hisX = to[0];
         hisZ = to[1];
-    } else if(dogFed == 2) {
+    } else if(foe->walks == THERE) {
         hisX = to[4];
         hisZ = to[5];
     } else {
@@ -591,7 +592,7 @@ static void WalkDog(void)
         facing = 4;
         hisZ += scene.dogSpeed;
         if(hisZ >= to[5]) {
-            dogFed = 2;
+            foe->walks = THERE;
             dogFrame = 0;
         }
     }
@@ -632,7 +633,7 @@ static void Look(void)           /* (the cursor: `look`) */
     } else {
         for(i = 0; i < view.things; i++) {
             Thing *t = &view.thing[i];
-            if(!taken[t->object] && x >= t->left && x <= t->right && y >= t->top && y <= t->bottom) {
+            if(t->object && x >= t->left && x <= t->right && y >= t->top && y <= t->bottom) {
                 over = SOMETHING;
                 n = TAKE;
                 break;
@@ -642,7 +643,7 @@ static void Look(void)           /* (the cursor: `look`) */
             for(i = 0; i < view.spots; i++) {
                 Spot *s = &view.spot[i];
                 if(x >= s->left && x <= s->right && y >= s->top && y <= s->bottom &&
-                   (s->cursor == ROPED ? s->to >> cow & 1 : Open(s->to))) {
+                   s->cursor != CLOSED && !(s->to & 0x8000u && IN_WAY)) {
                     over = SOMEWHERE;
                     n = s->cursor;
                     break;
@@ -684,32 +685,37 @@ static void HudIn(void)
         HudSprite(5 + i, words[word * 4 + i], 54 + i * 7, 4, word && (word != 3 || i != 3));
 }
 
-/* Someone on the screen, and near enough: 1 to talk to, 2 to be given what you hold. 3: something here for the rope,
- * 4: it is the whistle. 5: the farmer is dead, and has something. (scene.bowl + 1 is 256 if there is none.) */
+/* Someone on the screen, and near enough: 1 to talk to, 2 to be given what you hold. 3: here is something for that, 4: it is
+ * for yourself. 5: he is dead, and has something. */
 static void Near(void)           /* (into isNear) */
 {
     int16_t dx, dz;
-    uint8_t d = DOGS(shown);
+    uint8_t n;
 
     isNear = 0;
-    if(held == scene.rope + 1 && view.spot[0].cursor == ROPED && view.spot[0].to >> cow & 1)
-    {
+    if(useSpot != NOBODY) {
         isNear = 3;
         return;
     }
-    if(HOLD_WHISTLE)
-    {
+    if(canSelf) {
         isNear = 4;
         return;
     }
-    if(!spriteCount || foe->how == ANGRY || (foe->how == DEAD && (d || Loot() == 255)))
+    if(!spriteCount || foe->how == ANGRY)
         return;
-    if(d ? !held || dogFed || PLACE(shown) != KENNEL : foe->how != DEAD && (!scene.talks || guest != HEAD || guestBanks != 255))
-        return;
+    if(foe->how == DEAD) {
+        for(n = 0; n < 4 && !foe->carries[n]; n++)
+            ;
+        n = n < 4 ? 5 : 0;
+    } else {
+        n = canWho;
+        if(PLACE(shown) == FARM && (!scene.talks || guest != HEAD || guestBanks != 255))
+            return;
+    }
     dx = hisX - view.x;
     dz = hisZ - view.z;
     if(dx < TALK_REACH && dx > -TALK_REACH && dz < TALK_REACH && dz > -TALK_REACH)
-        isNear = foe->how == DEAD ? 5 : d || (held == scene.bowl + 1 && !bowlGiven) ? 2 : 1;
+        isNear = n;
 }
 
 #pragma rodata-name(pop)

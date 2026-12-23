@@ -58,14 +58,14 @@ py convert.py D:\
 It takes the CD's drive or folder, an image of it (`.iso` or `.bin`), the file `DRAGON1` that is on it, or a folder
 of files you took out of that. A second argument says where the result goes, `build` if there is none.
 
-`build` then has the program, `FARM.PRG` and `FIGHT.BIN`, with its other `.BIN` and `.SND` files and a `PLACE` directory for each place, about 45 MB in all. Those two
+`build` then has the program, `FARM.PRG`, `FIGHT.BIN`, `RULES.BIN` and `OLD.BIN`, with its other `.BIN` and `.SND` files and a `PLACE` directory for each place, about 45 MB in all. Those four
 have nothing of the game in them and can be passed on, as can the rest of this repository. **The other files are made of
 the game's pictures, sounds and words: keep them to yourself.** Whoever wants them can make them from their own CD.
 
 If some of the game's files are missing `convert.py` names them and leaves out what needs them: sounds are silent, a
 door without its film is a cut, a place that isn't there can't be gone to, and the farmer doesn't talk unless all he needs is there.
 
-To change the program you also need [cc65](https://github.com/cc65/cc65): `make` builds `FARM.PRG` and `FIGHT.BIN`, and
+To change the program you also need [cc65](https://github.com/cc65/cc65): `make` builds those four, and
 `make GAME=/path/to/the/CD` all of it.
 
 ## Running
@@ -122,6 +122,24 @@ The farmer is drawn into sprites, two sets of them, one shown while the other is
 A set of sprites has 20 KB. In the cabin he can come nearer than that is enough for, so he is drawn no larger than fits: up to
 18% smaller than on the PC. In the four pictures of a step his arms swing too wide even so, and their ends are left off.
 
+## The game's own rules
+
+What you may do, and what comes of it, is not written into the program. The PC game has that in scripts, 275 of them for the whole game
+(`COND.*`): "if you hold the bowl, take it, say line 3, open the cabin's door, show film 206". `rules.c` runs those, as the main port's
+`script.cpp` does, for doors, obstacles, things, characters and what you use on yourself. So another place needs its files, and
+hardly any new program.
+
+They change one state of the world: every door, obstacle and object of the whole game, 35 characters, 42 numbers, and how wise or
+violent you have been. It is 1 KB, is what a saved game has, and is there already for places that aren't.
+
+Run on a PC beside `script.cpp`, 103,000 made-up situations over all scripts but 17 came out the same, but for one that the game doesn't get into: a thing
+lying in its place again while you still hold it. Those 17 are for things that aren't here yet: the Spell Book, the map, the trial and the end.
+
+It takes two RAM banks: `RULES.BIN` with `WORLD.BIN` behind it, the state as the game begins, and `COND.BIN`, the scripts, 6.5 KB.
+
+Two things work now that didn't: hold the flint and click the sulphur in the satchel, or the other way round, and you have fire in your hand. It can't be kept:
+an empty place lets go of it. And what you gave to someone can be taken back once he is dead.
+
 ## Objects
 
 What lies in a view is kept apart from its picture, as in the game: tiles of the same palettes, with nothing where
@@ -163,8 +181,9 @@ The rules are 8 KB in a RAM bank, and run there: `FIGHT.BIN`.
 
 ## Saved games
 
-The menu has four, `SAVE1.BIN` to `SAVE4.BIN`, next to the program: 82 bytes each with where you are, what you have and
-wear, what is gone from where it lay, how far things are with the farmer, his cow and the dogs, and how you and they are after a fight. Those from before there was fighting (54 bytes) can still be loaded. They are not the PC game's. After
+The menu has four, `SAVE1.BIN` to `SAVE4.BIN`, next to the program: 1.1 KB each with where you are, what you have and
+wear, how you are, and the state of the whole game's world. They go by the game's own numbers, so they stay good when places are added. Those of
+earlier versions (54 and 82 bytes) can still be loaded: `OLD.BIN` turns them into this. They are not the PC game's. After
 saving the file is read again, and if it isn't right the menu says `Not saved`. `convert.py` leaves them alone.
 
 ## The cow
@@ -252,7 +271,8 @@ played, through 64 KB of RAM: it can be 5.9 seconds ahead.
 | The cursors, and the mask of the cow led along | none | 96 KB |
 | The dog | none | 362 KB, in the head's place and 3 views' |
 | Fighting: the weapon, and who you fight | none | 128 KB, and up to 308 KB |
-| Views in memory at a time | 6 | 11 (8 where the dogs are) |
+| The scripts and the state of the world | none | 16 KB |
+| Views in memory at a time | 6 | 10 (7 where the dogs are) |
 
 The views fill whatever RAM is left. In the time left over between his steps the program reads the ones you could
 go to next, then the ones next to those. Six are enough to turn without waiting, so there
