@@ -158,7 +158,12 @@ View Location::view(size_t node) const {
         o.w = e.u16(4);
         o.h = e.u8(6);
         o.depth = e.u16(8);
-        o.pixels = decodePacked(buf, base + e.u16(0xC));
+        size_t at = base + e.u16(0xC);
+        o.pixels = decodePacked(buf, at);
+        // HELE.KFG view 64 on the CD: an HSQ picture whose header is blank, so it
+        // was taken for the other codec and left a black hole.
+        if (o.pixels.size() < size_t(o.w) * o.h && !buf.u8(at) && !buf.u8(at + 1) && !buf.u8(at + 2))
+            o.pixels = unhsq(buf, at);
         o.pixels.resize(size_t(o.w) * o.h);
         v.overlays.push_back(std::move(o));
     }

@@ -716,6 +716,9 @@ scrambled (four 4-byte words shuffled), which shows as a stripe of garbage: FAA2
 1879 in the view), FEG1 view 114 (4608), FEG1 view 8 (14172) and MAGU view 53 (11127). The `.KF` copies are intact; the
 port repairs these 16 bytes when the location loads (`kfg.cpp`), only if the view's size and the
 damaged bytes match.
+HELE view 64's sixth overlay (18 x 32 at 178,62) has a blank HSQ header (6 zero bytes), so its
+checksum sends it to the wrong codec and 9 bytes come out; the stream after it is a whole HSQ picture. The
+port and `tools/cryo.py` read it as one. No other picture on either CD is like that.
 Paths are copied to `0x1bb267` (0x322 bytes each, pointers at `0x1b301b`). Positions in the file
 are in location units; the engine multiplies camera and path coordinates (and overlay depths when
 it compares them) by `0x4000 / scale` (CAB1: scale 4006, about x4.1). A character's `state` at a

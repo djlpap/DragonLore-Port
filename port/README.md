@@ -66,7 +66,9 @@ fullscreen (so does Full screen in the Enhancement Options menu, F1).
 
 Four location pictures are damaged on the CD (a stripe of garbage in FAA2 view 113, FEG1
 views 8 and 114, MAGU view 53); the first release of the game had them intact, and the port puts
-the 64 damaged bytes right as the location loads, so they look as they were meant to.
+the 64 damaged bytes right as the location loads, so they look as they were meant to. In a
+fifth, HELE view 64 (the mountain road), one standing stone has lost its 6-byte header on the CD and
+showed as a black hole; the stone itself is intact, and the port draws it.
 
 F1 opens the Enhancement Options menu (with a plain arrow pointer): changes that are not in the original, all off by default, each
 with a line saying what it does (the picture options, fades, smooth turning and scaling,
