@@ -6,6 +6,8 @@
         .export _startX, _startXHi, _stepX, _stepY, _startY
         .export _srcPtr, _srcBank, _stride, _width, _ReadChunk, _RamBanks, _chunkTo
         .import _sprites
+        .export _HeadFrame, _headMap, _headMapHi, _headTileBank, _headTiles
+        .import _headFirst, _headCount
         .export _StreamFrame, _KeyWaiting, _FilmMap, _filmLeft, _filmTo
         .export _CopySprites, _CopyFrame, _CopyMap, _CopyPalettes, _setPage
 
@@ -56,12 +58,21 @@ _filmLeft: .res 2
 _filmTo:   .res 2           ; the map, in $1xxxx
 row:       .res 1
 twos:      .res 120
+_headMap:  .res 1           ; the head's map: its page and ADDR_H's bank bit
+_headMapHi: .res 1
+_headTileBank: .res 1
+_headTiles: .res 2          ; in a frame
+many:      .res 2
+high:      .res 1
+LIST_SIZE = 768             ; most tiles a frame has
+lows:      .res LIST_SIZE
+highs:     .res LIST_SIZE
 
         .code
 
 ; ---------------------------------------------------------------------------
 ; Copy upTiles (0: 256) x 64 bytes from upBank, page $A0 + upPage, to VRAM where ADDR0
-; points (step 1). 8 cycles a byte: each of the 32 pages of the window has its
+; points (step 1). 8.5 cycles a byte: each of the 32 pages of the window has its
 ; own unrolled loop, so nothing is indirect.
 _Upload:
         lda _upBank
@@ -73,12 +84,19 @@ _Upload:
         jmp (pages,x)
 
         .macro PageCopy P
-        .local loop, more
+        .local loop, more, half
 loop:
-        .repeat 64, K
+        .repeat 32, K
         lda $A000 + P * 256 + K,y
         sta DATA0
         .endrepeat
+        tya                 ; twice
+        eor #32
+        tay
+        and #32
+        beq half
+        jmp loop
+half:
         dec _upTiles
         bne more
         jmp uploaded
@@ -586,3 +604,141 @@ _KeyWaiting:
         txa
         ldx #0
         rts
+
+; ---------------------------------------------------------------------------
+; A frame of the talking head. srcPtr in srcBank: for its headTiles tiles the low bytes of
+; their numbers, then the high ones, with 32 x the palette. The tiles, 256 to a bank, go
+; where ADDR0 points, and the palettes into the map. About 430 cycles a tile.
+_HeadFrame:
+        lda _srcBank
+        sta RAM_BANK
+        lda #<lows
+        sta put+1
+        lda #>lows
+        sta put+2
+        jsr List
+        lda #<highs
+        sta put+1
+        lda #>highs
+        sta put+2
+        jsr List
+
+        lda #>lows
+        sta low+2
+        lda #>highs
+        sta hi+2
+        jsr Count
+        ldx #0
+headTile:
+low:    lda lows,x
+        tay
+        lsr
+        lsr
+        lsr
+        ora #$A0
+        sta _srcPtr+1
+        tya
+        asl
+        asl
+        asl
+        asl
+        asl
+        sta _srcPtr
+hi:     lda highs,x
+        and #$1F
+        clc
+        adc _headTileBank
+        sta RAM_BANK
+        ldy #0
+        .repeat 32
+        lda (_srcPtr),y
+        sta DATA0
+        iny
+        .endrepeat
+        inx
+        bne :+
+        inc low+2
+        inc hi+2
+:       dec many
+        beq :+
+        jmp headTile
+:       dec many+1
+        beq :+
+        jmp headTile
+:
+        lda #>highs         ; the map's high bytes
+        sta pal+2
+        stz high            ; of the tile's number in VRAM
+        stz row
+        ldx #0
+headRow:   ldy row
+        lda _headCount,y
+        beq headNext
+        sta left
+        tya
+        lsr                 ; 128 bytes a row
+        php
+        clc
+        adc _headMap
+        sta ADDR_M
+        lda _headFirst,y
+        asl
+        inc
+        plp
+        bcc :+
+        ora #$80
+:       sta ADDR_L
+        lda _headMapHi
+        ora #$20
+        sta ADDR_H
+headCol:
+pal:    lda highs,x
+        and #$60
+        lsr
+        ora high
+        sta DATA0
+        inx
+        bne :+
+        inc pal+2
+        inc high
+:       dec left
+        bne headCol
+headNext:  inc row
+        lda row
+        cmp #25
+        bne headRow
+        rts
+
+Count:                      ; many = headTiles, to be counted down byte by byte
+        lda _headTiles
+        sta many
+        ldx _headTiles+1
+        cmp #0
+        beq :+
+        inx
+:       stx many+1
+        rts
+
+List:                       ; headTiles bytes from srcPtr to where `put` has been made to point
+        jsr Count
+        ldy #0
+        ldx #0
+listMore:  lda (_srcPtr),y
+put:    sta $FF00,x
+        inx
+        bne :+
+        inc put+2
+:       iny
+        bne :+
+        inc _srcPtr+1
+:       dec many
+        bne listMore
+        dec many+1
+        bne listMore
+        clc
+        tya
+        adc _srcPtr
+        sta _srcPtr
+        bcc :+
+        inc _srcPtr+1
+:       rts

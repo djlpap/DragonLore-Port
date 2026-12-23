@@ -5,11 +5,14 @@
 ; fewer than 1024 bytes are left (a tenth of a second); each time 128 more go in, a
 ; short enough job not to upset the swapping of the pictures.
 ;
-; While a film plays, the frame's interrupt shows its pictures as they fall due.
+; While a film plays or the farmer talks, the frame's interrupt shows the pictures as
+; they fall due. His voice is played as a step is, round and round a few banks that
+; main.c keeps filling.
 ;
 ; It touches none of VERA's address or FX registers, so it can cut in anywhere.
 
-        .export _SoundOn, _SoundOff, _StepSound, _HookIrq, _UnhookIrq
+        .export _SoundOn, _SoundOff, _StepSound, _HookIrq, _UnhookIrq, _StepLeft
+        .export _ringFrom, _ringEnd, _filmLayer
         .export _filmOn, _filmWait, _filmDue, _filmShown, _filmLoaded, _filmMaps, _filmTiles
         .export _loopBank, _loopEnd, _stepBank, _stepPage, _stepBlocks, _tableBank, _tablePage
 
@@ -42,7 +45,10 @@ stepNow:     .res 1         ; the step's
 blocks:      .res 2         ; left of it
 tableNow:    .res 1         ; which volume table[] is
 oldVector:   .res 2
+_ringFrom:   .res 1         ; after bank ringEnd - 1 the step goes on from this one
+_ringEnd:    .res 1         ; (0: it doesn't)
 _filmOn:     .res 1
+_filmLayer:  .res 1         ; 0 for layer 0, 7 for layer 1
 _filmWait:   .res 1         ; screen frames till the next picture is due
 _filmDue:    .res 1         ; how many should have been shown,
 _filmShown:  .res 1         ; have been
@@ -136,6 +142,14 @@ from:   lda $A000,y
         plp
         rts
 
+_StepLeft:                  ; how many blocks of it are still to play
+        php
+        sei
+        lda blocks
+        ldx blocks+1
+        plp
+        rts
+
 Handler:                    ; the KERNAL has saved A, X and Y
         lda VERA_ISR
         and VERA_IEN
@@ -166,10 +180,11 @@ screen: lda _filmOn
         bcs notMine         ; late: when it comes, then
         and #3
         tax
+        ldy _filmLayer
         lda _filmMaps,x
-        sta L0_MAP
+        sta L0_MAP,y
         lda _filmTiles,x
-        sta L0_TILE
+        sta L0_TILE,y
         inc _filmShown
 notMine:
         jmp (oldVector)
@@ -224,6 +239,11 @@ put:    sta AUDIO_DATA
         lda #$A0
         sta step+1
         inc stepNow
+        lda stepNow
+        cmp _ringEnd
+        bne next
+        lda _ringFrom
+        sta stepNow
 
 next:   lda loop
         eor #$80

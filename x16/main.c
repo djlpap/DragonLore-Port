@@ -19,6 +19,10 @@
  * Through the cabin's door there is a film, 160 x 96 at 15 pictures a second,
  * straight from the card to VRAM where the sprites were.
  *
+ * Near the farmer you can talk to him, in the words and by the script of the game.
+ * The view turns grey, and his head is on layer 1: two pictures of it, in the hidden
+ * picture's place and in the sprites', 15 a second. His voice comes from the card.
+ *
  * The sound is in RAM too, and goes to VERA in the background (sound.s).
  *
  * VRAM: $00000 and $09000 the pictures' tiles, $08000 and $11000 their maps,
@@ -62,7 +66,11 @@
 #define SETS_AT  0x2000u         /* $12000 */
 #define SET_SIZE 0x5000u
 #define BODY_SPRITES 16          /* most a set needs */
-#define HUD_SPRITES  5
+#define HUD_SPRITES  9           /* "25 FPS" and "TALK" */
+#define L1_CONFIG  0x9F34
+#define L1_MAP     0x9F35
+#define L1_TILE    0x9F36
+#define TALK_REACH 3200          /* 4 x his own, along both axes */
 
 void Upload(void);
 void ScaleColumn(void);
@@ -83,6 +91,10 @@ void UnhookIrq(void);
 uint8_t StreamFrame(void);
 uint8_t KeyWaiting(void);
 void FilmMap(void);
+void HeadFrame(void);
+uint16_t StepLeft(void);
+extern uint8_t ringFrom, ringEnd, filmLayer, headMap, headMapHi, headTileBank;
+extern uint16_t headTiles;
 extern uint8_t loopBank, loopEnd[3], stepBank, stepPage, tableBank, tablePage;
 extern uint8_t filmOn, filmWait, filmMaps[4], filmTiles[4];
 extern volatile uint8_t filmDue, filmShown, filmLoaded;
@@ -151,6 +163,8 @@ static uint16_t setEnd;
 static uint8_t top = 200, topShown = 200;    /* his first row */
 static uint8_t paused, flatOut, hud = 1, sound = 1;
 static uint8_t fps;
+static uint8_t canTalk;           /* enough to talk */
+static uint8_t talked;           /* how many times */
 
 /* ---- Measuring, in the emulator only: its cycle counter. */
 #ifdef TEST
@@ -658,7 +672,7 @@ static void Swap(void)
     set ^= 1;
 }
 
-static void HudSprite(uint8_t n, uint8_t glyph, uint8_t x)
+static void HudSprite(uint8_t n, uint8_t glyph, uint8_t x, uint8_t on)
 {
     VramAt(1, 0xFC00 + (BODY_SPRITES + n) * 8);
     POKE(VERA_DATA0, (uint8_t)((FONT >> 5) + glyph));
@@ -667,17 +681,21 @@ static void HudSprite(uint8_t n, uint8_t glyph, uint8_t x)
     POKE(VERA_DATA0, 0);
     POKE(VERA_DATA0, 4);
     POKE(VERA_DATA0, 0);
-    POKE(VERA_DATA0, hud ? 0x0C : 0);
+    POKE(VERA_DATA0, on ? 0x0C : 0);
     POKE(VERA_DATA0, 0);
 }
 
 static void Hud(void)
 {
-    HudSprite(0, fps / 10, 4);
-    HudSprite(1, fps % 10, 11);
-    HudSprite(2, 10, 22);
-    HudSprite(3, 11, 29);
-    HudSprite(4, 12, 36);
+    uint8_t i;
+
+    HudSprite(0, fps / 10, 4, hud);
+    HudSprite(1, fps % 10, 11, hud);
+    HudSprite(2, 10, 22, hud);
+    HudSprite(3, 11, 29, hud);
+    HudSprite(4, 12, 36, hud);
+    for(i = 0; i < 4; i++)
+        HudSprite(5 + i, 13 + i, 54 + i * 7, canTalk);
 }
 
 /* ---- The door's films, in place of the picture. GoTo has made ready what is behind the door. */
@@ -685,6 +703,50 @@ static void Hud(void)
 #define FILM_MAPS 0xA000u        /* $1A000: their maps, 1 KB apart */
 #define FRAME     7808u
 #define FRAME_TILES 7680u
+
+/* The first 512 bytes of the file on channel 2, to `to` in FILM_BANK. 0: there is none. */
+static uint8_t FirstSector(uint16_t to)
+{
+    uint16_t n;
+    uint16_t end = to + 512;
+
+    cbm_k_chkin(2);
+    POKE(BANK_REG, FILM_BANK);
+    chunkTo = (uint8_t *)to;
+    do {                         /* (a card gives 512 bytes at once, the emulator's folder 256) */
+        n = cbm_k_readst() ? 0 : ReadChunk();
+        chunkTo += n;
+    } while(n && (uint16_t)chunkTo < end);
+    return (uint16_t)chunkTo == end;
+}
+
+static void HideSprites(uint8_t first, uint8_t end)
+{
+    for(; first < end; first++) {
+        VramAt(1, 0xFC00 + first * 8 + 6);
+        POKE(VERA_DATA0, 0);
+    }
+}
+
+static void NoFarmer(void)       /* his sprites make way */
+{
+    waitvsync();
+    HideSprites(0, spritesShown);
+    spriteCount = spritesShown = 0;
+    top = topShown = 200;
+}
+
+static uint8_t Skip(void)        /* the space bar, while channel 2 is being read */
+{
+    uint8_t k;
+
+    if(!KeyWaiting())
+        return 0;
+    cbm_k_clrch();
+    k = cbm_k_getin();
+    cbm_k_chkin(2);
+    return k == ' ' || k == 0x0D;
+}
 
 static void Film(uint8_t n)      /* 0 in, 1 out. Space ends it */
 {
@@ -696,27 +758,14 @@ static void Film(uint8_t n)      /* 0 in, 1 out. Space ends it */
     cbm_k_setlfs(2, 8, 2);
     cbm_k_setnam(names[n]);
     cbm_k_open();
-    cbm_k_chkin(2);
-    POKE(BANK_REG, FILM_BANK);
-    chunkTo = (uint8_t *)0xA400;             /* where CopyPalettes finds them */
-    do {                         /* (a card gives 512 bytes at once, the emulator's folder 256) */
-        at = cbm_k_readst() ? 0 : ReadChunk();
-        chunkTo += at;
-    } while(at && (uint16_t)chunkTo < 0xA600);
-    if((uint16_t)chunkTo != 0xA600) {
+    if(!FirstSector(0xA400)) {               /* where CopyPalettes finds them */
         cbm_k_clrch();                       /* (no film) */
         cbm_k_close(2);
         return;
     }
     count = PEEK(0xA400 + 384);
 
-    waitvsync();                 /* the farmer's sprites make way */
-    for(i = 0; i < spritesShown; i++) {
-        VramAt(1, 0xFC00 + i * 8 + 6);
-        POKE(VERA_DATA0, 0);
-    }
-    spriteCount = spritesShown = 0;
-    top = topShown = 200;
+    NoFarmer();
     for(i = 0; i < 4; i++) {
         at = FILM_MAPS + i * 0x400u;
         filmMaps[i] = (0x10000 + at) >> 9;
@@ -753,10 +802,8 @@ static void Film(uint8_t n)      /* 0 in, 1 out. Space ends it */
             POKE(L0_TILE, filmTiles[0]);
             POKE(DC_HSCALE, 32);
             POKE(DC_VSCALE, 31);
-            for(k = 0; k < HUD_SPRITES; k++) {
-                VramAt(1, 0xFC00 + (BODY_SPRITES + k) * 8 + 6);
-                POKE(VERA_DATA0, 0);
-            }
+            HideSprites(BODY_SPRITES, BODY_SPRITES + HUD_SPRITES);
+            filmLayer = 0;
             filmShown = filmDue = 1;
             filmWait = 4;
             filmOn = 1;
@@ -768,13 +815,8 @@ static void Film(uint8_t n)      /* 0 in, 1 out. Space ends it */
                 StepSound();
             }
         }
-        if(KeyWaiting()) {
-            cbm_k_clrch();
-            k = cbm_k_getin();
-            if(k == ' ')
-                break;
-            cbm_k_chkin(2);
-        }
+        if(Skip())
+            break;
     }
     while(filmOn && i == count && filmDue <= count)
         ;
@@ -789,6 +831,249 @@ static void Film(uint8_t n)      /* 0 in, 1 out. Space ends it */
     Hud();
     stepBlocks = 0;
     StepSound();
+}
+
+/* ---- Talking to him. */
+#define TEXT_AT   0x7000u        /* $17000: 5 sprites of 2 KB with the words */
+#define HEAD_AT   0x2000u        /* $12000, one of the two heads' tiles, */
+#define HEAD_MAP  0xA000u        /* and its map */
+
+static uint16_t voiceRead, voiceSize;        /* of the line's 128s */
+
+/* Read some more of his voice if there is room for it among what is still to be heard. */
+static void MoreVoice(void)
+{
+    uint16_t n;
+
+    if(voiceRead >= voiceSize || voiceRead + StepLeft() > voiceSize + VOICE_BANKS * 64 - 6)
+        return;
+    POKE(BANK_REG, VOICE_BANK + (uint8_t)((voiceRead >> 6) & (VOICE_BANKS - 1)));
+    chunkTo = (uint8_t *)(0xA000 + ((voiceRead & 63) << 7));
+    n = ReadChunk();
+    if(n)
+        voiceRead += n >> 7;
+    else
+        voiceRead = voiceSize;   /* (the file is short) */
+}
+
+/* Colours 0-63, from `from` in the head's first bank. */
+static void LowColours(uint16_t from)
+{
+    uint8_t i;
+    const uint8_t *p = (const uint8_t *)from;
+
+    POKE(BANK_REG, HEAD_BANK);
+    VramAt(1, 0xFA00);
+    for(i = 0; i < 128; i++)
+        POKE(VERA_DATA0, p[i]);
+}
+
+/* The view's colours in grey, to where CopyPalettes takes them from FILM_BANK. */
+static void MakeGrey(void)
+{
+    static const uint8_t third[46] = {0,0,1,1,1,2,2,2,3,3,3,4,4,4,5,5,5,6,6,6,7,7,7,8,8,8,9,9,9,
+                                      10,10,10,11,11,11,12,12,12,13,13,13,14,14,14,15,15};
+    uint8_t *p = (uint8_t *)0xA400;
+    uint8_t bank = SLOT_BANK + SlotOf(shown) * SLOT_BANKS + RECORD_BANK;
+    uint8_t i, a, g;
+
+    for(i = 192; i; --i) {
+        POKE(BANK_REG, bank);
+        a = p[0];
+        g = third[(uint8_t)((a >> 4) + (a & 15) + p[1])];
+        POKE(BANK_REG, FILM_BANK);
+        p[0] = g << 4 | g;
+        p[1] = g;
+        p += 2;
+    }
+}
+
+/* The two heads' maps: the tiles' numbers, and the empty one around. */
+static void HeadMaps(void)
+{
+    uint8_t b, r, c, in;
+    uint16_t n, tile;
+
+    for(b = 0; b < 2; b++) {
+        VramAt(filmMaps[b] >> 7, (uint16_t)filmMaps[b] << 9);
+        n = 0;
+        for(r = 0; r < 25; r++)
+            for(c = 0; c < 64; c++) {
+                in = c >= headFirst[r] && c < headFirst[r] + headCount[r];
+                tile = in ? n++ : HEAD_TILES;
+                POKE(VERA_DATA0, (uint8_t)tile);
+                POKE(VERA_DATA0, tile >> 8);
+            }
+        for(c = 0; c < 64; c++) {            /* (its edge shows) */
+            POKE(VERA_DATA0, (uint8_t)HEAD_TILES);
+            POKE(VERA_DATA0, HEAD_TILES >> 8);
+        }
+        n = (uint16_t)(filmTiles[b] >> 2) << 11;
+        VramAt(filmTiles[b] >> 7, n + HEAD_TILES * 32u);
+        for(c = 0; c < 32; c++)
+            POKE(VERA_DATA0, 0);
+    }
+}
+
+static void Words(uint8_t on)
+{
+    uint8_t i;
+
+    for(i = 0; i < 5; i++) {
+        VramAt(1, 0xFC00 + i * 8);
+        POKE(VERA_DATA0, (uint8_t)((0x10000 + TEXT_AT + i * 2048u) >> 5));
+        POKE(VERA_DATA0, (0x10000 + TEXT_AT + i * 2048u) >> 13);     /* 4 bpp */
+        POKE(VERA_DATA0, (uint8_t)(i * 64));
+        POKE(VERA_DATA0, i >> 2);
+        POKE(VERA_DATA0, 0);
+        POKE(VERA_DATA0, 0);
+        POKE(VERA_DATA0, on ? 0x0C : 0);
+        POKE(VERA_DATA0, 0xF0);              /* 64 x 64, colours 0-15 */
+    }
+}
+
+static void Hush(void)
+{
+    stepBlocks = 0;
+    StepSound();
+    ringEnd = 0;
+}
+
+/* He says line `line`; `first`: his head isn't there yet. Space goes on to the next. */
+static void Say(uint8_t line, uint8_t first)
+{
+    static char name[] = "talk00.bin";
+    static uint8_t frames[256];
+    static uint8_t holds[2];     /* the frame each of the two is */
+    static uint8_t turn;         /* the hidden one */
+    uint8_t count, i, k, b, f;
+
+    name[4] = '0' + line / 10;
+    name[5] = '0' + line % 10;
+    cbm_k_setlfs(2, 8, 2);
+    cbm_k_setnam(name);
+    cbm_k_open();
+    if(!FirstSector(0xA000))
+        goto end;
+    count = PEEK(0xA000);
+    voiceSize = PEEK(0xA002) | (uint16_t)PEEK(0xA003) << 8;
+    for(i = 0; i < count; i++)
+        frames[i] = PEEK(0xA004 + i);
+    VramAt(1, TEXT_AT);
+    filmLeft = 5 * 2048;
+    if(!StreamFrame())
+        goto end;
+    voiceRead = 0;
+    if(!sound)
+        voiceSize = 0;
+    stepBlocks = 0;
+    StepSound();
+    for(i = 0; i < 16; i++)      /* the first 8 KB of what he says */
+        MoreVoice();
+
+    if(first) {
+        turn = 0;
+        holds[0] = holds[1] = 0xFF;
+    }
+    for(i = 0; i < count; i++) {
+        k = turn + i;            /* filmShown and the others count from `turn` */
+        while(filmOn && filmShown < k)       /* till the last one shows, the other is needed */
+            MoreVoice();
+        b = k & 1;
+        f = frames[i];
+        if(holds[b] != f) {
+            holds[b] = f;
+            srcBank = headBanks[f];
+            srcPtr = (uint8_t *)headAt[f];
+            headMap = filmMaps[b] << 1;
+            headMapHi = filmMaps[b] >> 7;
+            VramAt(filmTiles[b] >> 7, (uint16_t)(filmTiles[b] >> 2) << 11);
+            HeadFrame();
+        }
+        filmLoaded = k + 1;
+        if(!i) {
+            waitvsync();
+            if(first) {
+                LowColours(0xA000);
+                POKE(L1_CONFIG, 0x12);
+            }
+            POKE(L1_MAP, filmMaps[b]);
+            POKE(L1_TILE, filmTiles[b]);
+            Words(1);
+            POKE(DC_VIDEO, PEEK(DC_VIDEO) | 0x20);
+            filmLayer = 7;
+            filmShown = filmDue = k + 1;
+            filmWait = 4;
+            filmOn = 1;
+            if(voiceSize) {
+                tablePage = 0xBF;
+                stepBank = ringFrom = VOICE_BANK;
+                ringEnd = VOICE_BANK + VOICE_BANKS;
+                stepPage = 0xA0;
+                stepBlocks = voiceSize;
+                StepSound();
+            }
+        }
+        MoreVoice();
+        if(Skip())
+            break;
+    }
+    while(i == count && filmDue <= (uint8_t)(turn + count) && !Skip())
+        MoreVoice();
+    filmOn = 0;
+    turn = filmShown & 1;
+    Hush();
+    Words(0);
+end:
+    cbm_k_clrch();
+    cbm_k_close(2);
+}
+
+/* What he says goes by what you have done for him. Here that can't be: each time is the next. */
+static void Talk(void)
+{
+    uint8_t i, first;
+
+    StopLoad();
+    MakeGrey();
+    NoFarmer();
+    srcBank = FILM_BANK;
+    VramAt(1, 0xFA00 + 64 * 2);
+    CopyPalettes();
+    HideSprites(BODY_SPRITES, BODY_SPRITES + HUD_SPRITES);
+    canTalk = 0;
+    filmMaps[0] = filmMaps[2] = picture ? 0x08000 >> 9 : 0x11000 >> 9;       /* the hidden picture's */
+    filmTiles[0] = filmTiles[2] = picture ? 0 : 0x9000 >> 11 << 2;
+    filmMaps[1] = filmMaps[3] = (0x10000 + HEAD_MAP) >> 9;
+    filmTiles[1] = filmTiles[3] = (0x10000 + HEAD_AT) >> 11 << 2;
+    headTiles = HEAD_TILES;
+    headTileBank = HEAD_TILE_BANK;
+    HeadMaps();
+
+    first = 0;
+    for(i = 0; i < talked; i++)
+        first += talkCount[i];
+    for(i = 0; i < talkCount[talked]; i++)
+        Say(talkLines[first + i], !i);
+    if(talked < TALKS - 1)
+        ++talked;
+
+    waitvsync();
+    POKE(DC_VIDEO, PEEK(DC_VIDEO) & ~0x20);
+    srcBank = SLOT_BANK + SlotOf(shown) * SLOT_BANKS + RECORD_BANK;
+    VramAt(1, 0xFA00 + 64 * 2);
+    CopyPalettes();
+    LowColours(0xA080);
+    Hud();
+}
+
+/* Is he on the screen, and near enough to talk to? */
+static uint8_t Near(void)
+{
+    int16_t dx = actorX - view.x;
+    int16_t dz = actorZ - view.z;
+
+    return TALKS && spriteCount && dx < TALK_REACH && dx > -TALK_REACH && dz < TALK_REACH && dz > -TALK_REACH;
 }
 
 /* For CopyFrame: the colours of a byte's two pixels, for each of the 8 sets. */
@@ -835,6 +1120,10 @@ static uint8_t SetUp(void)
     Load("anim.bin", 0, 0xA000);
     POKE(BANK_REG, SOUND_BANK);
     Load("sound.bin", 0, 0xA000);
+    if(TALKS) {
+        POKE(BANK_REG, HEAD_BANK);
+        Load("head.bin", 0, 0xA000);
+    }
     tableBank = SOUND_BANK;
     loopBank = LOOP_BANK;
     loopEnd[0] = LOOP_END_BANK;
@@ -930,6 +1219,11 @@ int main(void)
         if(key == 'f')  flatOut ^= 1;
         if(key == 's')  { sound ^= 1; if(sound) SoundOn(); else SoundOff(); }
         if(key == 'h')  { hud ^= 1; Hud(); }
+        if((key == 't' || key == 0x0D) && canTalk) {
+            Talk();
+            next = second = clock();
+            drawn = 0;
+        }
         way = 0xFF;
         if(key == 0x9D) way = LEFT;                  /* the arrow keys */
         if(key == 0x1D) way = RIGHT;
@@ -974,6 +1268,10 @@ int main(void)
         Swap();
         if(sound)
             POKE(VERA_IEN, PEEK(VERA_IEN) | AFLOW);
+        if(canTalk != Near()) {
+            canTalk ^= 1;
+            Hud();
+        }
         ++drawn;
         now = clock();
         if(now - second >= 60) {

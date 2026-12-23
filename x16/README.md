@@ -7,8 +7,11 @@ middle of the farm, and you see him from wherever you stand: scaled by his dista
 
 You hear his footsteps, louder the nearer he is, over the farm's animals and background.
 
-There is no game here: no objects or talking, the cabin isn't locked as it is when the game starts,
-and his round is made up for the test. It has been
+When `TALK` shows, press T to talk to him: his head, voice and words as in the game, before the view in grey.
+
+There is no game here: no objects, the cabin isn't locked as it is when the game starts,
+and his round is made up for the test. What he says goes by what you have done for him, in the game; here
+each time you talk is the next thing, as if you had done it. It has been
 run on a real machine (before it had sound) as well as in the emulator, x16emu; the figures below are the
 emulator's, and the real one's loading and speed agreed with them.
 
@@ -27,9 +30,11 @@ make KFG=/path/to/CAB1.KFG HNM=/path/to/FARM0001.HNM GAM=/path/to/TMP.GAM SOUNDS
 `AMBEX01`, `A_OIE1`, `A_OIES1`, `A_OIES2`, `COW01`, `A_COQ`, `A_DIND1`, `A_BIBG01` and `A_BIRD1` (`.VOC`).
 For the door's films it takes `CABAANI1` and `CABAANI4`, `.HNM` and `.GLD`, from `A4`, and their sounds from `SD`:
 `DOOR04`, `FTLT03`, `FTLT13`, `FTRT03` and `FTRT13` (`.VOC`). Without a film the door is a cut.
+To talk he needs `FARM0001.LIP` from `LP`, `DRAGENG.BIN`, `FONT.SPR`, and from `LE` the `.VOC` and `.PLS` of `VOXAF01`-`04`,
+`05A`, `05D`, `06`, `07`, `08A` and `08B`; without one of them he doesn't.
 What is missing is silent, and `convert.py` says so; without `SOUNDS` there is no sound at all.
 
-`build/` then holds `FARM.PRG`, up to six `.BIN` files and the `VIEWS` directory (10 MB in all). They contain the
+`build/` then holds `FARM.PRG`, the `.BIN` files and the `VIEWS` directory (10 MB in all). They contain the
 game's artwork, so they are not in the repository.
 
 ## Running
@@ -46,7 +51,8 @@ From an SD card it takes about 11 seconds to load.
 |---|---|
 | left, right | turn |
 | up, down | step forward, step back (where the game lets you) |
-| space | the farmer stops, or goes on; ends a film |
+| T or return | talk to the farmer, when `TALK` shows |
+| space | the farmer stops, or goes on; ends a film, or what he is saying |
 | F | as fast as it goes, instead of the game's 25 steps a second |
 | S | sound off, or on |
 | H | hide the counter |
@@ -89,6 +95,16 @@ They go where the farmer's sprites were: four pictures' room, so two or three ar
 interrupt shows them as they fall due. The view behind the door is put in VERA's other picture first, and is there
 as soon as the film ends.
 
+## Talking
+
+The view turns grey by its palettes alone. His head is on VERA's other layer, 539 tiles with three palettes,
+15 pictures a second by the game's own lip-sync, and what is around it is transparent. Two of them are in VRAM, one
+in the hidden picture's place and one where his sprites were. The game's lines use 21 of his 45 frames, and those
+4840 different tiles: they stay in RAM. A picture takes 57% of its time at most.
+
+The words are 5 sprites, drawn by the converter in the game's letters. The voice comes from the card as it is
+played, through 32 KB of RAM: it can be 3 seconds ahead.
+
 ## Memory
 
 | | 8 bits a pixel | Now |
@@ -96,11 +112,12 @@ as soon as the film ends.
 | His walk in 8 directions | 1432 KB | 730 KB |
 | A view, with its masks (the largest) | 96 KB | 64 KB |
 | Sound | none | 607 KB |
-| Views in memory at a time | 6 | 10, or 19 without the sound |
+| His head, and his voice's 32 KB | none | 216 KB |
+| Views in memory at a time | 6 | 7, or 16 without the sound |
 
 The views fill whatever RAM is left. In the time left over between his steps the program reads the ones you could
-go to next, then the ones next to those. Six are enough to turn without waiting, so about 250 KB
-could still go to other characters or more of his animations.
+go to next, then the ones next to those. Six are enough to turn without waiting, so that is
+as much as fits at once: another character would have to take turns with this one.
 
 ## What it costs
 
