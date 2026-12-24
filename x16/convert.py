@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Make the files of the X16 test from your own copy of Dragon Lore.
+"""Make the files of Dragon Lore for the Commander X16 from your own copy of the game.
 
-    python3 convert.py GAME [OUTDIR] [--cd2 GAME2]
-    python3 convert.py GAME [OUTDIR] --menu        only the program and the menu, into what you made before
+    python3 convert.py CD1 [RESULT] --cd2 CD2      all of it
+    python3 convert.py CD1 [RESULT]                all but the castle, which is on the second CD
+    python3 convert.py CD1 [RESULT] --menu         only the program and its menu, into what you made before
 
-GAME is the game's first CD: its drive or folder, an image of it (.iso or .bin), its file DRAGON1, or a
-folder with files that came out of that. GAME2 is the second, the same way: the castle is on it. It isn't
-needed if GAME is a folder with what is on both (DRAGON1 and DRAGON2, say), and without it the castle stays shut. OUTDIR (build, if left out) then has all that the test needs:
-LORE.PRG, and the games you save beside it; in SYSTEM the rest of the program (FIGHT.BIN, RULES.BIN, SEEN.BIN, OVER.BIN, OLD.BIN and TITLE.BIN, which hold none
-of the game either) and what there is one of; in FILMS, PEOPLE, PLACES, SOUNDS, SPEECH and THINGS what there are many of (FOLDERS below). All those are
-made of the game: they are yours, not to be shared.
-Without CAB1.KFG, FARM0001.HNM, TMP.GAM, VARIABLE.* or COND*.* there is no test; of the rest, what is missing is left out.
-Needs numpy.
+CD1 and CD2 are each one of these: the CD's drive or folder, an image of it (.iso or .bin), the file DRAGON1 or
+DRAGON2 that is on it, or a folder with files that came out of that. With both in one folder no --cd2 is needed.
+RESULT is the folder for what it makes, "build" beside this program if you leave it out. It takes about 660 MB.
+Then copy all that is in there to the X16's SD card.
+
+--details also says what only matters to who works on this.
+Python needs numpy for it:  python3 -m pip install numpy     (On Windows, write py for python3.)
 
 Both the pictures and the character are cut into 8x8 tiles of 4 bits a pixel, 0 and 15 colours, each
 tile choosing one of a few sets of 15: half the size of 8 bits, and hardly to be told from it.
@@ -56,12 +56,15 @@ PLACES/054...  a directory for each of PLACES, by the game's number, with a file
            the hidden pixels of the character.
 """
 import concurrent.futures
+import concurrent.futures.process
 import contextlib
+import errno
 import functools
 import os
 import shutil
 import struct
 import sys
+import traceback
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")     # a process a view is enough
 try:
@@ -73,6 +76,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'tools'))
 import actors, ambience, combat, cond, cryo, dialogue, hnm4, save, world   # noqa: E402
 from game import Game   # noqa: E402
+from progress import Progress, detail, ignore_stop, stop_on_ctrl_c, DETAILS   # noqa: E402
 
 START = 81                   # the view it opens on (1-based)
 TYPE = 8                     # the farmer
@@ -197,6 +201,9 @@ FIGHTS = {TYPE: {7: 1, 1: 3, 2: 2, 3: 2, 4: 2, 5: 2, 6: 2, 8: 2, 13: 2}, 12: {7:
 DARK = (57, 58, 79, 80)         # places so dark that VERA has too few colours for them: see mixed()
 DARK_FILM = 40               # and a film: half of it is darker than this, but not black
 ORDER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]])
+# Files that the game names but that were in none of the copies we have seen: nothing to tell anyone.
+NEVER_THERE = 'SD\\BROC.SND', 'A4\\XXXXXXXX.HNM', 'A4\\XXXXXXXX.GLD', 'A4\\GREETING.GLD', 'A4\\CHEM.GLD'
+ROOM = 660 * 10 ** 6         # bytes that it all takes
 LENT = {TOMB, DRAWBRIDGE}                # who has some of the views' room there, as he is so large
 HEIGHTS = {FERRY: 120, CROSS: 130}        # of who is there, where his view's masks are too much
 PATROLS = (CATACOMB, TOMB, TAVERN, BEYOND, HIVE, FERRY, BRIDGE, VALLEY, MUSHROOMS, CROSS, TREE, LAKE, HUT, MAZE, CRYPT,
@@ -531,7 +538,7 @@ def one_foe(game, gam, here, kfg, sets, colours, own, gap, kind, fights, form, k
         return None
     ground = part(2)[:8000] if kfg.globals[2] else b''       # (the tomb has none: he can go anywhere)
     data[BANK:BANK + 8000] = ground.ljust(8000, b'\0')
-    print(f'({name[:4].lower()} in place {here}: {len(frames)} frames, {len(data) // 1024} KB)')
+    detail(f'{name[:4].lower()} in place {here}: {len(frames)} frames, {len(data) // 1024} KB')
     return bytes(data)
 
 
@@ -696,7 +703,7 @@ def pack_weapon(hnm, rec, damage, reach, colours):
         place += len(kept)
     head += struct.pack('<BBBHB', tiles, blood, min(damage, 255), reach, bloody)
     data[:len(head)] = head
-    print(f'(a weapon: {len(shown)} pictures, {known} different tiles, {len(data) // 1024} KB)')
+    detail(f'a weapon: {len(shown)} pictures, {known} different tiles, {len(data) // 1024} KB')
     return bytes(data)
 
 
@@ -785,7 +792,7 @@ def pack_book(game, gam, colours):
     head = b'BK' + bytes(firsts + counts + [min(s[5], 255) for s in all_spells] + [min(s[6], 255) for s in all_spells] + [min(s[7], 255) for s in all_spells[1:4]])      # (those three fly, and so hit)
     head = head.ljust(46, b'\0') + struct.pack('<BBBHB', tiles, at, 0, 0, best)
     data[:len(head)] = head
-    print(f'(the Spell Book: {len(pictures)} pictures, {known} different tiles, {len(data) // 1024} KB)')
+    detail(f'the Spell Book: {len(pictures)} pictures, {known} different tiles, {len(data) // 1024} KB')
     return bytes(data)
 
 
@@ -1006,7 +1013,7 @@ def film(hnm, rate):
     return (palettes + struct.pack('<H', len(small))).ljust(512, b'\0') + pictures
 
 
-def intro_film(files, voices, pool):
+def intro_film(files, voices, pool, show):
     """One of many scenes, each with colours of its own: where a scene begins its palettes come before its first picture,
     and behind the number of pictures is which those are. What is heard is between the pictures too: 48 x 512 bytes before
     the first, and 1 or 2 after each (main.c's WithIt), a little more than is played. Yields what is to be written."""
@@ -1016,8 +1023,10 @@ def intro_film(files, voices, pool):
         begins.append(k - len(small))
         todo.append(pool.submit(film_scene, np.array(small), SCENE_PALETTES, FIRST_PALETTE + (len(begins) + 1) % 2 * SCENE_PALETTES))
 
+    whole = sum(struct.unpack_from('<I', file, 16)[0] for file in files)
     for file in files:
         for pal, px in hnm4.Hnm4(file).frames():
+            show(n // 2, whole)      # (half of it is reading them)
             if int(k * 25 / INTRO_RATE) == n:
                 colours = tuple(sorted(pal.items()))
                 if small and colours != before and len(small) > 8:
@@ -1038,6 +1047,7 @@ def intro_film(files, voices, pool):
     k = 0
     for i, job in enumerate(todo):
         palettes, pictures = job.result()
+        show(whole // 2 + (whole - whole // 2) * (i + 1) // len(todo), whole)
         if i:
             yield palettes
         for picture in range(0, len(pictures), FRAME):
@@ -1138,7 +1148,7 @@ def film_sound(gld, sounds, banks):
     each = RATE / gld['rate']
     out = np.zeros(-(-int(gld['frames'] * each) // 512) * 512)
     if len(out) > banks * BANK:
-        print('(the end of a film is without sound)')
+        detail('the end of a film is without sound')
         out = out[:banks * BANK]
     for track in gld['tracks']:
         for i, (frame, sound, volume) in enumerate(track):
@@ -1242,7 +1252,7 @@ def alike(t, frames, rgb, most):
             high, out = limit, made
         else:
             low = limit
-    print(f'(shared up to {high ** .5:.1f} apart)')
+    detail(f'shared up to {high ** .5:.1f} apart')
     return out
 
 
@@ -1254,7 +1264,7 @@ def pack_head(game, gam, colours, who, lines):
     each: the low bytes of their numbers, then the high ones (5 bits) + 32 x the palette, 1-3."""
     needs = [game.read(n) for n in ('LP\\' + world.name13(gam['heads'][who - 1], 0), 'DRAGENG.BIN', 'FONT.SPR')]
     if None in needs:
-        print(f'(number {who} does not talk)')
+        detail(f'number {who} does not talk')
         return None
     lip, words, spr = needs
     entry = struct.unpack('<12H', gam['heads'][who - 1][17:41])
@@ -1270,7 +1280,7 @@ def pack_head(game, gam, colours, who, lines):
             game.missing[:] = [m for m in game.missing if not m.upper().endswith(name.upper() + '.PLS')]
             pls = struct.pack('<II', 10, n10 := int(len(samples(voc)) / RATE * 10) + 1) + bytes(4 * n10)
         if not voc:
-            print(f'(number {who} does not talk)')
+            detail(f'number {who} does not talk')
             return None
         said[n] = *lip_frames(pls, table), line['text'], signed(samples(voc))
 
@@ -1350,7 +1360,7 @@ def pack_head(game, gam, colours, who, lines):
         + struct.pack(f'<{MAX_HEADS}H', *pad(a[1] << 8 | a[2] for a in at))
     data[0x100:0x100 + len(face)] = face
     data += tiles.tobytes()
-    print(f'(head {who}: {len(needed)} frames of {len(places)} tiles, {len(tiles)} of them different, {len(data) // 1024} KB, {len(files)} lines)')
+    detail(f'head {who}: {len(needed)} frames of {len(places)} tiles, {len(tiles)} of them different, {len(data) // 1024} KB, {len(files)} lines')
     return bytes(data), files
 
 
@@ -1441,7 +1451,7 @@ def pack_dog(game, gam, colours):
         + b''.join(bytes(c[i] for c in cues) for i in range(5))
     assert len(head) <= DOG_HEADER
     data[:len(head)] = head
-    print(f'(the dog: {len(frames)} frames, {len(data) // 1024} KB)')
+    detail(f'the dog: {len(frames)} frames, {len(data) // 1024} KB')
     return bytes(data), sets
 
 
@@ -1633,7 +1643,7 @@ def pack_objects(game, gam, places, colours, pointers, arms):
     table, icons, names, spr = [game.read(n) for n in ('VARIABLE.OBJ', 'OBJE0001.HNM', 'SMALLENG.BIN', 'FONT.SPR')]
     figure = game.read('INVE0001.HNM')
     if None in (table, icons, names, spr, figure):
-        print('so there is nothing to take')
+        detail('so there is nothing to take')
         return [], b'', b'', [], {}
     objects = lying(game, places)
     icons, figure, names, spr = cryo.Hnm(icons), cryo.Hnm(figure), save.item_names(names), cryo.Spr(spr)
@@ -1884,6 +1894,7 @@ led = None
 
 def open_places(data, door_table, block_table, vid_table, object_list, cow):
     global places, doors, blocks_of, vids_of, objects, led, LED_ITEM
+    ignore_stop()
     led, LED_ITEM = cow
     doors, blocks_of, vids_of, objects = door_table, block_table, vid_table, object_list
     places = {i: cryo.Kfg(d) for i, d in data.items()}
@@ -2283,6 +2294,7 @@ def scene(**n):
 
 def open_game(*paths):
     global GAME
+    ignore_stop()
     GAME = Game(*paths)
 
 
@@ -2322,15 +2334,19 @@ def menus(game, spr, write):
             write(f'BTN{b:03}.BIN', data)
 
 
+NO_PROGRAM = 'The program (LORE.PRG and six .BIN files) is not beside convert.py. Unpack the whole kit again, or make it with cc65 ("make").'
+
+
 def put_program(out):
+    """False: it isn't here."""
     program = [os.path.join(HERE, n) for n in ('LORE.PRG', 'FIGHT.BIN', 'RULES.BIN', 'SEEN.BIN', 'OVER.BIN', 'OLD.BIN', 'TITLE.BIN')]
     if all(map(os.path.exists, program)):
         if os.path.abspath(out) != HERE:
             shutil.copy(program[0], out)
         for name in program[1:]:
             shutil.copy(name, os.path.join(out, 'SYSTEM'))
-    else:
-        print('There is no LORE.PRG here: make it with cc65 ("make"), and put it with the rest.')
+        return True
+    return False
 
 
 def only_menus(game, out):
@@ -2347,8 +2363,28 @@ def only_menus(game, out):
     for name in ('MENU', os.path.join('PLACES', '000')):
         os.makedirs(os.path.join(out, name), exist_ok=True)
     menus(game, cryo.Spr(game.read('FONT.SPR')), writer(out))
-    put_program(out)
-    print(f'Done. New in {os.path.abspath(out)}: LORE.PRG, SYSTEM, MENU and PLACES/000')
+    if not put_program(out):
+        sys.exit(NO_PROGRAM)
+    print(f'Done. In {os.path.abspath(out)} these are new; copy them over those on the card:\n  LORE.PRG, SYSTEM, MENU, PLACES/000')
+
+
+def missing_note(missing, castle):
+    """What to say of the files that weren't there, or None."""
+    names = list(PLACES.values())
+    second = () if castle else {n + '.KFG' for n in names[names.index('BASR'):names.index('TRAT') + 1]}      # (what is on the second CD)
+    missing = [n for n in missing if n not in NEVER_THERE and n not in second]
+    if not missing:
+        return None
+    text = f"{len(missing)} of the game's files are missing, and what needs them was left out"
+    text += ':' if castle else ' (some of them may be on the second CD):'
+    more = f' and {len(missing) - 12} more (--details names them all)' if len(missing) > 12 else ''
+    return text + ' ' + ', '.join(missing[:12]) + more
+
+
+def size_of(out):
+    """What was made there takes, in bytes."""
+    return sum(os.path.getsize(os.path.join(at, name)) for part in {*FOLDERS.values(), 'SYSTEM', 'PLACES'}
+               for at, _, names in os.walk(os.path.join(out, part)) for name in names)
 
 
 def writer(out):
@@ -2367,6 +2403,9 @@ def main():
     quick = '--menu' in args
     if quick:
         args.remove('--menu')
+    if '--details' in args:
+        args.remove('--details')
+        os.environ[DETAILS] = '1'
     if len(args) not in (1, 2) or args[0].startswith('-') or args[-1].startswith('-'):
         sys.exit(__doc__.split('\n\nBoth ')[0])
     out = args[1] if len(args) > 1 else os.path.join(HERE, 'build')
@@ -2386,6 +2425,9 @@ def main():
     hnm, gam, por = [game.read(n) for n in ('MO\\FARM0001.HNM', 'TMP.GAM', 'VARIABLE.POR')]
     if not (kfgs[0] and hnm and gam and por):
         sys.exit("That doesn't look like Dragon Lore's first CD: it should have the file DRAGON1.")
+    needed = [n for n in (*SCRIPTS, 'VARIABLE.BLK', 'VARIABLE.VID', 'VARIABLE.INV') if not game.read(n)]
+    if needed:
+        sys.exit('These files of the game are missing, and there is no game without them: ' + ', '.join(needed))
     gam = world.parse(gam)
     kfgs = {i: d for i, d in zip(PLACES, kfgs) if d}
     for i in kfgs:
@@ -2394,7 +2436,21 @@ def main():
         os.makedirs(os.path.join(out, name), exist_ok=True)
 
     write = writer(out)
-    print('The farmer...', flush=True)
+    if os.path.exists(os.path.join(out, 'SYSTEM', 'SCENE.BIN')):
+        os.remove(os.path.join(out, 'SYSTEM', 'SCENE.BIN'))  # (it is written last: without it neither the program nor --menu takes this for complete)
+    room, have = shutil.disk_usage(out).free, size_of(out)
+    if room + have < (ROOM if HALL in kfgs else ROOM * 3 // 5):
+        sys.exit(f'There is not enough room in {os.path.abspath(out)}: it takes about {ROOM // 10 ** 6} MB, and {(room + have) // 10 ** 6} MB are free.')
+    progress = Progress(9)
+    stop_on_ctrl_c(progress, os.path.abspath(out))
+    print('Dragon Lore for the Commander X16')
+    print('  from', args[0], *(['and', second[0]] if second else []))
+    print('  to  ', os.path.abspath(out))
+    if HALL not in kfgs:
+        print('  without the castle, which is on the second CD (--cd2 and where that is)')
+    print('The locations, at the end, take by far the longest. Ctrl+C stops it.\n')
+    place_names = dict(zip(PLACES, PLACE_NAMES))
+    progress.step('Reading the game')
     frames, count, colours = character(hnm, gam)
     opened = {i: cryo.Kfg(d) for i, d in kfgs.items()}
     objects = lying(game, opened)
@@ -2405,15 +2461,18 @@ def main():
     farmer, sets = pack_character(frames, colours)
     write('FONT.BIN', font())
     write('WAIT.BIN', loading())
-    print('Sounds...', flush=True)
+    progress.done(f'{len(kfgs)} locations, {len(objects)} objects')
+    progress.step('Sounds and music')
     sound, steps = pack_sound(game, gam)
     write('SOUND.BIN', sound)
-    for i in kfgs:
+    for k, i in enumerate(kfgs, 1):
         whole, bare = map(signed, background(game, i))
         write(f'LOOP{i:03}.BIN', whole)
         if bare != whole:
             write(f'BARE{i:03}.BIN', bare)
-    print('What he says...', flush=True)
+        progress.show(k, len(kfgs), place_names[i])
+    progress.done(f'for {len(kfgs)} locations')
+    progress.step('Objects and menus')
     pointers = cursors(game)
     objects, object_data, figure, worn, dead = pack_objects(game, gam, opened, colours, pointers, arms)
     cursor_data, cursor_first, cursor_count = pack_cursors(pointers, colours)
@@ -2447,7 +2506,8 @@ def main():
     dog, dog_sets = pack_dog(game, gam, colours)
     if dog:
         write('DOG.BIN', dog)
-    print('Fighting...', flush=True)
+    progress.done(f'{len(objects)} objects')
+    progress.step('Weapons')
     foe_banks = arms_banks = 0
     foes = {}
     workers = min(os.cpu_count() or 1, 61)
@@ -2460,6 +2520,7 @@ def main():
 
     if objects:
         packed = {i: crew.submit(without_game, 'pack_weapon', *a, colours) for i, a in arms.items()}
+        spells = crew.submit(with_game, 'pack_book', gam, colours) if BOOK in objects else None
         rec = bytes(gam['table113'][EGG - 1])
         egg = game.read('AR\\' + world.name13(rec, 0)) if 39 in opened else None
         if egg:
@@ -2471,8 +2532,11 @@ def main():
                                        order if i == FARM else None, 0)
                 if i in FORMS:
                     fight[i + 128] = crew.submit(with_game, 'pack_foe', gam, i, opened[i], None, colours, None, 0, FORMS[i])
+        total, k = len(arms) + bool(egg) + bool(spells), 0
         for i, a in arms.items():
             data = done(packed[i])
+            k += 1
+            progress.show(k, total)
             write(f'ARMS{i:02}.BIN', data)
             arms_banks = max(arms_banks, -(-len(data) // BANK))
         assert max(arms) < EGG_FILE
@@ -2480,12 +2544,15 @@ def main():
             data = b'EG' + done(egg)[2:]
             write(f'ARMS{EGG_FILE}.BIN', data)
             arms_banks = max(arms_banks, -(-len(data) // BANK))
-        if BOOK in objects:
-            data = pack_book(game, gam, colours)
+        if spells:
+            data = done(spells)
             if data:
                 write(f'ARMS{objects.index(BOOK):02}.BIN', data)
                 arms_banks = max(arms_banks, -(-len(data) // BANK))
-        for i, kind in FOES.items():
+        progress.done(f'{total} to strike, throw or cast with')
+        progress.step('Characters')
+        for k, (i, kind) in enumerate(FOES.items(), 1):
+            progress.show(k, len(FOES), place_names.get(i, ''))
             if i in opened and (i not in DOG_PLACES or dog):
                 data = done(fight[i]) if i in fight else pack_foe(game, gam, i, opened[i], None, colours, None, foe_banks)
                 assert i in LENT or not LENT & {*foes}, 'they come last'
@@ -2496,20 +2563,30 @@ def main():
                         foe_banks = max(foe_banks, -(-len(foes[i + 128]) // BANK))
                     if i not in LENT:
                         foe_banks = max(foe_banks, -(-len(data) // BANK))
+    else:
+        progress.done('none: the files of the objects are missing')
+        progress.step('Characters')
+    progress.done(f'{sum(i < 128 for i in foes)} who can be fought' if foes else 'none')
+    progress.step('Faces and voices')
     doors, blocks_table, vids_table = [cryo.read_state_table(game.read('VARIABLE.' + n), size) for n, size in (('POR', 6), ('BLK', 5), ('VID', 3))]
     shown, sent, said, talkers = played(game, doors, blocks_table, vids_table, objects, kfgs)
     said[FARMER] = {*range(1, LINES + 1)}
     talkers[FARM] = {FARMER: 1}
     heads, head_banks = {}, 0
     talk = {who: crew.submit(with_game, 'pack_head', gam, colours, who, lines) for who, lines in said.items()}
-    for who in said:
+    voices = 0
+    for k, who in enumerate(said, 1):
         head = done(talk[who])
+        progress.show(k, len(said))
         if head:
             heads[who] = head[0]
             head_banks = max(head_banks, -(-len(head[0]) // BANK))
             for n, data in head[1].items():
                 write(f'T{who:03}S{n:03}.BIN', data)
+                voices += 1
     crew.shutdown()
+    progress.done(f'{len(heads)} who talk, {voices} lines')
+    progress.step('Films')
     talkers = {i: [w for w in t if w in heads] for i, t in talkers.items()}
     second = {i: t[1] for i, t in talkers.items() if len(t) > 1}
     for who, data in heads.items():          # (two who talk in one place are in one file)
@@ -2552,28 +2629,30 @@ def main():
             used = {c[1] for t in gld['tracks'] for c in t} if gld else ()
             jobs[file] = film_file, gld, {i: game.read('SD\\' + gld['names'][i - 1]) for i in used}, FILM_BANKS + (START_BANKS if n == START_FILM else REST_BANKS)
     sizes = []
-    with concurrent.futures.ProcessPoolExecutor(min(workers, 4)) as pool:        # (each takes a lot of memory)
+    with concurrent.futures.ProcessPoolExecutor(min(workers, 4), initializer=ignore_stop) as pool:        # (each takes a lot of memory)
         for k, (n, made) in enumerate(zip(jobs, pool.map(make_film, jobs.values())), 1):
             write(f'{n}.BIN', made[0])
             write(f'FILM{n[4:]}.SND', made[1][:FILM_BANKS * BANK])
             if len(made[1]) > FILM_BANKS * BANK:             # (main.c puts it where views were)
                 write(f'FILM{n[4:]}.SN2', made[1][FILM_BANKS * BANK:])
-            print(f'\rFilm {k} of {len(jobs)}', end='', flush=True)
-        print()
+            progress.show(k, len(jobs))
+        progress.done(f'{len(jobs)} films')
+        progress.step('The intro')
         intro = game.read('A4\\INTRO.HNM')
         title, voice = next(((t, v) for t, v in TITLES if game.find(f'A4\\{t}.HNM') is not None), (None, None))
         if intro and title:
-            print('The intro...', flush=True)
             with open(os.path.join(out, 'FILMS', f'FILM{INTRO_FILM}.BIN'), 'wb') as f:
                 f.writelines(intro_film([game.read(f'A4\\{title}.HNM'), intro],
-                                        [game.read(f'SD\\{voice}.VOC'), game.read(INTRO_MUSIC)], pool))
+                                        [game.read(f'SD\\{voice}.VOC'), game.read(INTRO_MUSIC)], pool, lambda k, n: progress.show(k, n, counted=False)))
             write(f'FILM{INTRO_FILM}.SND', b'')
+        progress.done('made' if intro and title else 'left out, as its files are missing')
+    progress.step('Locations')
     with concurrent.futures.ProcessPoolExecutor(workers, initializer=open_places, initargs=(kfgs, doors, blocks_table, vids_table, objects, (cow, LED_ITEM))) as pool:
         for v, made in zip(views, pool.map(view_file, views, chunksize=4)):
             write(f'PLACES/{v >> 8:03}/V{v & 255:03}.BIN', made)
             sizes.append(len(made))
-            print(f'\rView {len(sizes)} of {len(views)}', end='', flush=True)
-    print()
+            progress.show(len(sizes), len(views), place_names[v >> 8], True)
+    progress.done(f'{len(kfgs)} locations, {len(views)} views')
     sound_bank = 1
     loop_bank = sound_bank + -(-len(sound) // BANK)
     voice_bank = loop_bank + LOOP_BANKS
@@ -2600,7 +2679,7 @@ def main():
     first = head_bank + head_banks
     banks = -(-max(sizes) // BANK)
     slots = min(24, (256 - first) // banks)
-    print(f'({first} banks before the views, {banks} a view)')
+    detail(f'{first} banks before the views, {banks} a view, {slots} views in memory at a time')
     dog_slots = max(0, -(-(head_bank + -(-len(dog) // BANK) - first) // banks))      # he takes these too
     assert 3 * banks >= REST_BANKS
     assert slots - dog_slots >= 6, 'a view, its four neighbours and one to replace must fit'
@@ -2637,18 +2716,37 @@ def main():
         cursor_first=cursor_first, cursor_count=cursor_count, steps=len(steps),
         step_frame=[t[0] for t in steps], step_banks=[t[1] for t in steps], step_pages=[t[2] for t in steps],
         step_size=[t[3] for t in steps], sets=sets, table=[(b + 1 if b + 1 < foe_banks else b + 1 + first - object_bank, page) + f[:4] for (b, page), f in zip(at, frames)]))
-    put_program(out)
+    if not put_program(out):
+        progress.note(NO_PROGRAM)
     if os.path.exists(os.path.join(out, 'FARM.PRG')):
-        print('The program is LORE.PRG now: the FARM.PRG there is of an earlier version, and no longer works.')
+        progress.note('The program is LORE.PRG now: the FARM.PRG there is of an earlier version, and no longer works.')
     if HALL not in kfgs:
-        print('The castle is on the second CD: with --cd2 and where that is, it is made too.')
-    if game.missing:
-        print('Not there, so left out:', ', '.join(game.missing))
+        progress.note('The castle was left out, and its gate stays shut. It is on the second CD: with --cd2 and where that is, it is made too.')
+    detail('not there: ' + ', '.join(game.missing))
+    text = missing_note(game.missing, HALL in kfgs)
+    if text:
+        progress.note(text)
     if os.path.exists(os.path.join(out, 'SCENE.BIN')):
-        print('This folder also has the files of an earlier version, which had no folders: only LORE.PRG and SAVE1.BIN to SAVE4.BIN '
-              'are still needed of what is outside the folders ' + ', '.join(sorted({*FOLDERS.values(), 'SYSTEM', 'PLACES'})) + '.')
-    print(f'Done: {len(kfgs)} places, {len(views)} views, {slots} of them in memory at a time. It is all in {os.path.abspath(out)}')
+        progress.note('This folder also has the files of an earlier version, which had no folders: only LORE.PRG, LOREOPTS.BIN and SAVE1.BIN to SAVE4.BIN '
+                      'are still needed of what is outside the folders ' + ', '.join(sorted({*FOLDERS.values(), 'SYSTEM', 'PLACES'})) + '.')
+    progress.end([f'  {size_of(out) // 10 ** 6} MB in {os.path.abspath(out)}',
+                  '  Copy all that is in there to the SD card of the X16, and then:  LOAD "LORE.PRG"  and  RUN',
+                  '  It is made of your copy of the game: please do not share it.'])
 
+
+def run():
+    """main(), and if it goes wrong what that means."""
+    try:
+        main()
+    except concurrent.futures.process.BrokenProcessPool:
+        sys.exit('\nOne of the helpers was stopped, most likely because the computer ran out of memory. Close other programs and start again.')
+    except Exception as e:
+        if isinstance(e, OSError) and e.errno == errno.ENOSPC:
+            sys.exit('\nThe disk is full. Make room, and start again.')
+        print(flush=True)
+        traceback.print_exc()
+        sys.exit('\nThis is a fault in convert.py, or one of the files of the game is damaged. What was made so far is not complete.\n'
+                 'The lines above say where it happened: please send them along if you report it.')
 
 if __name__ == '__main__':
-    main()
+    run()

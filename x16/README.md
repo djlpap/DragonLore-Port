@@ -149,6 +149,23 @@ python3 convert.py /path/to/the/folder
 
 Without the second CD all is made but the castle, whose gate then stays shut.
 
+It says what it is doing in nine steps, each with how far it is and how long it took:
+
+| | |
+|---|---|
+| 1 Reading the game | the places, the farmer, what lies where |
+| 2 Sounds and music | what is heard in each place |
+| 3 Objects and menus | the satchel, the cursors, the menu |
+| 4 Weapons | how each looks in your hand, and the Spell Book |
+| 5 Characters | who can be fought |
+| 6 Faces and voices | who talks, and what they say |
+| 7 Films | |
+| 8 The intro | |
+| 9 Locations | each view of each place: by far the longest, with about how long is left |
+
+At the end it says where the result is, and what to do with it. If files of the game are missing, or something goes wrong, it says that too. Ctrl+C stops it; it begins
+from the start the next time. `--details` adds sizes and counts for who works on this (`progress.py` has all of that).
+
 When only the program and its menu have changed, `--menu` puts the new ones into what you made before, in a few seconds:
 
 ```bash
