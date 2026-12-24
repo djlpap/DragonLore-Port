@@ -15,7 +15,7 @@
         .export _SoundOn, _SoundOff, _StepSound, _HookIrq, _UnhookIrq, _StepLeft
         .export _ringFrom, _ringEnd, _filmLayer
         .export _LoopReset, _LoopAdd, _LoopFill
-        .export _filmOn, _filmWait, _filmDue, _filmShown, _filmLoaded, _filmMaps, _filmTiles
+        .export _filmEach, _filmOn, _filmWait, _filmDue, _filmShown, _filmLoaded, _filmMaps, _filmTiles
         .export _MouseOn, _MouseNow, _CursorPicture, _pointer, _mouseX, _mouseY, _mouseHit
         .import _srcBank
         .export _loopBank, _stepBank, _stepPage, _stepBlocks, _tableBank, _tablePage
@@ -82,6 +82,9 @@ _filmLoaded: .res 1         ; and are in VRAM, in turn in 4 places:
 _filmMaps:   .res 4         ; L0_MAP for each
 _filmTiles:  .res 4         ; and L0_TILE
 table:       .res 256       ; every sample at the step's volume
+
+        .data
+_filmEach:  .byte 4            ; screen frames a picture is shown: 15 a second
 
         .code
 
@@ -402,7 +405,7 @@ screen: jsr Mouse
         beq notMine
         dec _filmWait
         bne :+
-        lda #4              ; 15 a second
+        lda _filmEach
         sta _filmWait
         inc _filmDue
 :       lda _filmDue        ; (they go round after 255)

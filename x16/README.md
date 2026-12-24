@@ -9,6 +9,10 @@ where he does there, at his work beside the cabin's door, and you see him from w
 
 You hear him, louder the nearer he is, over each place's own animals, background and music.
 
+It begins as the PC game does: the logos of Cryo and Mindscape, the title and the intro with its music and what is said over it, and then the game's own menu.
+There you can see the intro again, start (with the film the PC has before a new game), load one of four saved games, set the options, and quit.
+The menu in the game has go on, load, save, options, restart and quit. The options are sound, music, speech and subtitles, and are remembered.
+
 It is played with the mouse, as the PC game is, or with keys. The cursor is the game's little dragon, and shows what a
 click would do: turn, go on, step back, take, talk, open the satchel.
 
@@ -30,7 +34,7 @@ comes along beside you, wherever you go. In the pasture tie her to the tree with
 Then the farmer has more to say, and two things to give you, which you find in your satchel. One of them is for
 the dog on the farm road.
 
-What can be worn you can put on, and the game can be saved: Esc, or the right button in the top left corner.
+What can be worn you can put on, and the game can be saved, in the menu: Esc, or the right button in the top left corner.
 
 In the burial chamber lies the key to the catacombs' gate, and there a skeleton goes his round. Open the gate with it in your hand and he comes for you.
 Further in are a lever, what it sets going, and a second key.
@@ -97,10 +101,10 @@ the battlements (`NIV2`, `NI22`), the mage's room (`MAGE`), the high walls (`NIV
 The stuffed eagle's chest takes four metal balls, once a burning twig has shown where, and what is in it fishes for the mage's key. The mage wants a sword, a shield and a crossbow. And there is an egg, which you carry before you once you have it.
 
 Then comes the trial. The judge calls all whom you have met, those you have wronged aren't there to speak, and each is for you or against you by what you did for him and by how wise or violent you have been. Enough of them, and you see the game's end; too few, and that is another one.
-After either you are at the menu again. So it can be played from the farm to the end.
+After either you are at the main menu again. So it can be played from the farm to the end.
 
 And you can fight. Put a sword on your right hand and it is there before you: the right button strikes, or A. The farmer, both dogs, the
-skeleton, the giant and all whom you meet after that fight back, by the PC game's rules, and who dies stays where he fell. Click him when `TAKE` shows, and you search him as in the PC game: he lies at the top left, beneath him is what he had, and to the right your satchel. Take what you want, or leave him something. You can die too: then there is the menu, with the games you saved.
+skeleton, the giant and all whom you meet after that fight back, by the PC game's rules, and who dies stays where he fell. Click him when `TAKE` shows, and you search him as in the PC game: he lies at the top left, beneath him is what he had, and to the right your satchel. Take what you want, or leave him something. You can die too: then there is the main menu, and the games you saved.
 
 Three things have room for four others: the bag that one of the two Dragon Knights by the lake has, the gold chest, and the chalice. In the satchel, right-click one of them (or press O) and it is open at the left, as
 the PC game shows it: take out what is in it, or put something in. The right button closes it. The chalice you have to open, or you can't finish the game.
@@ -108,7 +112,7 @@ the PC game shows it: take out what is in it, or put something in. The right but
 Among the toadstools, use a flower from the garden on yourself and you are as small as an insect: there is another world down there (`CHA2`, `ESKA`, `ESKO`, `ROOM`, `ES2A`, `ES2O`, `ROO2`), with someone who has a page for the book.
 A green potion makes you grow again.
 
-That is the whole game: all 122 places. There is no putting things down, which is why the satchel has the second page. It has been played from the farm to both its ends, in the emulator, by a program that has nothing but the mouse. It has been It has been
+That is the whole game: all 122 places. There is no putting things down, which is why the satchel has the second page. It has been played from the farm to both its ends, in the emulator, by a program that has nothing but the mouse. It has been
 run on a real machine (before it had sound) as well as in the emulator, x16emu; the figures below are the
 emulator's, and the real one's loading and speed agreed with them.
 
@@ -141,21 +145,22 @@ Without the second CD all is made but the castle, whose gate then stays shut.
 It takes a CD's drive or folder, an image of it (`.iso` or `.bin`), the file `DRAGON1` or `DRAGON2` that is on it, or a folder
 of files you took out of those. A second argument says where the result goes, `build` if there is none.
 
-`build` then has all of it, about 600 MB:
+`build` then has all of it, about 640 MB:
 
 | | |
 |---|---|
 | `LORE.PRG` | the program: what you start |
-| `SAVE1.BIN` to `SAVE4.BIN` | the games you save, once there are any |
-| `SYSTEM` | the rest of the program (`FIGHT.BIN`, `RULES.BIN`, `SEEN.BIN`, `OVER.BIN`, `OLD.BIN`), and what there is one of |
+| `SAVE1.BIN` to `SAVE4.BIN`, `OPTIONS.BIN` | the games you save and the options you change, once there are any |
+| `SYSTEM` | the rest of the program (`FIGHT.BIN`, `RULES.BIN`, `SEEN.BIN`, `OVER.BIN`, `OLD.BIN`, `TITLE.BIN`), and what there is one of |
 | `PLACES` | a folder for each place, by the game's number, with a file for each view and its name for the menu |
 | `PEOPLE` | who can be fought, who talks, and how they lie there |
 | `SPEECH` | what is said, a file for each line |
+| `MENU` | the menu's buttons |
 | `FILMS`, `SOUNDS`, `THINGS` | the films, what is heard in each place, and what you can wear and strike with |
 
 An earlier version had all its files side by side. Start with an empty folder, and copy only your `SAVE` files over: they are still good.
 
-`LORE.PRG` and the five in `SYSTEM` have nothing of the game in them and can be passed on, as can the rest of this repository. **The other files are made of
+`LORE.PRG` and those six in `SYSTEM` have nothing of the game in them and can be passed on, as can the rest of this repository. **The other files are made of
 the game's pictures, sounds and words: keep them to yourself.** Whoever wants them can make them from their own CD.
 
 Five pictures are damaged on the CD. One lacks its first bytes, a stone by the mountain road, and shows a black hole. In the others 16 bytes are, and they have a stripe: one behind the door that a spell opens, two in the tree house and one on the way to the castle.
@@ -164,7 +169,7 @@ Five pictures are damaged on the CD. One lacks its first bytes, a stone by the m
 If some of the game's files are missing `convert.py` names them and leaves out what needs them: sounds are silent, a
 door without its film is a cut, a place that isn't there can't be gone to, and the farmer doesn't talk unless all he needs is there.
 
-To change the program you also need [cc65](https://github.com/cc65/cc65): `make` builds those six, and
+To change the program you also need [cc65](https://github.com/cc65/cc65): `make` builds those seven, and
 `make GAME=/path/to/the/CD` all of it.
 
 ## Running
@@ -175,7 +180,7 @@ Copy what is in `build` to a directory of the SD card, or start it there in the 
 x16emu -ram 2048 -fsroot . -prg LORE.PRG -run
 ```
 
-From an SD card it takes about 11 seconds to load.
+From an SD card it takes some seconds to load. Then a click, or space, skips each of the logos and the intro.
 
 | Mouse | |
 |---|---|
@@ -196,8 +201,8 @@ The cursor is there from when the mouse first moves till you press a key.
 | A | strike, with a swing that reaches him if there is one |
 | Tab | the arrow to the next thing |
 | I | the satchel: arrows to move (left of the first column is you), G to take in your hand or put back, E to put on what you hold, I to close it |
-| Esc or M | the menu: save, load, quit |
-| space | the farmer stops, or goes on; ends a film, or what he is saying |
+| Esc or M | the menu. In it: up and down, return to choose, Esc goes back |
+| space | the farmer stops, or goes on; ends a film, or what he is saying; chooses in the menu |
 | F | as fast as it goes, instead of the game's 25 steps a second |
 | S | sound off, or on |
 | H | hide the counter |
@@ -324,6 +329,13 @@ The menu has four, `SAVE1.BIN` to `SAVE4.BIN`, next to `LORE.PRG`: 1.1 KB each w
 wear, how you are, and the state of the whole game's world. They go by the game's own numbers, so they stay good when places are added. Those of
 earlier versions (54 and 82 bytes) can still be loaded: `OLD.BIN` turns them into this. They are not the PC game's. After
 saving the file is read again, and if it isn't right the menu says `Not saved`. `convert.py` leaves them alone.
+The bottom of the menu says where the one under the cursor was saved.
+
+## The menu
+
+The picture is a view's file, in `PLACES/000`, with ten of its twelve palettes. The buttons are sprites with the other two: one for those that aren't chosen, one for the one that is.
+On the PC they are part of the picture, mixed with it when dim; here each keeps the colours it had there. The code (`TITLE.BIN`) is read from the card to where `OVER.BIN` goes, each time.
+With the music off a place has a second file of what is heard there (`BARE*.BIN`), if it has music.
 
 ## The cow
 
@@ -393,6 +405,10 @@ as soon as the film ends.
 A film's sound has 12 banks, 8.9 seconds. Twenty-eight films are longer: the one when you die (`MORT01`) has 25.7 seconds, and the ending's music 75. The rest of their sound is a file of its own (`.SN2`)
 and goes where three of the views were (nine for the ending), which are read again after it. When the background's 9 seconds in RAM run low on the way, more is read whenever the film is three pictures ahead.
 
+The intro lasts 2 minutes and 36 seconds, too long for that: the card can't read two files so long as fast as they are wanted. So its sound is in the film's file, 512 or 1024 bytes after each picture, and goes into
+the ring the background has at other times. To have time for it there are 12 pictures a second instead of 15. In the emulator none was late, and sound and picture were together to the end.
+It has 35 scenes that look nothing like each other, so each has 6 palettes of its own: they come before its first picture and go where the scene before the last had its.
+
 ## Talking
 
 Whoever talks has a file for his head, by his number in the game (`HEAD001.BIN` is the farmer), and one for each line (`T001S001.BIN`). Which lines there are,
@@ -426,10 +442,10 @@ The views fill whatever RAM is left. In the time left over between his steps the
 go to next, then the ones next to those. Six are enough to turn without waiting, so there
 is room for what the farmer needs and, where he isn't, for another character by turns.
 
-The program itself has the 38 KB below VERA's registers, which it nearly fills. What is seldom needed, 4 KB with the
-satchel and the menu (`OVER.BIN`), is kept in a RAM bank and copied to $0900 when it is, where the tables for drawing the farmer
+The program itself has the 38 KB below VERA's registers, which it nearly fills. What is seldom needed, 3 KB with the
+satchel (`OVER.BIN`), is kept in a RAM bank and copied to $0900 when it is, where the tables for drawing the farmer
 are the rest of the time (`farm.cfg`, and `OverIn()` in `main.c`). It can't run in its bank, because it needs others.
-What gets everything ready at the start is there first, and gone after that.
+What gets everything ready at the start is there first, and gone after that, and the menu (`TITLE.BIN`) while you are in it.
 
 ## What it costs
 

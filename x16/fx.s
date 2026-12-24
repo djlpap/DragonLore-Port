@@ -8,7 +8,7 @@
         .import _sprites
         .export _ArmsFrame, _HeadFrame, _headMap, _headMapHi, _headTileBank, _headTiles
         .import _headFirst, _headCount
-        .export _StreamFrame, _KeyWaiting, _FilmMap, _filmLeft, _filmTo
+        .export _StreamFrame, _StreamRam, _KeyWaiting, _FilmMap, _filmLeft, _filmTo
         .export _Stamp, _StampTables
         .export _CopySprites, _CopyFrame, _CopyMap, _CopyPalettes, _setPage
 
@@ -39,6 +39,7 @@ _groups:   .res 1           ; pixels a row / 4
 _upTiles:  .res 1
 jump:      .res 2
 number:    .res 1
+fixed:     .res 1
 left:      .res 1
 page:      .res 1
 
@@ -590,7 +591,12 @@ _CopySprites:               ; A bytes of sprites[] to where ADDR0 points
 ; ---------------------------------------------------------------------------
 ; A film's frame, filmLeft bytes from the open file straight to where ADDR0 points:
 ; MACPTR can put them all in one place, VERA's port. A: 0 if they didn't all come.
+_StreamRam:                 ; or to chunkTo, where it goes on
+        clc
+        bcc :+
 _StreamFrame:
+        sec
+:       ror fixed
 @more:  ldx _filmLeft
         lda _filmLeft+1
         beq @last           ; ask for exactly what's left
@@ -601,12 +607,27 @@ _StreamFrame:
 @last:  txa
         ldx #<DATA0
         ldy #>DATA0
+        bit fixed
         sec
-        jsr $FF44           ; MACPTR
+        bmi :+
+        ldx _chunkTo
+        ldy _chunkTo+1
+        clc
+:       jsr $FF44           ; MACPTR
         bcs @bad
         stx number
         sty left
         txa
+        bit fixed
+        bmi :+
+        clc
+        adc _chunkTo
+        sta _chunkTo
+        tya
+        adc _chunkTo+1
+        sta _chunkTo+1
+        txa
+:
         ora left
         beq @bad
         sec

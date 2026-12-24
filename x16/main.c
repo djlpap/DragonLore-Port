@@ -69,7 +69,7 @@
 #define L0_TILE    0x9F2F
 
 /* ---- What convert.py's SCENE.BIN says of all the other files. scene() there has the same. */
-#define VERSION     22
+#define VERSION     23
 #define MAX_FRAMES  90
 #define MAX_HEADS   45
 #define MAX_SLOTS   24
@@ -91,6 +91,10 @@
 #define LOST_FILM   214          /* the trial's, */
 #define END_FILM    6            /* and the end's: convert.py has them too */
 #define LAST_FILM   211
+#define FIRST_LOGO  251          /* what there is before the menu: this, the next, */
+#define INTRO_FILM  253
+#define TITLE_VIEW  1            /* the menu's picture, as if there were a place 0 */
+#define START_FILM  111          /* and a new game's */
 
 typedef struct {                 /* how to draw someone's frames */
     uint8_t sets[8][16];
@@ -248,6 +252,7 @@ void StepSound(void);
 void HookIrq(void);
 void UnhookIrq(void);
 uint8_t StreamFrame(void);
+uint8_t StreamRam(void);
 uint8_t KeyWaiting(void);
 void FilmMap(void);
 void HeadFrame(void);
@@ -264,7 +269,7 @@ void LoopReset(void);
 void __fastcall__ LoopAdd(uint8_t blocks);
 uint16_t LoopFill(void);
 extern uint8_t loopBank, stepBank, stepPage, tableBank, tablePage;
-extern uint8_t filmOn, filmWait, filmMaps[4], filmTiles[4];
+extern uint8_t filmEach, filmOn, filmWait, filmMaps[4], filmTiles[4];
 extern volatile uint8_t filmDue, filmShown, filmLoaded;
 extern uint16_t filmLeft, filmTo, stepBlocks;
 extern uint8_t upBank, upPage, dstLo, dstMid, dstHi, srcBank, stride, width, setPage;
@@ -398,6 +403,11 @@ static uint8_t set;              /* the set being drawn */
 static uint16_t setEnd;
 static uint8_t top = 200, topShown = 200;    /* his first row */
 static uint8_t paused, flatOut, hud = 1, sound = 1;
+static struct {                  /* OPTIONS.BIN: what you turned off in the menu */
+    uint16_t at;                 /* (the KERNAL puts it there) */
+    uint8_t off;
+} options;
+enum { NO_SOUND = 1, NO_MUSIC = 2, NO_SPEECH = 4, NO_WORDS = 8 };
 static uint8_t fps;
 static uint8_t canTalk;          /* 1: he is near enough to talk, 2: to be given what you hold, 3: there is something here to use it on, 4: you can use it yourself, 5: he is dead, and has something */
 static uint8_t isNear;           /* what it is to be */
@@ -882,15 +892,34 @@ static uint8_t loopOpen;         /* 0: not, 1: just opened, 2: read from, 3: the
 static uint8_t loopTo;           /* where the next goes: a 512th of */
 static uint8_t loopToBank;       /* this bank */
 
+static uint8_t noBare;           /* it has no music: no BARE*.BIN, which is LOOP*.BIN without */
+
 static void OpenLoop(void)
 {
     static char name[] = "sounds/loop000.bin";
 
+    if(options.off & NO_SOUND) {
+        loopOpen = 3;
+        return;
+    }
+    memcpy(name + 7, options.off & NO_MUSIC && !noBare ? "bare" : "loop", 4);
     Digits(name + 11, PLACE(shown));
     cbm_k_setlfs(3, 8, 3);
     cbm_k_setnam(name);
     cbm_k_open();
     loopOpen = 1;
+}
+
+/* So many more 128s of it are there. */
+static void Looped(uint8_t n)
+{
+    loopTo += n;
+    if(loopTo >= 64) {
+        loopTo = 0;
+        if(++loopToBank == LOOP_BANKS)
+            loopToBank = 0;
+    }
+    LoopAdd(n);
 }
 
 /* Read 512 bytes more of it, if there is room. */
@@ -918,19 +947,15 @@ static void MoreLoop(void)
         cbm_k_clrch();
         if(end || !n) {
             cbm_k_close(3);
+            if(!n && loopOpen == 1 && options.off & NO_MUSIC && !noBare)
+                noBare = loopOpen = 2;       /* (the other, then) */
             loopOpen = n || loopOpen == 2 ? 0 : 3;
         } else {
             loopOpen = 2;
         }
     }
     chunkTo = keep;
-    loopTo += n >> 7;
-    if(loopTo >= 64) {
-        loopTo = 0;
-        if(++loopToBank == LOOP_BANKS)
-            loopToBank = 0;
-    }
-    LoopAdd(n >> 7);
+    Looped(n >> 7);
 }
 
 static void NoLoop(void)
@@ -948,7 +973,7 @@ static void NewLoop(void)
     uint8_t i;
 
     NoLoop();
-    loopOpen = 0;
+    loopOpen = noBare = 0;
     for(i = 0; i < 24; i++)      /* a second */
         MoreLoop();
 }
@@ -1307,10 +1332,30 @@ static void Record(void)
     InRules(Useful);
 }
 
+/* The picture in that slot goes to VERA, where it isn't seen yet: ShowPicture() does that. */
+static void ToScreen(uint8_t slot)
+{
+    uint8_t first = scene.slotBank + slot * scene.slotBanks;
+
+    ArmsOff();
+    VramAt(0, picture ? 0 : 0x9000);
+    upBank = first;              /* 500 x 64 bytes */
+    upPage = 0;
+    upTiles = 0;
+    Upload();
+    upBank += 2;
+    upTiles = 244;
+    Upload();
+    srcBank = first + RECORD_BANK;
+    srcPtr = (uint8_t *)0xA000;
+    VramAt(!picture, picture ? 0x8000 : 0x1000);
+    CopyMap();
+    moved = first + RECORD_BANK;
+}
+
 /* Make view `v` ready in VERA's other picture. The next Swap shows it. */
 static void GoTo(uint16_t v)
 {
-    uint8_t first;
     uint8_t slot = SlotOf(v);
     clock_t since;
 
@@ -1334,23 +1379,9 @@ static void GoTo(uint16_t v)
     shown = v;
     slotUsed[slot] = ++uses;
 
-    first = scene.slotBank + slot * scene.slotBanks;
-    ArmsOff();
-    VramAt(0, picture ? 0 : 0x9000);
-    upBank = first;              /* 500 x 64 bytes */
-    upPage = 0;
-    upTiles = 0;
-    Upload();
-    upBank += 2;
-    upTiles = 244;
-    Upload();
-    srcBank = first + RECORD_BANK;
-    srcPtr = (uint8_t *)0xA000;
-    VramAt(!picture, picture ? 0x8000 : 0x1000);
-    CopyMap();
+    ToScreen(slot);
     Record();
-    Things(first);
-    moved = first + RECORD_BANK;
+    Things(moved - RECORD_BANK);
     settled = 0;
     MakeWants();
     if((loading && !Wanted(loading)) || (filmReading && filmReading != view.films[AHEAD]))
@@ -2110,6 +2141,18 @@ static void FilmMaps(void)
 static uint8_t films[4], filmsIn;            /* those to be shown */
 static uint8_t under;            /* the Spell Book's page beneath the one that turns, or 0 */
 
+/* What is heard with the intro is in its file, between the pictures, as the card has no time for two so long: n x 512 bytes. */
+static void WithIt(uint8_t n)
+{
+    for(; n; --n) {
+        POKE(BANK_REG, scene.loopBank + loopToBank);
+        chunkTo = (uint8_t *)(0xA000 + ((uint16_t)loopTo << 7));
+        filmLeft = 512;
+        StreamRam();
+        Looped(4);
+    }
+}
+
 static void Film(void)           /* the first, and what follows it. Space ends one */
 {
     static char name[] = "films/film000.bin";
@@ -2118,6 +2161,8 @@ static void Film(void)           /* the first, and what follows it. Space ends o
     uint8_t n;
     uint8_t second = 0;
     uint16_t at;
+    uint8_t beat = 0;
+    uint16_t *next;              /* the scene after this one: its colours are before its first picture */
 
 again:
     if(!filmsIn) {
@@ -2138,7 +2183,7 @@ again:
                 MoreLoop();
         }
         if(filmBlocks == FILM_BANKS * 64) {
-            restSlots = n == END_FILM ? END_REST / scene.slotBanks + 1 : 3;
+            restSlots = n == END_FILM ? END_REST / scene.slotBanks + 1 : n == START_FILM ? 4 : 3;
             for(k = scene.slots - REST_SLOTS; (uint8_t)(SlotOf(shown) - k) < REST_SLOTS; --k)
                 ;
             for(r = 0; r < REST_SLOTS; r++)
@@ -2177,6 +2222,12 @@ again:
     InSeen(FilmMaps);
 
     filmShown = filmLoaded = 0;
+    next = (uint16_t *)(0xA400 + 386);
+    if(n == INTRO_FILM) {
+        filmEach = 5;
+        NoLoop();
+        WithIt(48);              /* 2.2 seconds */
+    }
     for(i = 0; i < count; i++) {
         while(filmOn && (uint8_t)((uint8_t)i - filmShown) > 2)  /* 3 ahead of the one on the screen */
             if(LoopFill() < 128) {               /* (a long one: the loop would run out) */
@@ -2186,6 +2237,13 @@ again:
                 cbm_k_chkin(2);
                 POKE(BANK_REG, r);
             }
+        POKE(BANK_REG, scene.filmBank);
+        if(i && i == *next) {    /* (the one still shown has the other six) */
+            VramAt(1, (uint16_t)next & 2 ? 0xFA00 + 160 * 2 : 0xFA00 + 64 * 2);
+            filmLeft = 192;
+            StreamFrame();
+            ++next;
+        }
         at = FILM_AT + ((uint8_t)i & 3) * 0x2000u;
         VramAt(1, at);
         filmLeft = FRAME;
@@ -2195,6 +2253,11 @@ again:
         filmTo = FILM_MAPS + ((uint8_t)i & 3) * 0x400u;
         FilmMap();
         filmLoaded = i + 1;
+        if(n == INTRO_FILM) {
+            if(++beat == 11)
+                beat = 0;
+            WithIt(beat == 5 || !beat ? 1 : 2);
+        }
         if(i == 2) {             /* enough in hand: begin */
             waitvsync();
             srcBank = scene.filmBank;
@@ -2210,9 +2273,11 @@ again:
             Waiting(0);
             filmLayer = 0;
             filmShown = filmDue = 1;
-            filmWait = 4;
+            filmWait = filmEach;
             filmOn = 1;
-            if(sound && filmBlocks) {
+            if(n == INTRO_FILM && sound && !(options.off & NO_SOUND))
+                SoundOn();
+            if(sound && filmBlocks && !(options.off & NO_SOUND)) {
                 tablePage = 0xBF;
                 stepBank = filmFrom;
                 stepPage = 0xA0;
@@ -2229,6 +2294,7 @@ again:
     cbm_k_close(2);
     waitvsync();
     filmOn = 0;
+    filmEach = 4;
     stepBlocks = 0;
     StepSound();
     if(ringEnd)
@@ -2244,7 +2310,8 @@ end:
     POKE(DC_HSCALE, 64);
     POKE(DC_VSCALE, 64);
     POKE(DC_VIDEO, PEEK(DC_VIDEO) | 0x10);
-    AllHud();
+    if(shown != TITLE_VIEW)
+        AllHud();
 }
 
 /* ---- Talking to him. */
@@ -2424,7 +2491,7 @@ static void Say(uint8_t line, uint8_t first)
     if(!StreamFrame())
         goto end;
     voiceRead = 0;
-    if(!sound)
+    if(!sound || options.off & NO_SPEECH)
         voiceSize = 0;
     stepBlocks = 0;
     StepSound();
@@ -2463,7 +2530,7 @@ static void Say(uint8_t line, uint8_t first)
             }
             POKE(L1_MAP, filmMaps[b]);
             POKE(L1_TILE, filmTiles[b]);
-            Words(1);
+            Words(!(options.off & NO_WORDS));
             POKE(DC_VIDEO, PEEK(DC_VIDEO) | 0x20);
             filmLayer = 7;
             filmShown = filmDue = k + 1;
@@ -2888,7 +2955,6 @@ static uint8_t Satchel(void)     /* (its corner, or the right button, closes it 
 
 /* ---- Saved games: SAVE1.BIN to SAVE4.BIN on the card, each what `game` was and WORLD.BIN's `truth`, and the menu for them. */
 #define SAVES_AT 0xA600u         /* in FILM_BANK: one, to look at */
-static uint8_t dead;             /* the menu is there because of that */
 static char saveName[] = "@:save1.bin";      /* (@: in place of the one before) */
 
 static void Fresh(void)          /* you, as you begin, and the world */
@@ -2900,6 +2966,93 @@ static void Fresh(void)          /* you, as you begin, and the world */
     game.version = SAVE_VERSION;
     game.life = game.maxLife = game.skill = game.maxSkill = 64;
     game.seed = 25656;
+}
+
+static void NewGame(void)
+{
+    casting = 0;
+    Fresh();
+    shown = START_VIEW;
+}
+
+/* ---- The menu, as the PC game has it, and what there is to see before it. This is in TITLE.BIN, which is read to where OVER is when it
+ * is needed. The menu's picture is a view's file, PLACES/000/V001.BIN, with two of VERA's palettes left for the buttons: BTN*.BIN,
+ * by MENU0001.HNM's number, 3 sprites of 64 x 32 that aren't chosen and 3 that are. */
+#pragma code-name(push, "TITLE")
+#pragma rodata-name(push, "TITLE")
+enum { AT_START, IN_GAME, AT_DEATH };        /* where you come from */
+enum { MAIN_PAGE, LOAD_PAGE, SAVE_PAGE, GAME_PAGE, OPTIONS_PAGE };
+enum { GO_ON, STOP, LOADED, BEGIN };         /* what you choose */
+#define ROWS 6
+#define ROW_SIZE 6144u
+#define NAME_AT 0xB000u          /* $1B000: a game's place's name */
+#define NAME_SPRITE (SATCHEL_SPRITES + 3 * ROWS)
+
+static uint8_t buttons[ROWS];                /* that are there */
+static const uint8_t rowY[ROWS] = {44, 69, 93, 118, 142, 166};
+
+static void Button(uint8_t row, uint8_t bright)
+{
+    uint8_t k;
+    uint16_t at = SETS_AT + row * ROW_SIZE;
+
+    if(bright)
+        at += ROW_SIZE / 2;
+    for(k = 0; k < 3; k++) {
+        Sprite(SATCHEL_SPRITES + row * 3 + k, BLOCK(1, at), 64 + k * 64, rowY[row], bright ? 0xBF : 0xBE, buttons[row]);
+        at += 1024;
+    }
+}
+
+static void PlaceName(uint8_t place)              /* 0: none, 255: it could not be saved */
+{
+    static char name[] = "places/000/name.bin";
+    uint8_t k;
+
+    if(place == 255) {
+        LoadOur("menu.bin", 3, NAME_AT);
+    } else if(place) {
+        Digits(name + 7, place);
+        Load(name, 3, NAME_AT);
+    }
+    for(k = 0; k < 2; k++)
+        Sprite(NAME_SPRITE + k, BLOCK(1, NAME_AT) + k * 16, 4 + k * 64, 183, 0x70, place);
+}
+
+static void Title(void)          /* its picture, for ShowPicture() */
+{
+    StopLoad();
+    if(SlotOf(TITLE_VIEW) == 0xFF) {
+        StartLoad(TITLE_VIEW);
+        while(loading) {
+            LoadMore();
+            if(LoopFill() < 128)
+                MoreLoop();
+        }
+    }
+    ToScreen(SlotOf(TITLE_VIEW));
+}
+
+static void Clear(void)
+{
+    NoFarmer();
+    HideSprites(CURSOR, HUD + HUD_SPRITES);
+    HideSprites(SATCHEL_SPRITES, NAME_SPRITE + 2);
+    Waiting(0);
+}
+
+static void Intro(uint8_t from)
+{
+    Clear();
+    shown = TITLE_VIEW;
+    SoundOff();                  /* (till its first picture is there) */
+    for(filmsIn = 0; from <= INTRO_FILM; from++)
+        films[filmsIn++] = from;
+    Film();
+    NoLoop();
+    if(sound)
+        SoundOn();
+    shown = START_VIEW;
 }
 
 /* Where game i was saved, its first part in `rule`. 0: there is none. */
@@ -2935,65 +3088,82 @@ static uint8_t WriteGame(uint8_t i)          /* 0: it isn't there when read agai
     return act;
 }
 
-enum { SAVE_WORD = 4, LOAD_WORD, BACK_WORD, QUIT_WORD, EMPTY_WORD, FAILED_WORD, DEAD_WORD, PLACE_WORDS };      /* of MENU.BIN, 1 KB each; after them the four games' places */
-#define ROWS_AT 28
-
-static void Word(uint8_t n, uint8_t word, uint16_t x, uint8_t y, uint8_t bright)
+static uint8_t Menu(uint8_t from)
 {
-    Sprite(SATCHEL_SPRITES + n, BLOCK(1, SETS_AT) + word * 32, x, y, 0x70 | !bright, 1);
-}
-
-static void Where(uint8_t i, uint8_t word)   /* what is said of game i */
-{
-    Word(8 + i * 2, word, 80, ROWS_AT + i * 32, 0);
-    Sprite(SATCHEL_SPRITES + 9 + i * 2, BLOCK(1, SETS_AT) + word * 32 + 16, 144, ROWS_AT + i * 32, 0x71, 1);
-}
-
-#pragma code-name(push, "OVER")
-#pragma rodata-name(push, "OVER")
-
-static uint8_t PlaceWord(uint8_t i, uint8_t place)     /* game i's place's name, read into its room */
-{
-    static char name[] = "places/000/name.bin";
-
-    Digits(name + 7, place);
-    i += PLACE_WORDS;
-    Load(name, 3, SETS_AT + i * 1024u);
-    return i;
-}
-
-/* What you choose: 0 to go on, 1 to stop, 2 the game in `rule`. */
-static uint8_t Menu(void)
-{
-    static uint8_t at = 8;       /* a row's save and load, and so on; then back, quit */
-    uint8_t i, k, key, result;
+    static const uint8_t pages[5][ROWS] = {{0, 1, 5, 9, 13, 17}, {0, 41, 45, 49, 53, 37}, {0, 41, 45, 49, 53, 37},
+                                           {57, 61, 65, 69, 73, 17}, {0, 77, 81, 85, 89, 37}};
+    static char name[] = "menu/btn000.bin";
+    static uint8_t places[4];
+    uint8_t home = from == IN_GAME ? GAME_PAGE : MAIN_PAGE;
+    uint8_t page = home;
+    uint8_t last = home;
     uint8_t hand = held;
+    uint8_t at = 0;
+    uint8_t i, k, key;
 
-    Grey();
-    LoadOur("menu.bin", 3, SETS_AT);
-    VramAt(1, 0xFA00 + 17 * 2);  /* colours 17-19, which nobody needs now: the words that aren't chosen */
-    for(i = 0; i < 3; i++) {
-        POKE(VERA_DATA0, i == 2 ? 0xBB : 0);
-        POKE(VERA_DATA0, i == 2 ? 0x0B : 0);
+    if(from != IN_GAME) {
+        NoLoop();                /* (nothing of the place is heard with it) */
+        if(theEnd == 2)          /* (its music needs nearly all of the views' room) */
+            for(firstSlot = scene.slots; firstSlot; )
+                slotView[--firstSlot] = 0;
+        shown = TITLE_VIEW;      /* (this one a long film leaves alone) */
     }
-    for(i = 0; i < 4; i++) {
-        Word(16 + i, i, 16, ROWS_AT + i * 32, 0);
-        key = ReadGame(i);
-        Where(i, key ? PlaceWord(i, key) : EMPTY_WORD);
+    Title();
+    if(from == AT_START) {
+        Intro(FIRST_LOGO);
+    } else if(from == AT_DEATH) {
+        films[0] = theEnd == 2 ? END_FILM : theEnd ? LOST_FILM : DEATH_FILM;
+        films[1] = LAST_FILM;
+        filmsIn = theEnd == 2 ? 2 : 1;
+        Film();
+        filmHeard = theEnd = 0;
+        NewGame();
+        hand = 0;
     }
-    if(dead) {
-        Word(22, DEAD_WORD, 126, 8, 1);
-        Sprite(SATCHEL_SPRITES + 23, BLOCK(1, SETS_AT) + DEAD_WORD * 32 + 16, 190, 8, 0x70, 1);
+again:
+    Clear();
+    memset(buttons, 0, ROWS);    /* (a film has been there) */
+    if(moved) {
+        ShowPicture();
+        POKE(DC_VIDEO, PEEK(DC_VIDEO) | 0x10);
     }
-    k = 0xFF;
-    held = 0;                    /* (what you hold would be in the way) */
+    canTalk = held = 0;          /* (what you hold would be in the way) */
     Held();
+same:
+    if(last != page)
+        at = 0;                  /* (its first row) */
+    last = page;
+    for(i = 0; i < ROWS; i++) {
+        k = pages[page][i];
+        if(i && i < 5) {
+            if(page == OPTIONS_PAGE && options.off & 1 << (i - 1))
+                k += 16;
+            if(page == LOAD_PAGE || page == SAVE_PAGE) {
+                places[i - 1] = ReadGame(i - 1);
+                if(!places[i - 1])
+                    k -= 20;
+            }
+        }
+        if(k && k != buttons[i]) {
+            buttons[i] = 0;
+            Button(i, 0);
+            Digits(name + 8, k);
+            Load(name, 3, SETS_AT + i * ROW_SIZE);
+        }
+        buttons[i] = k;
+        Button(i, 0);
+    }
+    if(!buttons[at])
+        at = 1;
+    k = 0xFF;
     for(;;) {
-        if(k != at)
-            for(i = 0; i < 10; i++)
-                Word(i < 8 ? i : i + 12, i < 8 ? SAVE_WORD + (i & 1) : BACK_WORD + (i & 1), i & 1 ? 268 : 216,
-                     ROWS_AT + (i >> 1) * 32, i == at);
-        k = at;
+        if(k != at) {
+            if(k != 0xFF)
+                Button(k, 0);
+            Button(at, 1);
+            k = at;
+            PlaceName((page == LOAD_PAGE || page == SAVE_PAGE) && at < 5 ? places[at - 1] : 0);
+        }
         waitvsync();
         MoreLoop();
         key = cbm_k_getin();
@@ -3001,84 +3171,129 @@ static uint8_t Menu(void)
             KeysNow();
         Mouse();
         Cursor(PLAIN);
-        result = 0;
-        if(mouseHit == 2 || key == 0x1B || key == 'm')
-            break;
-        if(key == 0x9D || key == 0x1D) at ^= 1;
-        if(key == 0x91 && at > 1)      at -= 2;
-        if(key == 0x11 && at < 8)      at += 2;
-        if(pointing && mouseX >= 208 && mouseY >= ROWS_AT - 8) {
-            i = (uint8_t)(mouseY - (ROWS_AT - 8)) >> 5;
-            if(i < 5) {
-                at = i * 2 + (mouseX >= 260);
-                if(mouseHit)
-                    key = 0x0D;
-            }
+        if(mouseHit == 2 || key == 0x1B || key == 'm') {
+            if(page == GAME_PAGE)
+                break;
+            if(page == MAIN_PAGE)
+                continue;
+            page = home;
+            goto same;
         }
+        if(key == 0x91 && at && buttons[at - 1])
+            --at;
+        if(key == 0x11 && at < ROWS - 1)
+            ++at;
+        if(pointing && mouseX >= 76 && mouseX < 244)
+            for(i = 0; i < ROWS; i++)
+                if(buttons[i] && (uint8_t)(mouseY - rowY[i]) < 24) {
+                    at = i;
+                    if(mouseHit)
+                        key = 0x0D;
+                }
         if(key != 0x0D && key != ' ')
             continue;
-        i = at >> 1;
-        if(i == 4) {
-            result = at & 1;
-            break;
-        }
-        if(at & 1) {
-            result = 2;
-            if(ReadGame(i))
-                break;
-        } else {
+        i = buttons[at];
+        if(i == 37) {
+            page = home;
+        } else if(i == 13 || i == 69) {
+            page = OPTIONS_PAGE;
+        } else if(i == 9 || i == 61) {
+            page = LOAD_PAGE;
+        } else if(i == 65) {
+            page = SAVE_PAGE;
+        } else if(i == 1) {
+            Title();
+            Intro(INTRO_FILM);
+            goto again;
+        } else if(page == OPTIONS_PAGE) {
+            options.off ^= 1 << (at - 1);
+            cbm_k_setlfs(1, 8, 1);
+            cbm_k_setnam("@:options.bin");
+            cbm_k_save((uint16_t)&options.off, (uint16_t)(&options.off + 1));
+            if(home == GAME_PAGE && at < 3)
+                NewLoop();
+        } else if(page == LOAD_PAGE) {
+            if(!ReadGame(at - 1))
+                continue;
+            key = LOADED;
+            goto end;
+        } else if(page == SAVE_PAGE) {
             held = hand;
-            Where(i, WriteGame(i) ? PlaceWord(i, PLACE(shown)) : FAILED_WORD);
+            i = WriteGame(at - 1);
             held = 0;
+            if(!i) {
+                PlaceName(255);
+                continue;
+            }
+            page = home;
+        } else {
+            key = i == 17 ? STOP : i == 57 ? GO_ON : BEGIN;
+            goto end;
         }
+        goto same;
     }
+    key = GO_ON;
+end:
     held = hand;
     waitvsync();
-    HideSprites(SATCHEL_SPRITES, SATCHEL_SPRITES + 24);
-    LoadOur("pal.bin", 3, 0xFA00);
-    UnGrey();
-    return result;
+    HideSprites(SATCHEL_SPRITES, NAME_SPRITE + 2);
+    memset(buttons, 0, ROWS);
+    return key;
 }
 #pragma rodata-name(pop)
 #pragma code-name(pop)
 
 /* The menu. 1: you want to stop. */
-static uint8_t Saved(void)
+static uint8_t Saved(uint8_t from)
 {
-    uint8_t i;
+    uint8_t i, n;
 
-    OverIn();
-    i = Menu();
-    dead = 0;
+    LoadOur("title.bin", 0, (uint16_t)OVER);
+    i = Menu(from);
     Tables();
-    if(i == 2) {
-        Fresh();
-        if(rule[2] == SAVE_VERSION) {
-            POKE(BANK_REG, RULES_BANK);
-            Load(saveName + 2, 0, (uint16_t)&saved);
-            InRules(Unpack3);
-        } else {                 /* (seldom needed: it runs in OVER's place too) */
-            LoadOur("old.bin", 0, (uint16_t)OVER);
-            InRules(Convert);
-            Tables();
+    if(i == GO_ON) {
+        GoTo(shown);
+    } else if(i != STOP) {
+        if(i == BEGIN) {
+            NewGame();
+        } else {
+            Fresh();
+            if(rule[2] == SAVE_VERSION) {
+                POKE(BANK_REG, RULES_BANK);
+                Load(saveName + 2, 0, (uint16_t)&saved);
+                InRules(Unpack3);
+            } else {             /* (seldom needed: it runs in OVER's place too) */
+                LoadOur("old.bin", 0, (uint16_t)OVER);
+                InRules(Convert);
+                Tables();
+            }
         }
-        for(i = 0; i < scene.slots; i++)     /* (a view may be where a dog has to be) */
-            slotView[i] = 0;
+        for(n = 0; n < scene.slots; n++)  /* (a view may be where a dog has to be) */
+            slotView[n] = 0;
         InRules(Enter);
         GoTo(shown);
         if(!moved) {             /* its view isn't there */
-            Fresh();
-            shown = START_VIEW;
+            NewGame();
             GoTo(shown);
         }
         lastWay = LEFT;
         Arm();
+        if(i == BEGIN) {
+            NoLoop();
+            films[0] = START_FILM;
+            filmsIn = 1;
+            Film();
+            filmHeard = 0;
+        }
         NewLoop();
         NewGuest();
-        i = 0;
+    }
+    if(moved) {
+        waitvsync();
+        ShowPicture();
     }
     AllHud();
-    return i;
+    return i == STOP;
 }
 
 static void NextThing(void)
@@ -3390,48 +3605,6 @@ static void Strike(void)
     }
 }
 
-static void NewGame(void)
-{
-    casting = 0;
-    Fresh();
-    shown = START_VIEW;
-}
-
-/* You have been killed: the game's film, then it is as at the start, and the menu has the games you saved. 1: you want to stop. */
-static uint8_t Died(void)
-{
-    if(theEnd == 2) {            /* (its music needs nearly all of the views' room) */
-        for(firstSlot = scene.slots; firstSlot; )
-            slotView[--firstSlot] = 0;
-        GoTo(shown);
-        NoLoop();                /* (nothing of the place is heard with it) */
-        films[0] = END_FILM;
-        films[1] = LAST_FILM;
-        filmsIn = 2;
-        Film();
-        POKE(DC_VIDEO, PEEK(DC_VIDEO) & ~0x10);
-    }
-    NewGame();
-    Arm();
-    GoTo(shown);
-    if(theEnd < 2) {
-        films[0] = theEnd ? LOST_FILM : DEATH_FILM;
-        filmsIn = 1;
-        Film();
-    }
-    filmHeard = 0;
-    if(moved) {                  /* there was none */
-        waitvsync();
-        ShowPicture();
-        POKE(DC_VIDEO, PEEK(DC_VIDEO) | 0x10);
-    }
-    NewLoop();
-    NewGuest();
-    dead = !theEnd;
-    theEnd = 0;
-    return Saved();
-}
-
 /* (This is only needed once: it is where OVER goes after it.) */
 #pragma code-name(push, "BOOT")
 #pragma rodata-name(push, "BOOT")
@@ -3454,6 +3627,7 @@ static uint8_t SetUp(void)
         return 0;
     }
     LoadOur("scene.bin", 0, (uint16_t)&scene);
+    Load("options.bin", 0, (uint16_t)&options);
     if(scene.magic[0] != 0x44 || scene.magic[1] != 0x4C || scene.version != VERSION) {
         printf("scene.bin is missing or not this version's: run convert.py\n");
         return 0;
@@ -3561,19 +3735,19 @@ int main(void)
         return 1;
     Tables();
     NewGame();
+#ifdef TEST
     GoTo(shown);
     NewFoe();
     Draw();
     waitvsync();
     Swap();
     POKE(DC_VIDEO, (PEEK(DC_VIDEO) & 0x0F) | 0x50);
-#ifdef TEST
     Test();
 #endif
-    NewLoop();
+    POKE(DC_VIDEO, (PEEK(DC_VIDEO) & 0x0F) | 0x40);
     HookIrq();
-    SoundOn();
-    AllHud();
+    if(Saved(AT_START))
+        goto stop;
     next = second = clock();
     for(;;) {
         key = cbm_k_getin();
@@ -3625,7 +3799,7 @@ int main(void)
             }
         }
         if((key == 'm' || key == 0x1B) && scene.objects) {
-            if(Saved())
+            if(Saved(IN_GAME))
                 break;
             next = second = clock();
             drawn = 0;
@@ -3666,7 +3840,7 @@ int main(void)
         Strike();
         if(!paused) {
             InBank(Live);
-            if(sound)
+            if(sound && !(options.off & NO_SOUND))
                 Steps();
         }
         if(spellDone) {
@@ -3680,7 +3854,7 @@ int main(void)
             event = 0;
         }
         if(!game.life || theEnd) {           /* (a script can take it too) */
-            if(Died())
+            if(Saved(AT_DEATH))
                 break;
             next = second = clock();
             drawn = 0;
@@ -3745,6 +3919,7 @@ int main(void)
             Hud();
         }
     }
+stop:
     StopLoad();
     CloseGuest();
     if(foeOpen == 1)
