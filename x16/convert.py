@@ -1711,6 +1711,8 @@ def ways(places, doors, here, n):
                 out.append((c, box, bridge(places, location, view), film))
     for (c, kind, p), box in zip(spots, boxes):
         location = p.get('location') or here
+        if location != here and location in (READING, MAP, TELEPORT):
+            continue             # (left over in four views: you would never get out)
         if kind == 'move' and location in places:
             out.append((c, box, location << 8 | p['view'], p['animation']))
         elif kind == 'move' and bridge(places, location, p['view']):
