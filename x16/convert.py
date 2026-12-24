@@ -90,8 +90,9 @@ MAX_CUES = 5                 # of the dog's sounds
 DOG_HEADER = 1024
 MAX_PATCHES = 10             # of the obstacles in a view
 MAX_THINGS = 5               # objects lying in a view
-MAX_OBJECTS, MAX_POINTS = 128, 10
-VERSION = 21                 # of SCENE.BIN: main.c has it too
+MAX_OBJECTS, MAX_POINTS = 132, 10
+BAGS = 44, 36, 127           # what holds other things: the Bag, the Gold Chest and the Chalice
+VERSION = 22                 # of SCENE.BIN: main.c has it too
 MAX_FRAMES, MAX_HEADS = 90, 45
 HEAD_TILES = 1001            # most tiles of a head, with an empty one: fx.s's LIST_SIZE
 HEAD_BANKS = 23              # and most RAM for all of one
@@ -108,7 +109,8 @@ PLACES = {54: 'CAB1', 55: 'CAB2', 66: 'NICH', 65: 'RDOG', 51: 'PAT1', 47: 'DOL1'
           32: 'HALL', 33: 'STAI', 37: 'STA2', 34: 'SARO', 35: 'PORT', 38: 'ROYA', 39: 'COCO', 45: 'NURS', 40: 'DOMM', 42: 'DOCA', 43: 'AMIS', 44: 'TRAV',
           36: 'NIV2', 122: 'NI22', 46: 'MAGE', 53: 'NIV4', 100: 'NIV5',
           24: 'DEEP', 25: 'M2SP', 113: 'M2S2', 27: 'COTR', 28: 'TRES', 29: 'TORT', 30: 'ARMU', 74: 'ANTI', 26: 'PISC', 114: 'PIS2', 119: 'SAZA',
-          112: 'SOUS', 124: 'SAZI', 118: 'SAZO', 115: 'TOUR', 107: 'FUKO', 120: 'TRAT', 41: 'MAPA', 123: 'TELE', 121: 'BOOK'}
+          112: 'SOUS', 124: 'SAZI', 118: 'SAZO', 115: 'TOUR', 107: 'FUKO', 120: 'TRAT', 41: 'MAPA', 123: 'TELE', 121: 'BOOK',
+          59: 'CHA2', 60: 'ESKA', 61: 'ESKO', 62: 'ROOM', 109: 'ES2A', 110: 'ES2O', 111: 'ROO2'}
 # Where a way leads on to that goes to a place that isn't here. (TUN2 is the tunnel once it is open; without it you are past it at once.)
 BRIDGES = {116: (106, 7), (116, 18): (104, 98)}
 FARM, KENNEL, ROAD = 54, 66, 65
@@ -120,6 +122,7 @@ MAZE, CRYPT = 78, 91
 ROCKS, PIKE, CAVE, SEATS, TRUNK, THIEVES, SHORE = 108, 83, 94, 99, 101, 102, 97        # on the way to the castle
 DRAWBRIDGE, HALL = 3, 4      # the castle's
 SERVANTS, MAGE = 40, 46
+GIANTS, HOUSE = 59, 62       # the mushrooms, once you are small, and in one of them
 DUNGEON, TORTURE = 25, 29
 EAGLE = 34, 1               # an obstacle that is always there, as large as the view: its first picture is a part of that
 # What is needed for all that is to be done in them (else the cabin is open, and the rest stays shut):
@@ -160,12 +163,14 @@ PLACE_NAMES = ('The farm', 'The cabin', 'The kennel', 'The farm road', 'The past
                'The servants\' room', 'The small bedroom', 'The balcony', 'The study', 'The battlements', 'The mage\'s door', 'The mage\'s room', 'The high walls', 'The top of the tower',
                'The rock passage', 'The dungeon', 'The dungeon', 'The long passage', 'The treasury', 'The torture chamber', 'The armoury', 'The flooded hall',
                'The cistern', 'The cistern', 'The cistern', 'Under water', 'Under water', 'The empty cistern', 'The cave', 'The dragon\'s lair', 'Diakonov\'s room',
-               'The map', 'The map', 'The Spell Book')
+               'The map', 'The map', 'The Spell Book',
+               'Among giants', 'A hollow stalk', 'A hollow stalk', 'The little house', 'A hollow stalk', 'A hollow stalk', 'The empty house')
 # Fighting. Who can be hit in which of the places, by his type; his animations: which are kept, one frame of so many
 # (2-4 he strikes, 5 taunts, 6 dies, 7 lies there, 8 is hurt, 13 parries, 1 walks; the dog walks, taunts and stands with DOG.BIN's).
 FOES = {FARM: TYPE, KENNEL: 12, ROAD: 12, CATACOMB: 1, TAVERN: 14, BEYOND: 16, HIVE: 21, FERRY: 25, BRIDGE: 6, VALLEY: 13, MUSHROOMS: 26, CROSS: 18,
         TREE: 15, LAKE: 23, HUT: 10, MAZE: 24, CRYPT: 17,
-        ROCKS: 30, PIKE: 29, CAVE: 9, SEATS: 27, TRUNK: 25, THIEVES: 31, SHORE: 32, SERVANTS: 1, MAGE: 28, DUNGEON: 5, TORTURE: 20, HALL: 3, DRAWBRIDGE: 4, TOMB: 4}
+        ROCKS: 30, PIKE: 29, CAVE: 9, SEATS: 27, TRUNK: 25, THIEVES: 31, SHORE: 32, SERVANTS: 1, MAGE: 28, DUNGEON: 5, TORTURE: 20,
+        GIANTS: 2, HOUSE: 22, HALL: 3, DRAWBRIDGE: 4, TOMB: 4}
 FORMS = {FERRY: (11, 2), MAGE: (25, 2)}      # he turns into this, and then has that path: in a file of his own, by the place's number + 128
 USUAL = {7: 1, 15: 3, 1: 4, 5: 3, 2: 2, 3: 2, 4: 2, 6: 3, 8: 3, 13: 4}       # for who isn't in FIGHTS, or fewer till they fit:
 FOE_MOST = 39                # banks
@@ -179,7 +184,7 @@ ORDER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]])
 LENT = {TOMB, DRAWBRIDGE}                # who has some of the views' room there, as he is so large
 HEIGHTS = {FERRY: 120, CROSS: 130}        # of who is there, where his view's masks are too much
 PATROLS = (CATACOMB, TOMB, TAVERN, BEYOND, HIVE, FERRY, BRIDGE, VALLEY, MUSHROOMS, CROSS, TREE, LAKE, HUT, MAZE, CRYPT,
-           ROCKS, PIKE, CAVE, SEATS, TRUNK, THIEVES, SHORE, DRAWBRIDGE, HALL, SERVANTS, MAGE, DUNGEON, TORTURE)        # where someone goes his round, or stands at the one point it has
+           ROCKS, PIKE, CAVE, SEATS, TRUNK, THIEVES, SHORE, DRAWBRIDGE, HALL, SERVANTS, MAGE, DUNGEON, TORTURE, GIANTS, HOUSE)        # where someone goes his round, or stands at the one point it has
 FOE_POINTS, FOE_CUE_BANKS, FOE_SETS = 204, 132, 0x300      # where that is, in the head of his file, and his own colours
 FOE_FRAMES, FOE_CUES, FOE_HEADER, FOE_BOX = 160, 24, 2 * BANK, 424      # (a frame's box is after its map: main.c's Pack)
 DEATH_FILM = 177
@@ -1436,8 +1441,15 @@ def lying(game, places):
             for rule in made[n - 1] if 0 < n <= len(made) else ():
                 if rule['cond'][0] == 1 and rule['cond'][1][0] in here:
                     objects |= {args[0] for op, args in rule['actions'] if op == 1 and args[0]}
+            objects |= {*in_bag(table, o)}
     first += [*GIVEN] * (3 in first) + [FIRE] * ({SULPHUR, FLINT} <= set(first))
     return first + sorted((objects | carried) - {*FIRST, *first})
+
+
+def in_bag(table, o):
+    """What is in object o as the game begins, if it is one that can hold others."""
+    details = table[2 + 11 * 142 + 41 * (o - 1):][:41]
+    return [n for n in details[14:18] if n] if details[12] else []
 
 
 def in_hand(game, o):
@@ -1455,6 +1467,14 @@ def in_hand(game, o):
     return a, rgb[a]
 
 
+def panel(a, rgb):
+    """The bars of the PC game's panel, around a picture of 128x192."""
+    for i, grey in enumerate((130, 195, 195, 130)):
+        across, down = (40 - FIGURE[1] + i, slice(0, 100 + (0 < i < 3))), (slice(0, 192), 100 + i)
+        for at in across, down:
+            a[at], rgb[at] = 1, grey
+
+
 def bodies(figure):
     """{who: (his picture as he lies dead, on the panel of the PC game: 128x192, and its colours)}"""
     out = {}
@@ -1466,10 +1486,7 @@ def bodies(figure):
         x, y = max(0, x), max(0, y)
         a[y:y + body.shape[0], x:x + body.shape[1]] = body
         rgb[y:y + body.shape[0], x:x + body.shape[1]] = body_rgb
-        for i, grey in enumerate((130, 195, 195, 130)):
-            across, down = (40 - FIGURE[1] + i, slice(0, 100 + (0 < i < 3))), (slice(0, 192), 100 + i)
-            for at in across, down:
-                a[at], rgb[at] = 1, grey
+        panel(a, rgb)
         out[who] = a, rgb
     return out
 
@@ -1516,6 +1533,15 @@ def pack_objects(game, gam, places, colours, pointers, arms):
                           if details[at]), (255, None)))
     worn.append((0, look(figure, 37)))
     dead = bodies(figure)
+    for o, (icon, icon_rgb) in zip(objects, small):
+        if in_bag(table, o):     # (main.c shows it open in the same way, by its number + 128)
+            assert o in BAGS, 'rules.c has those'
+            a, rgb = np.zeros((192, 128), np.uint8), np.zeros((192, 128, 3))
+            y, x = max(0, 20 - FIGURE[1] - icon.shape[0] // 2), 50 - icon.shape[1] // 2
+            a[y:y + icon.shape[0], x:x + icon.shape[1]] = icon
+            rgb[y:y + icon.shape[0], x:x + icon.shape[1]] = icon_rgb
+            panel(a, rgb)
+            dead[o + 128] = a, rgb
     more_colours(small * 4 + [(whole, whole_rgb)] + [*dead.values()] + [t[2:] for _, t in worn if t] + [p for f in pointers for p in f[::3]] * 4
                  + [weapon_frame(hnm, n) for hnm, rec, _, _ in arms.values() for _, kept, _, _ in swings(rec)[:2] for n in kept[2::4]]
                  + ([spell_picture(p[0], p[1] + p[2] * 2 // 3, SPELL_AHEAD // 3) for p in spells(game, gam) or ()] if BOOK in objects else []), colours)
@@ -1809,6 +1835,9 @@ def played(game, doors, blocks, vids, objects, places):
                     views |= {args[0] << 8 | args[1] for op, args in rule['actions'] if op == 11 and args[0] in places and args[1]}
                     if rule['cond'][0] == 11:        # (the same view of another place)
                         views |= {args[0] << 8 | rule['cond'][1][1] for op, args in rule['actions'] if op == 11 and args[0] in places and not args[1]}
+                    if name == 'COND.INV':           # (from wherever you do it: to the same view, when you get small and large again)
+                        views |= {args[0] << 8 | n for op, args in rule['actions'] if op == 11 and args[0] in places and args[0] != here and not args[1]
+                                  for n in range(1, len(cryo.Kfg(places[args[0]]).nodes) + 1)}
                     views |= {here << 8 | args[1] for op, args in rule['actions'] if op == 37 and here and args[1]}
                     who = 0
                     for op, args in rule['actions']:
@@ -2030,7 +2059,7 @@ def view_file(view):
         at = len(masks)
         masks += piece
         # one of a few pixels is too far off to take: the PC's mouse would have to be right on them
-        near = cols[-1] - cols[0] >= 7 and (a > 0).sum() >= 14
+        near = cols[-1] - cols[0] >= 4 and (a > 0).sum() >= 14      # (the skull's stone in 19 is 5 x 5)
         things.append(struct.pack('<BBBBBBBBH', objects[k], (cols[0] + cols[-1]) // 4 if near else 255, rows[0], c0, r0, c1 - c0, r1 - r0,
                                   PICTURE + at // BANK, 0xA000 + at % BANK) + bytes(corners(*boxes[objects[k]])) + b'\0')
     assert len(things) <= MAX_THINGS

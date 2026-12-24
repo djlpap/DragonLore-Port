@@ -15,7 +15,8 @@ click would do: turn, go on, step back, take, talk, open the satchel.
 When `TALK` shows, click him or press T to talk to him: his head, voice and words as in the game, before the view in grey.
 
 What lies about can be taken. Click it and it is in your hand, and is the cursor; click the top left corner for your
-satchel, the game's own with its 20 places, to put it away. With the keys, press G when `TAKE` shows, with the thing's name and an
+satchel, the game's own with its 20 places, to put it away. When those are full, click beside your figure (or press P) and there is another
+page of it, with 20 more; what you are given when there is no room is there too. With the keys, press G when `TAKE` shows, with the thing's name and an
 arrow over it, and it goes into the satchel.
 
 The dog guards the kennel's gate, and what is behind it. Hold the thing he wants, and when `GIVE` shows click him or press G: he
@@ -101,7 +102,13 @@ After either you are at the menu again. So it can be played from the farm to the
 And you can fight. Put a sword on your right hand and it is there before you: the right button strikes, or A. The farmer, both dogs, the
 skeleton, the giant and all whom you meet after that fight back, by the PC game's rules, and who dies stays where he fell. Click him when `TAKE` shows, and you search him as in the PC game: he lies at the top left, beneath him is what he had, and to the right your satchel. Take what you want, or leave him something. You can die too: then there is the menu, with the games you saved.
 
-That is the whole game: 115 places. There is no putting things down. It has been
+Three things have room for four others: the bag that one of the two Dragon Knights by the lake has, the gold chest, and the chalice. In the satchel, right-click one of them (or press O) and it is open at the left, as
+the PC game shows it: take out what is in it, or put something in. The right button closes it. The chalice you have to open, or you can't finish the game.
+
+Among the toadstools, use a flower from the garden on yourself and you are as small as an insect: there is another world down there (`CHA2`, `ESKA`, `ESKO`, `ROOM`, `ES2A`, `ES2O`, `ROO2`), with someone who has a page for the book.
+A green potion makes you grow again.
+
+That is the whole game: all 122 places. There is no putting things down, which is why the satchel has the second page. It has been played from the farm to both its ends, in the emulator, by a program that has nothing but the mouse. It has been It has been
 run on a real machine (before it had sound) as well as in the emulator, x16emu; the figures below are the
 emulator's, and the real one's loading and speed agreed with them.
 

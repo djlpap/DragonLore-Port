@@ -69,14 +69,14 @@
 #define L0_TILE    0x9F2F
 
 /* ---- What convert.py's SCENE.BIN says of all the other files. scene() there has the same. */
-#define VERSION     21
+#define VERSION     22
 #define MAX_FRAMES  90
 #define MAX_HEADS   45
 #define MAX_SLOTS   24
 #define MAX_ITEMS   32
 #define MAX_CUES    5            /* of the dog's sounds */
 #define MAX_THINGS  5            /* objects lying in a view */
-#define MAX_OBJECTS 128
+#define MAX_OBJECTS 132
 #define MAX_POINTS  10           /* of someone's round */
 #define MAX_PATCHES 10           /* of the obstacles there */
 #define MAX_SPOTS   11           /* ways out of a view, and what has a script */
@@ -572,6 +572,9 @@ static uint8_t running;          /* a script is, and `rule` not to be touched */
 static uint8_t toHand;           /* a thing you take goes there, if that is empty */
 static uint8_t speaker, talker;  /* (who talks in this place, 0: nobody) */
 static uint8_t putAt;
+static uint8_t bag;              /* the one that is open, by the game's number, 0: none */
+static uint8_t inBag[4];         /* and what is in it */
+static uint8_t *carries;         /* that, or what he has beneath him whom you search */
 static uint16_t leadTo, ahead;   /* a door, and where that goes; and where you get to straight on */
 static uint8_t useSpot, canSelf, canWho, useFilm, wouldFilm;     /* see Useful() */
 static uint8_t event;            /* COND_HIT and so on: that has just been */
@@ -622,6 +625,7 @@ static void Lead(void);
 static void Useful(void);
 static void Put(void);
 static void PutBody(void);
+static void OpenBag(void);
 static void Begin(void);
 static void Step(void);
 static void Enter(void);
@@ -1887,7 +1891,7 @@ static void ObjectTo(uint8_t bank, uint16_t at, uint8_t object, uint8_t page, ui
 {
     VramAt(bank, at);
     POKE(BANK_REG, scene.objectBank);
-    srcPtr = (uint8_t *)(PEEK(0xA080 + object) | (uint16_t)PEEK(0xA100 + object) << 8);
+    srcPtr = (uint8_t *)(PEEK(0xA000 + MAX_OBJECTS + object) | (uint16_t)PEEK(0xA000 + 2 * MAX_OBJECTS + object) << 8);
     POKE(BANK_REG, scene.objectBank + PEEK(0xA000 + object));
     for(tiles = page + (tiles >> 2); page; --page, --tiles)
         srcPtr += *(uint16_t *)srcPtr;
@@ -2589,6 +2593,8 @@ static void Tables(void)
 #define SATCHEL_SPRITES 40       /* what you hold, the frame, the name (4), the places, you (6) */
 #define YOU 20                   /* `at`, from here on: a place of yours */
 
+static void Turn(void);          /* the satchel's other page; InRules' to call */
+
 #pragma code-name(push, "OVER")
 #pragma rodata-name(push, "OVER")
 
@@ -2603,15 +2609,16 @@ static void Place(uint8_t i)
            4 + (i >> 2) * 40, WIDE, satchel[i]);
 }
 
-/* Him you search, in your place, and what he has beneath him. */
+/* Him you search, in your place, and what he has beneath him; or a bag of yours, and what is in that. */
 #define BODY_THINGS 76           /* the sprites */
 static uint8_t searching;
 
 static uint8_t Carried(uint8_t j)            /* its number + 1 */
 {
     uint8_t n;
+    uint8_t k = carries[j];
 
-    for(n = game.here.carries[j] ? scene.objects : 0; n && FromRules(&world.numbers[n - 1]) != game.here.carries[j]; --n)
+    for(n = k ? scene.objects : 0; n && FromRules(&world.numbers[n - 1]) != k; --n)
         ;
     return n;
 }
@@ -2631,7 +2638,7 @@ static void Body(void)
     static char name[] = "people/body000.bin";
     uint8_t j;
 
-    Digits(name + 11, game.here.type);
+    Digits(name + 11, bag ? bag + 128 : game.here.type);
     Load(name, 2, HIDDEN);
     for(j = 0; j < 4; j++)
         ShowCarried(j);
@@ -2683,7 +2690,7 @@ static void Dress(void)
             n = scene.objects;   /* a bare one */
         else
             continue;
-        Digits(name + 4, n);
+        Digits(name + 11, n);
         POKE(BANK_REG, scene.voiceBank);
         p = (uint8_t *)0xA000;
         p[3] = 0;
@@ -2728,6 +2735,20 @@ static uint8_t Wear(uint8_t k)
     return 1;
 }
 
+static void Figure(void)         /* him or that, or you */
+{
+    uint8_t i;
+
+    carries = bag ? inBag : game.here.carries;
+    if(searching)
+        Body();
+    else
+        Dress();
+    for(i = 0; i < 6; i++)
+        Sprite(SATCHEL_SPRITES + 26 + i, EIGHT | (BLOCK(0, picture ? 0 : 0x9000) + i * 128),
+               (searching ? 0 : 14) + (i & 1) * 64, 4 + (i >> 1) * 64, 0xF0, 1);
+}
+
 static uint8_t Satchel(void)     /* (its corner, or the right button, closes it too.) 1: you use what you hold on yourself */
 {
     static uint8_t at;
@@ -2735,12 +2756,8 @@ static uint8_t Satchel(void)     /* (its corner, or the right button, closes it 
     uint8_t use = 0;
 
     Grey();
-    if(searching) {
-        Body();
+    if(searching)
         at = YOU;
-    } else {
-        Dress();
-    }
     VramAt(1, BOX_AT);           /* 48 x 38 of it */
     for(i = 0; i < 64; i++)
         for(k = 0; k < 32; k++)
@@ -2748,9 +2765,7 @@ static uint8_t Satchel(void)     /* (its corner, or the right button, closes it 
                  k == 4 ? 0x30 : k == 27 ? 0x03 : 0);
     for(i = 0; i < 20; i++)
         Place(i);
-    for(i = 0; i < 6; i++)
-        Sprite(SATCHEL_SPRITES + 26 + i, EIGHT | (BLOCK(0, picture ? 0 : 0x9000) + i * 128),
-               (searching ? 0 : 14) + (i & 1) * 64, 4 + (i >> 1) * 64, 0xF0, 1);
+    Figure();
     inSatchel = 1;
     Held();
     Frame(at);
@@ -2765,10 +2780,28 @@ static uint8_t Satchel(void)     /* (its corner, or the right button, closes it 
         Cursor(ON_BAG ? BAG : PLAIN);
         if(was != pointing)
             Frame(at);
-        if(mouseHit == 2 || (mouseHit && ON_BAG))
-            break;
-        if(key == 'i' || key == 'q' || key == 0x1B || key == 0x03)
-            break;
+        k = mouseHit == 2 && !ON_BAG && mouseX >= 120;
+        if(mouseHit == 2 || (mouseHit && ON_BAG) || key == 'i' || key == 'q' || key == 0x1B || key == 0x03 || key == 'o') {
+            if(bag) {            /* (first that is closed) */
+                bag = searching = 0;
+                HideSprites(BODY_THINGS, 4);
+            } else {
+                if((k || key == 'o') && !held && !searching && at < YOU) {
+                    putAt = at;
+                    InRules(OpenBag);
+                }
+                if(!bag) {
+                    if(key == 'o')
+                        continue;
+                    break;
+                }
+                searching = 1;
+                at = YOU;
+            }
+            Figure();
+            Frame(at);
+            continue;
+        }
         i = at;
         if(at >= YOU) {          /* the arrow keys */
             if(key == 0x1D)              at = 0;
@@ -2798,6 +2831,8 @@ static uint8_t Satchel(void)     /* (its corner, or the right button, closes it 
                         k = YOU + was;
                         break;
                     }
+                if(mouseHit && k == 0xFF)        /* (beside you) */
+                    key = 'p';
             }
             if(k != 0xFF) {
                 at = k;
@@ -2829,6 +2864,11 @@ static uint8_t Satchel(void)     /* (its corner, or the right button, closes it 
                         Place(k);
                 k = 1;
             }
+        }
+        if(key == 'p') {
+            InRules(Turn);
+            for(k = 0; k < 20; k++)
+                Place(k);
         }
         if(k)
             Held();

@@ -4,10 +4,7 @@
  * scripts are in the bank after that, COND.BIN, and come here a rule at a time (Fetch).
  *
  * What a script does to the world is done here. What you see of it, a film, a line that is said, another view, main.c's
- * Do() does: Step() goes on till there is such a thing, or the script is over.
- *
- * Still to come, with the places that need them: the end of the game (29), the maps (42, 43), the trial
- * (51) and the two who answer in turn (54). */
+ * Do() does: Step() goes on till there is such a thing, or the script is over. */
 #pragma code-name(push, "RULES")
 #pragma rodata-name(push, "RULES")
 
@@ -34,13 +31,14 @@ static uint8_t Index(uint8_t n)              /* 0: none, or not one there is a p
     return 0;
 }
 
-static void ToSatchel(uint8_t n)             /* (there are more places than objects) */
+static void ToSatchel(uint8_t n)             /* (if it's full, it is on the other page: Turn()) */
 {
     static uint8_t i;
 
-    for(i = 0; i < 19 && satchel[i]; i++)
+    for(i = 0; i < 20 && satchel[i]; i++)
         ;
-    satchel[i] = Index(n);
+    if(i < 20)
+        satchel[i] = Index(n);
     truth.objects[n - 1] = 1;
 }
 
@@ -444,14 +442,58 @@ static void Useful(void)
 }
 
 /* What you hold goes to place `putAt` of the satchel, and what is there to your hand; unless the two make something. */
-/* You search him who is dead: what you hold goes there, and what he had is in your hand. */
+/* What is in a bag has this for its state, + 4 x which bag + the place in it. (To the scripts that's as if someone had it.) */
+#define IN_BAG 16
+static const uint8_t bags[3] = {44, 36, 127};
+static const uint8_t atFirst[5][2] = {{102, IN_BAG}, {103, IN_BAG + 1}, {12, IN_BAG + 4}, {132, IN_BAG + 5}, {128, IN_BAG + 8}};
+
+static uint8_t BagState(void)                /* of the first place in `bag`. 0: it is none */
+{
+    static uint8_t i;
+
+    for(i = 0; i < 3; i++)
+        if(bags[i] == bag)
+            return IN_BAG + i * 4;
+    return 0;
+}
+
+static void OpenBag(void)                    /* `bag` is what is in place putAt of the satchel, if it is one */
+{
+    static uint8_t i, k, n;
+
+    bag = Number(satchel[putAt]);
+    n = BagState();
+    if(!n) {
+        bag = 0;
+        return;
+    }
+    for(i = 0; i < 5; i++) {     /* (till then these say that you have them, and you haven't) */
+        a = atFirst[i][0];
+        b = Index(a);
+        for(k = 0; k < 26 && game.hand[k] != b; k++)
+            ;
+        if(k == 26 && !((uint8_t)(truth.objects[a - 1] - 2) & ~2))      /* (2, or 4) */
+            truth.objects[a - 1] = atFirst[i][1];
+    }
+    memset(inBag, 0, 4);
+    for(i = 0; i < 142; i++) {
+        k = truth.objects[i] - n;
+        if(k < 4)
+            inBag[k] = i + 1;
+    }
+}
+
+/* You search him who is dead, or look into a bag: what you hold goes there, and what he had is in your hand. */
 static void PutBody(void)
 {
-    a = game.here.carries[putAt];
+    a = carries[putAt];
     b = Number(held);
-    if(b)
-        Gone(b, 5);
-    game.here.carries[putAt] = b;
+    if(b) {
+        if(b == bag)
+            return;
+        Gone(b, bag ? BagState() + putAt : 5);
+    }
+    carries[putAt] = b;
     if(a)
         ToHand(a);
 }
@@ -526,6 +568,28 @@ static void Unpack3(void)                    /* and from it */
 
 #pragma rodata-name(pop)
 #pragma code-name(pop)
+
+/* The satchel's other page (in memory, but InRules' to call): what is yours by its state (1) and in none of the places or your hand
+ * comes to the places, and what was there is what isn't in them. (In the PC game what is too much falls on the ground.) */
+static void Turn(void)
+{
+    static uint8_t i, n, k, from;
+
+    n = 0;
+    for(i = 142; i && n < 20; --i) {         /* (on from where the last page ended: there may be a third) */
+        if(++from >= 142)
+            from = 0;
+        if(truth.objects[from] == 1 && (k = Index(from + 1)) && !memchr(game.hand, k, sizeof game.hand))
+            rule[n++] = k;       /* (it's free now) */
+    }
+    if(!n && memchr(satchel, 0, 20))         /* one is enough */
+        return;
+    for(i = 0; i < 20; i++) {
+        if(satchel[i])
+            truth.objects[Number(satchel[i]) - 1] = 1;
+        satchel[i] = i < n ? rule[i] : 0;
+    }
+}
 
 #pragma code-name(push, "OLD")
 #pragma rodata-name(push, "OLD")

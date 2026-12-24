@@ -785,7 +785,8 @@ static void NearWho(void)
     }
     dx = hisX - view.x;
     dz = hisZ - view.z;
-    if(dx < TALK_REACH && dx > -TALK_REACH && dz < TALK_REACH && dz > -TALK_REACH)
+    if((IN_HAND && foe->how != DEAD) ||      /* (what you hold you can give him from wherever you see him) */
+       (dx < TALK_REACH && dx > -TALK_REACH && dz < TALK_REACH && dz > -TALK_REACH))
         whoNear = lateHead ? 0 : n;
     else
         lateHead = 0;
