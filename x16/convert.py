@@ -91,7 +91,7 @@ DOG_HEADER = 1024
 MAX_PATCHES = 10             # of the obstacles in a view
 MAX_THINGS = 5               # objects lying in a view
 MAX_OBJECTS, MAX_POINTS = 128, 10
-VERSION = 20                 # of SCENE.BIN: main.c has it too
+VERSION = 21                 # of SCENE.BIN: main.c has it too
 MAX_FRAMES, MAX_HEADS = 90, 45
 HEAD_TILES = 1001            # most tiles of a head, with an empty one: fx.s's LIST_SIZE
 HEAD_BANKS = 23              # and most RAM for all of one
@@ -106,7 +106,9 @@ PLACES = {54: 'CAB1', 55: 'CAB2', 66: 'NICH', 65: 'RDOG', 51: 'PAT1', 47: 'DOL1'
           1: 'BASR', 2: 'LAVE', 3: 'PONT', 4: 'GRAN', 13: 'PTIT', 15: '3CHA', 14: '2CHA', 7: 'CHAP', 8: 'BISH', 9: 'BIBL', 5: 'ESC1', 6: 'ESC2', 31: 'ESC3',
           10: 'GARD', 16: 'SAPR', 12: 'CHGA', 11: 'CHAG', 17: 'FORG', 23: 'ENTR', 19: 'LITS', 18: 'LIT2', 20: 'COUL', 22: 'CUIS', 21: 'SAMA',
           32: 'HALL', 33: 'STAI', 37: 'STA2', 34: 'SARO', 35: 'PORT', 38: 'ROYA', 39: 'COCO', 45: 'NURS', 40: 'DOMM', 42: 'DOCA', 43: 'AMIS', 44: 'TRAV',
-          36: 'NIV2', 122: 'NI22', 46: 'MAGE', 53: 'NIV4', 100: 'NIV5', 121: 'BOOK'}
+          36: 'NIV2', 122: 'NI22', 46: 'MAGE', 53: 'NIV4', 100: 'NIV5',
+          24: 'DEEP', 25: 'M2SP', 113: 'M2S2', 27: 'COTR', 28: 'TRES', 29: 'TORT', 30: 'ARMU', 74: 'ANTI', 26: 'PISC', 114: 'PIS2', 119: 'SAZA',
+          112: 'SOUS', 124: 'SAZI', 118: 'SAZO', 115: 'TOUR', 107: 'FUKO', 120: 'TRAT', 41: 'MAPA', 123: 'TELE', 121: 'BOOK'}
 # Where a way leads on to that goes to a place that isn't here. (TUN2 is the tunnel once it is open; without it you are past it at once.)
 BRIDGES = {116: (106, 7), (116, 18): (104, 98)}
 FARM, KENNEL, ROAD = 54, 66, 65
@@ -118,6 +120,7 @@ MAZE, CRYPT = 78, 91
 ROCKS, PIKE, CAVE, SEATS, TRUNK, THIEVES, SHORE = 108, 83, 94, 99, 101, 102, 97        # on the way to the castle
 DRAWBRIDGE, HALL = 3, 4      # the castle's
 SERVANTS, MAGE = 40, 46
+DUNGEON, TORTURE = 25, 29
 EAGLE = 34, 1               # an obstacle that is always there, as large as the view: its first picture is a part of that
 # What is needed for all that is to be done in them (else the cabin is open, and the rest stays shut):
 BOWL, BONE = 21, 20          # what the farmer wants, and the dog
@@ -132,7 +135,8 @@ SCRIPTS = ('COND.POR', 'COND.BLK', 'COND.VID', 'COND.OBJ', 'COND.INV', 'COND.ARM
 BY_DOOR, A_BLOCK, A_VID = 0x8000, 0x8100, 0x8200     # in place of a view: main.c has them too
 NOBODY, CHARACTERS = 255, 36
 A_LED_ONE = 255
-SELF_SCRIPTS = 6             # so many there are (VARIABLE.INV has a number for DOL1 that is none)
+SELF_SCRIPTS = 6             # so many there are (VARIABLE.INV has a number for DOL1 that is none), and as many places have one
+WORLD_AT = 0xB560            # where WORLD.BIN goes (farm.cfg)
 SAVED = 54                   # sizeof(Game)
 # What you can wear, by your 5 places for it as a saved game has them (in the hand, on the arm, head, legs, body): where
 # an object's details say that it goes there, and which picture of INVE0001.HNM that is.
@@ -153,12 +157,15 @@ PLACE_NAMES = ('The farm', 'The cabin', 'The kennel', 'The farm road', 'The past
                'The stairs', 'The lower stairs', 'The upper stairs',
                'The guardroom', 'The pillared hall', 'The wine store', 'The guard\'s bedroom', 'The forge', 'The coal store', 'The dormitory', 'The second dormitory', 'The corridor', 'The kitchen', 'The dining hall',
                'The upper hall', 'The upper landing', 'The narrow stairs', 'The hall of the eagle', 'The red gallery', 'The royal rooms', 'The plant gallery', 'The nursery',
-               'The servants\' room', 'The small bedroom', 'The balcony', 'The study', 'The battlements', 'The mage\'s door', 'The mage\'s room', 'The high walls', 'The top of the tower', 'The Spell Book')
+               'The servants\' room', 'The small bedroom', 'The balcony', 'The study', 'The battlements', 'The mage\'s door', 'The mage\'s room', 'The high walls', 'The top of the tower',
+               'The rock passage', 'The dungeon', 'The dungeon', 'The long passage', 'The treasury', 'The torture chamber', 'The armoury', 'The flooded hall',
+               'The cistern', 'The cistern', 'The cistern', 'Under water', 'Under water', 'The empty cistern', 'The cave', 'The dragon\'s lair', 'Diakonov\'s room',
+               'The map', 'The map', 'The Spell Book')
 # Fighting. Who can be hit in which of the places, by his type; his animations: which are kept, one frame of so many
 # (2-4 he strikes, 5 taunts, 6 dies, 7 lies there, 8 is hurt, 13 parries, 1 walks; the dog walks, taunts and stands with DOG.BIN's).
 FOES = {FARM: TYPE, KENNEL: 12, ROAD: 12, CATACOMB: 1, TAVERN: 14, BEYOND: 16, HIVE: 21, FERRY: 25, BRIDGE: 6, VALLEY: 13, MUSHROOMS: 26, CROSS: 18,
         TREE: 15, LAKE: 23, HUT: 10, MAZE: 24, CRYPT: 17,
-        ROCKS: 30, PIKE: 29, CAVE: 9, SEATS: 27, TRUNK: 25, THIEVES: 31, SHORE: 32, SERVANTS: 1, MAGE: 28, HALL: 3, DRAWBRIDGE: 4, TOMB: 4}
+        ROCKS: 30, PIKE: 29, CAVE: 9, SEATS: 27, TRUNK: 25, THIEVES: 31, SHORE: 32, SERVANTS: 1, MAGE: 28, DUNGEON: 5, TORTURE: 20, HALL: 3, DRAWBRIDGE: 4, TOMB: 4}
 FORMS = {FERRY: (11, 2), MAGE: (25, 2)}      # he turns into this, and then has that path: in a file of his own, by the place's number + 128
 USUAL = {7: 1, 15: 3, 1: 4, 5: 3, 2: 2, 3: 2, 4: 2, 6: 3, 8: 3, 13: 4}       # for who isn't in FIGHTS, or fewer till they fit:
 FOE_MOST = 39                # banks
@@ -172,14 +179,21 @@ ORDER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]])
 LENT = {TOMB, DRAWBRIDGE}                # who has some of the views' room there, as he is so large
 HEIGHTS = {FERRY: 120, CROSS: 130}        # of who is there, where his view's masks are too much
 PATROLS = (CATACOMB, TOMB, TAVERN, BEYOND, HIVE, FERRY, BRIDGE, VALLEY, MUSHROOMS, CROSS, TREE, LAKE, HUT, MAZE, CRYPT,
-           ROCKS, PIKE, CAVE, SEATS, TRUNK, THIEVES, SHORE, DRAWBRIDGE, HALL, SERVANTS, MAGE)        # where someone goes his round, or stands at the one point it has
+           ROCKS, PIKE, CAVE, SEATS, TRUNK, THIEVES, SHORE, DRAWBRIDGE, HALL, SERVANTS, MAGE, DUNGEON, TORTURE)        # where someone goes his round, or stands at the one point it has
 FOE_POINTS, FOE_CUE_BANKS, FOE_SETS = 204, 132, 0x300      # where that is, in the head of his file, and his own colours
 FOE_FRAMES, FOE_CUES, FOE_HEADER, FOE_BOX = 160, 24, 2 * BANK, 424      # (a frame's box is after its map: main.c's Pack)
 DEATH_FILM = 177
+# The trial: which film is of its loss, and those of the end. (The game has no number for the first of them.) main.c has them too.
+LOST_FILM, END_FILM, LAST_FILM = 214, 6, 211
+END_MUSIC, END_BANKS = 'SD\\DRAGMUS2.VOC', 92
+# Who may be heard there: the judge, and those of rules.c's table.
+TRIAL = {8: (*range(11, 16), *range(17, 23), *range(25, 29)), 7: (10, 11), 17: (5, 6), 14: (11, 12), 13: (10, 11), 23: (7, 8), 24: (7, 8), 16: (16, 17, 18, 19),
+         2: (8, 9), 5: (6, 7), 6: (5, 6), 4: (6, 7)}
 ARMS_TILES = 318             # most a picture of a weapon may have
 SPLASH = 4                   # pictures of the blood
 # Magic: the book, and the page it is read from; what its runes and the spells are drawn from; where they are drawn.
 BOOK, READING = 43, 121
+MAP, TELEPORT = 41, 123      # the map of the castle, and that a spell takes you by: like the book, places that you only look at
 RUNES = tuple(f'MN\\ARUNE0{i}.SPR' for i in (1, 2, 3))
 BAR, CHOSEN, RUNE_STEP = (5, 170), (5, 5), 38
 FLIGHT, BURSTS = 16, (1, 3, 6, 11)      # main.c has them too: steps of a spell that flies till it is too far off to be seen, and where bursts are drawn
@@ -659,13 +673,13 @@ def pack_weapon(hnm, rec, damage, reach, colours):
 
 
 def spells(game, gam):
-    """[(its animation, first and count of what it is as it goes, first and count of its burst; what it costs, its script)]"""
+    """[(its animation, first and count of what it is as it goes, first and count of its burst; what it costs, its script, its damage)]"""
     out, table = [], game.read('VARIABLE.MAN')
     for i, rec in enumerate(gam['table23'][:9]):
         hnm = game.read('MN\\' + bytes(rec[:13]).split(b'\0')[0].decode())
         if not (hnm and table):
             return None
-        out.append((cryo.Hnm(hnm), *struct.unpack_from('<4H', rec, 13), *struct.unpack_from('<H4xH', table, 2 + 8 * i)))
+        out.append((cryo.Hnm(hnm), *struct.unpack_from('<4H', rec, 13), *struct.unpack_from('<H4xH', table, 2 + 8 * i), struct.unpack_from('<H', table, 4 + 8 * i)[0]))
     return out
 
 
@@ -723,7 +737,7 @@ def pack_book(game, gam, colours):
         bar(which, turn)
     pictures.append((np.zeros((H, W), np.uint8), np.zeros((H, W, 3))))
     firsts, counts = [], []
-    for hnm, first, count, then, burst, _, _ in all_spells:
+    for hnm, first, count, then, burst, *_ in all_spells:
         firsts.append(len(pictures))
         far = [SPELL_FROM + 256 + SPELL_STEP * k for k in range(FLIGHT)]     # (the game takes it for that much further off, at first)
         if burst:
@@ -740,7 +754,7 @@ def pack_book(game, gam, colours):
         b = np.zeros((32, 64), np.uint8)
         b[:a.shape[0], :a.shape[1]] = np.where(a > 0, e[best].argmin(-1) + 1, 0)
         data += nibbles(b).tobytes()
-    head = b'BK' + bytes(firsts + counts + [min(s[5], 255) for s in all_spells] + [min(s[6], 255) for s in all_spells])
+    head = b'BK' + bytes(firsts + counts + [min(s[5], 255) for s in all_spells] + [min(s[6], 255) for s in all_spells] + [min(s[7], 255) for s in all_spells[1:4]])      # (those three fly, and so hit)
     head = head.ljust(46, b'\0') + struct.pack('<BBBHB', tiles, at, 0, 0, best)
     data[:len(head)] = head
     print(f'(the Spell Book: {len(pictures)} pictures, {known} different tiles, {len(data) // 1024} KB)')
@@ -960,20 +974,21 @@ def film(hnm, rate):
 
 def page_films(game, kfgs, doors):
     """{(film, page under it): its frames} of the Spell Book, in the older format: a page turned forward curls
-    away over the one you see next, and turned back over the one it hides. Pages you haven't found are passed over."""
-    if READING not in kfgs:
-        return {}
-    kfg, out = cryo.Kfg(kfgs[READING]), {}
+    away over the one you see next, and turned back over the one it hides. Pages you haven't found are passed over. The maps'
+    sheets are the same (both maps have the same pictures, and so the same films)."""
+    out = {}
     all_of, names = scripts(game, 'COND.POR'), world.parse(game.read('TMP.GAM'))['animations']
-    for n, view in enumerate(kfg.navigation(), 1):
-        for h in view['hotspots']:
-            kind, p = cryo.hotspot_kind(h)
-            if kind != 'door':
-                continue
-            door = doors[READING - 1][p['door'] - 1]
-            for rule in all_of[door[1] - 1]:
-                f = next((args[0] for op, args in rule['actions'] if op == 5), 0)
-                page = max([n] + [args[1] for op, args in rule['actions'] if op == 37])
+    for place, kfg in [(i, cryo.Kfg(kfgs[i])) for i in (READING, MAP) if i in kfgs]:
+        for n, view in enumerate(kfg.navigation(), 1):
+            turns = []           # (film, page under it)
+            for h in view['hotspots']:
+                kind, p = cryo.hotspot_kind(h)
+                if kind == 'door':
+                    turns += [(next((args[0] for op, args in rule['actions'] if op == 5), 0),
+                               max([n] + [args[1] for op, args in rule['actions'] if op == 37])) for rule in all_of[doors[place - 1][p['door'] - 1][1] - 1]]
+                elif kind == 'move':
+                    turns.append((p['animation'], max(n, p['view'])))
+            for f, page in turns:
                 data = game.read('AM\\' + names[f - 1]) if f and (f, page) not in out else None
                 if not data or data[:4] == b'HNM4':
                     continue
@@ -1016,7 +1031,7 @@ def film_sound(gld, sounds, banks):
 def make_film(job):
     """(FILM*.BIN, FILM*.SND)"""
     hnm, gld, sounds, banks = job
-    return film(hnm, gld['rate'] if gld else 15), film_sound(gld, sounds, banks) if gld else b''
+    return film(hnm, gld['rate'] if gld else 15), film_sound(gld, sounds, banks) if gld and gld['tracks'] else b''
 
 
 def lip_frames(pls, table):
@@ -1778,7 +1793,7 @@ def played(game, doors, blocks, vids, objects, places):
     used = {'COND.MAN': [(word(man, 2 + 8 * i + 6), 0) for i in range(9) if BOOK in objects and len(man) >= 74],
             'COND.POR': [(r[1], p) for p in places for r in doors[p - 1]], 'COND.BLK': [(r[1], p) for p in places for r in blocks[p - 1]],
             'COND.VID': [(r[1], p) for p in places for r in vids[p - 1]], 'COND.OBJ': [(table[2 + 11 * (o - 1) + 7], 0) for o in objects],
-            'COND.INV': [(word(inv, 2 + 2 * p), p) for p in places]}
+            'COND.INV': [(word(inv, 2 + 2 * p), p) for p in places if p < 124]}
     used.update({n: [(word(mon, 2 + 45 * (p - 1) + at), p) for p in places]
                  for n, at in (('CONDCLIC.MON', 0x0F), ('CONDHIT.MON', 0x25), ('CONDDEAD.MON', 0x29), ('CONDTAPE.MON', 0x23))})
     out, views, said, talkers = set(), set(), {}, {}
@@ -1801,8 +1816,17 @@ def played(game, doors, blocks, vids, objects, places):
                             said.setdefault(who, set()).add(args[0])
                             if name == 'CONDCLIC.MON':
                                 talkers.setdefault(here, dict())[who] = 1
+                    for op, _ in rule['actions']:
+                        if op == 51:             # the trial
+                            out |= {LOST_FILM, END_FILM, LAST_FILM}
+                            for who, lines in TRIAL.items():
+                                said.setdefault(who, set()).update(lines)
+                        elif op == 54:           # two who both answer
+                            for who in (23, 24):
+                                said.setdefault(who, set()).update((5, 6))
     if BOOK in objects and READING in places:
         views |= {READING << 8 | n for n in range(1, 9)}
+    views |= {i << 8 | n for i in (MAP, TELEPORT) if i in places for n in range(1, 9)}
     return out, views, said, talkers
 
 
@@ -1825,7 +1849,7 @@ def pack_world(game, doors, blocks, vids, objects, complete):
     script = lambda at: fill([word(people[i], at) for i in here], CHARACTERS)
     out = base(doors) + base(blocks) + base(vids)
     out += fill([NOBODY] + [here.index(i) if i in here else NOBODY for i in range(len(people))], 125)
-    out += fill([n if n <= SELF_SCRIPTS else 0 for n in struct.unpack_from('<124H', inv, 2)], 125)
+    out += fill([v for i, n in enumerate(struct.unpack_from('<124H', inv, 2)) if 0 < n <= SELF_SCRIPTS for v in (i, n)], 2 * SELF_SCRIPTS)
     out += fill(b''.join(struct.pack('<BBH', d[1], d[5], d[4] << 8 | d[3]) for d in all_doors), 4 * 124)
     out += fill([b[1] for b in all_blocks], 76) + fill([v[1] for v in all_vids], 92)
     out += fill([table[2 + 11 * i + 7] for i in range(142)], 142)
@@ -1838,7 +1862,7 @@ def pack_world(game, doors, blocks, vids, objects, complete):
     out += fill(states, 124) + fill([b[4] if b[0] else 0 for b in all_blocks], 76) + fill([v[0] for v in all_vids], 92)
     out += fill([table[2 + 11 * i] for i in range(142)], 142)
     out += fill(b''.join(bytes([m[0], m[0x2B] & 1, 0, 0, 0, m[0x11]]) + bytes(5) + m[0x1F:0x23] for m in (people[i] for i in here)), 15 * CHARACTERS)
-    assert len(out) <= 0xC000 - 0xB4F0, 'it is behind RULES.BIN'
+    assert len(out) <= 0xC000 - WORLD_AT, 'it is behind RULES.BIN'
     return out
 
 
@@ -2279,8 +2303,10 @@ def main():
     second = {i: t[1] for i, t in talkers.items() if len(t) > 1}
     for who, data in heads.items():          # (two who talk in one place are in one file)
         with_him = next((second[i] for i in second if talkers[i][0] == who), 0)
-        if who not in second.values() or who in [t[0] for t in talkers.values() if t]:
-            write(f'HEAD{who:03}.BIN', data.ljust(head_banks * BANK, b'\0') + heads[with_him] if with_him else data)
+        if who not in second.values() or who in TRIAL or who in [t[0] for t in talkers.values() if t]:
+            write(f'HEAD{who:03}.BIN', data)
+        if with_him:
+            write(f'HEAD{who + 100}.BIN', data.ljust(head_banks * BANK, b'\0') + heads[with_him])
     world_data = pack_world(game, doors, blocks_table, vids_table, objects,
                             bool(FARMER in heads and dog and {BONE, BOWL} <= set(objects) and {54, 55, 66, 51} <= set(kfgs)))
     script_data = pack_scripts(game)
@@ -2296,6 +2322,13 @@ def main():
         name = gam['animations'][n - 1].split('.')[0]
         turned = {f'FIL{page}{n:03}': frames for (f, page), frames in pages.items() if f == n}
         film_file, gld = None if turned else game.read(f'A4\\{name}.HNM'), game.read(f'A4\\{name}.GLD')
+        if n in (END_FILM, LAST_FILM):
+            film_file = game.read('A4\\ENDING.HNM') if n == END_FILM else film_file
+            music = game.read(END_MUSIC) if n == END_FILM and film_file else None
+            gld = dict(rate=25, frames=struct.unpack_from('<I', film_file, 16)[0] if film_file else 0, tracks=[[(0, 1, 127)]] if music else [])
+            if film_file:
+                jobs[f'FILM{n:03}'] = film_file, gld, {1: music}, END_BANKS
+            continue
         for file, film_file in (turned or {f'FILM{n:03}': film_file}).items():
             if not film_file or not isinstance(film_file, list) and film_file[:4] != b'HNM4':
                 continue

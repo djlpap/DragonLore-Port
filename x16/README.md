@@ -35,7 +35,7 @@ In the burial chamber lies the key to the catacombs' gate, and there a skeleton 
 Further in are a lever, what it sets going, and a second key.
 
 The tomb opens to a ring. The Dragon Knight in it goes his round too. Touch what lies on the tomb and he has something to say, then talk to him.
-What is in the tomb itself is for much later: it opens to a second ruby, from the castle, which isn't here yet.
+What is in the tomb itself is for much later: it opens to a second ruby, which is in the castle.
 
 At the far end of the avenue one more knight goes his round, and the road leads on to the ruined tower and into a tunnel. Something is buried
 there: the war hammer from the cabin digs it up (hold it, `USE`). It is the Spell Book. The door at the tunnel's end is shut to all but a spell.
@@ -47,7 +47,7 @@ of a page to turn it, with the film of it. The dragon is the cursor there, thoug
 To cast, put the book on your right hand. There are four runes at the bottom of the view then. Click the first of the spell's (or press 1 to 4), and they turn over: choose the
 second, and the third. Then the right button, or A, casts it. Each rune costs 5 of your 64 mana, as does the spell; you get that back in a few seconds, but nothing shows it, as in
 the PC game. Without enough, nothing happens. All nine spells of the game are in, and two of their pages can be got so far: the one that opens doors
-and the ball of fire. A spell that hits someone starts a fight, but does him no harm: in the PC game only two can be hurt by one, and those are in places that aren't here yet.
+and the ball of fire. A spell that hits someone starts a fight, but as in the PC game it only hurts two of all there are: the mage in the castle, and who guards the stone seats on the way there.
 
 Beyond the tunnel is the village. In the tavern stands a giant with two heads, George and Albert, who talk by turns. They want something fetched, and give you a ladle for it. It is in the hive, where someone guards
 it: only when she is dead can the ladle be filled. Bring it to the giant and he has three things for you.
@@ -74,25 +74,34 @@ On the mountain road a tree lies in the way, and someone at the standing stones 
 has an axe for you, for the dead tree by the ditch. In the wood wait two thieves, who can't agree who is to kill you, and at the lake two Dragon Knights who can't agree on anything.
 There the castle's gate is.
 
-The castle is on the game's second CD, and its first three parts are here: the lava cave under the gate, the drawbridge, the great hall and the rooms around it, and behind the sealed door the guardroom, the forge, the kitchen and the rooms there. What lies in the lava cave is guarded, and you can't have it yet.
+The castle is on the game's second CD, and all of it is here. First come the lava cave under the gate, the drawbridge, and the great hall and the rooms around it.
 A dragon keeps the drawbridge: it knows a certain ring, or you fight it, and it is the hardest fight so far. In the hall a dead man walks, and the throne remembers something. Three pieces of a seal are hidden
 in the rooms: one behind a shield that lacks a sword, one in a chest whose key hangs from the ceiling, one in the chapel's table, which wants its candles back. Click one on another in the satchel and they are joined.
-The library has a book worth reading. The stairs up are blocked till you have what is to come from the dungeon.
+The library has a book worth reading. The stairs up are blocked till you have something from the dragon's lair.
 
 The door that the whole seal opens leads to the guardroom (`GARD`). From it you get to the wine store and the guard's bedroom above it (`CHGA`, `CHAG`), and to the pillared hall (`SAPR`),
 with two dormitories (`LITS`, `LIT2`), a corridor (`COUL`) to the kitchen (`CUIS`) and the dining hall (`SAMA`), and the forge with its coal store (`FORG`, `ENTR`).
 The forge mends the broken key: put coal in the hearth, light it, work the bellows, heat the key, hammer it on the anvil, and cool it with a ladle of water.
-What the mended key opens is the dungeon, which isn't here yet: you keep the key till then.
+What the mended key opens is the dungeon.
 
-The upper floors are here too, but what opens the way up to them comes from the dungeon, so you can't walk there yet: the upper hall and landing (`HALL`, `STAI`), the servants' room and a bedroom (`DOMM`, `DOCA`), the nursery
+Below are a passage in the rock (`DEEP`) and the dungeon with its cages (`M2SP`), the torture chamber (`TORT`), the armoury (`ARMU`), a long passage (`COTR`) to the treasury (`TRES`), the cistern (`PISC`) and what is under
+its water (`SOUS`). Let the water out and they change: `M2S2`, `PIS2` and `SAZI` are the same rooms with it lower or higher, `SAZA` and `SAZO` without any. A skeleton wants its bones back for a key, and that opens the flooded hall (`ANTI`).
+Past it, and by a cave (`TOUR`), is the dragon's lair (`FUKO`). The dragon has things for you, and wants some; Diakonov's room (`TRAT`) is where it sends you for them. The armoury's walls want four stone eyes.
+In the treasury is the map of the castle (`MAPA`): use it on yourself and it opens at the floor you are on, and its sheets turn like the book's pages. With the teleport spell you get the same map (`TELE`), marked where you have been: click there and that is where you are.
+The right button puts either away.
+
+With what the dragon gives you the way up is open: the upper hall and landing (`HALL`, `STAI`), the servants' room and a bedroom (`DOMM`, `DOCA`), the nursery
 (`NURS`), the hall of the eagle (`SARO`), the red gallery (`PORT`), the royal rooms (`ROYA`), the plant gallery (`COCO`), the balcony (`AMIS`) and the study (`TRAV`); and by the narrow stairs (`STA2`)
 the battlements (`NIV2`, `NI22`), the mage's room (`MAGE`), the high walls (`NIV4`) and the top of the tower (`NIV5`).
 The stuffed eagle's chest takes four metal balls, once a burning twig has shown where, and what is in it fishes for the mage's key. The mage wants a sword, a shield and a crossbow. And there is an egg, which you carry before you once you have it.
 
+Then comes the trial. The judge calls all whom you have met, those you have wronged aren't there to speak, and each is for you or against you by what you did for him and by how wise or violent you have been. Enough of them, and you see the game's end; too few, and that is another one.
+After either you are at the menu again. So it can be played from the farm to the end.
+
 And you can fight. Put a sword on your right hand and it is there before you: the right button strikes, or A. The farmer, both dogs, the
 skeleton, the giant and all whom you meet after that fight back, by the PC game's rules, and who dies stays where he fell. Click him when `TAKE` shows, and you search him as in the PC game: he lies at the top left, beneath him is what he had, and to the right your satchel. Take what you want, or leave him something. You can die too: then there is the menu, with the games you saved.
 
-That is as far as it goes yet: 96 places. There is no putting things down. It has been
+That is the whole game: 115 places. There is no putting things down. It has been
 run on a real machine (before it had sound) as well as in the emulator, x16emu; the figures below are the
 emulator's, and the real one's loading and speed agreed with them.
 
@@ -125,7 +134,7 @@ Without the second CD all is made but the castle, whose gate then stays shut.
 It takes a CD's drive or folder, an image of it (`.iso` or `.bin`), the file `DRAGON1` or `DRAGON2` that is on it, or a folder
 of files you took out of those. A second argument says where the result goes, `build` if there is none.
 
-`build` then has all of it, about 460 MB:
+`build` then has all of it, about 600 MB:
 
 | | |
 |---|---|
@@ -203,7 +212,7 @@ The farmer is drawn into sprites, two sets of them, one shown while the other is
 4. in the vertical blank the sprites are swapped, and the picture with its palettes if you moved.
 
 A set of sprites has 20 KB. In the cabin he can come nearer than that is enough for, so he is drawn no larger than fits: up to
-18% smaller than on the PC. In the four pictures of a step his arms swing too wide even so, and their ends are left off.
+18% smaller than on the PC. Who fights you can come nearer still, and is then drawn as large as fits. In the four pictures of a step his arms swing too wide even so, and their ends are left off.
 
 ## The game's own rules
 
@@ -213,10 +222,10 @@ What you may do, and what comes of it, is not written into the program. The PC g
 hardly any new program.
 
 They change one state of the world: every door, obstacle and object of the whole game, 35 characters, 42 numbers, and how wise or
-violent you have been. It is 1 KB, is what a saved game has, and is there already for places that aren't.
+violent you have been. It is 1 KB, is what a saved game has, and was there from the start for places that weren't yet.
 
 Run on a PC beside `script.cpp`, 103,000 made-up situations over all scripts but 16 came out the same, but for one that the game doesn't get into: a thing
-lying in its place again while you still hold it. Those are for things that aren't here yet: the maps, the trial and the end.
+lying in its place again while you still hold it. Those 16 are the maps', the trial's and the end's. The trial, and what each of the stone circle says of you, were run the same way in 300,000 made-up games, and came out the same too.
 
 It takes two RAM banks: `RULES.BIN` with `WORLD.BIN` behind it, the state as the game begins, and `COND.BIN`, the scripts, 6.5 KB.
 
@@ -319,7 +328,7 @@ view, so it costs nothing in between.
 ## The stone circle
 
 It is where the game's trial will be. In it stand those who would speak for you now: up to ten, by how wise or violent you have been and what you
-have done to them and for them. The script of the way in puts them there (`Witnesses()` in `rules.c`), so if you change, others are there the next time.
+have done to them and for them. The script of the way in puts them there (`Other()` in `magic.c`), so if you change, others are there the next time.
 They are parts of the picture, as the cow is, and as in the PC game they have nothing to say yet.
 
 ## The mouse
@@ -331,7 +340,7 @@ moves smoothly whatever else is going on. VERA's address and FX registers are ke
 is a box too; the PC game goes by his pixels. At the sides of the picture you always turn.
 
 The cursors are the game's (`SP\*.SPR`), every second picture, 48x32 with 8 bits a pixel in the farmer's colours and those of
-the things. One is in the same four strips of VRAM as what you hold, since it is always one or the other. All of them take 94 KB of RAM. The KERNAL insists on moving
+the things. One is in the same four strips of VRAM as what you hold, since it is always one or the other. All of them take 91 KB of RAM. The KERNAL insists on moving
 sprite 0 itself, so that one is empty.
 
 ## The dog
@@ -374,8 +383,8 @@ They go where the farmer's sprites were: four pictures' room, so two or three ar
 interrupt shows them as they fall due. The view behind the door is put in VERA's other picture first, and is there
 as soon as the film ends.
 
-A film's sound has 12 banks, 8.9 seconds. Twenty-two films are longer, up to the 25.7 seconds of the one when you die (`MORT01`): the rest of their sound is a file of its own (`.SN2`)
-and goes where three of the views were, which are read again after it. When the background's 9 seconds in RAM run low on the way, more is read whenever the film is three pictures ahead.
+A film's sound has 12 banks, 8.9 seconds. Twenty-eight films are longer: the one when you die (`MORT01`) has 25.7 seconds, and the ending's music 75. The rest of their sound is a file of its own (`.SN2`)
+and goes where three of the views were (nine for the ending), which are read again after it. When the background's 9 seconds in RAM run low on the way, more is read whenever the film is three pictures ahead.
 
 ## Talking
 
@@ -399,12 +408,12 @@ played, through 64 KB of RAM: it can be 5.9 seconds ahead.
 | A view, with its masks (the largest) | 96 KB | 71 KB |
 | Sound: his, and what is ahead of the card | none | 216 KB |
 | The head of him who talks | none | 184 KB |
-| The objects | none | 71 KB, packed |
+| The objects | none | 80 KB, packed |
 | The cursors, and the mask of the cow led along | none | 96 KB |
 | The dog | none | 362 KB, in the head's place and 3 views' |
 | Fighting: the weapon, and who you fight | none | 184 KB, and up to 312 KB (the Dragon Knight: and 3 views') |
 | The rules, the scripts and the state of the world | none | 32 KB |
-| Views in memory at a time | 6 | 13 (fewer, but at least 6, on the farm, where the dogs are, in the tomb, on the castle's drawbridge and in the tavern) |
+| Views in memory at a time | 6 | 12 (fewer, but at least 6, on the farm, where the dogs are, in the tomb, on the castle's drawbridge and in the tavern) |
 
 The views fill whatever RAM is left. In the time left over between his steps the program reads the ones you could
 go to next, then the ones next to those. Six are enough to turn without waiting, so there

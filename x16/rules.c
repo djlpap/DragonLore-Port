@@ -65,37 +65,6 @@ static void ToHand(uint8_t n)
     held = Index(n);
 }
 
-/* ---- The stone circle, where the trial will be: who will speak for you is there. It goes by what you have done to them (number 39), and for them (35), and
- * by how wise or violent you are. */
-#define CIRCLE 50
-static void Witnesses(void)
-{
-    static const struct {
-        uint8_t who;             /* the obstacle he is */
-        uint16_t gone;           /* a bit of number 39 */
-        uint8_t owes;            /* and one of 35 */
-        uint8_t above, below;    /* or the balance is more than that, or less (0: never) */
-    } all[10] = {
-        {9, 0x10, 0, 156, 0}, {2, 0x02, 0, 255, 100}, {4, 0x20, 4, 255, 0}, {8, 0x01, 2, 155, 0}, {10, 0x80, 16, 255, 0},
-        {5, 0x40, 1, 99, 0}, {7, 0x08, 0, 99, 0}, {1, 0x100, 0, 255, 100}, {6, 0x04, 0, 255, 156}, {3, 0x200, 0, 100, 0}
-    };
-    static uint8_t i, there;
-    static uint16_t n;
-
-    n = truth.globals[11];
-    for(i = 0; i < 10; i++) {
-        there = 0;
-        if(all[i].above != 255 && truth.balance > all[i].above && (i != 3 || n != 2))
-            there = 1;
-        if(truth.balance < all[i].below || (truth.globals[34] & all[i].owes && (i != 3 || n)))
-            there = 1;
-        if(truth.globals[38] & all[i].gone)
-            there = 0;
-        truth.blocks[world.blockBase[CIRCLE] + all[i].who - 1] = there;
-    }
-    changed |= PICTURE;
-}
-
 /* ---- You are in another place: who is here is in `game.here`, and who was goes back to the others. */
 static void Leave(void)
 {
@@ -224,7 +193,12 @@ static uint8_t Script(void)
     case COND_BLOCK: script = world.blockScript[i]; break;
     case COND_VID:   script = world.vidScript[i]; break;
     case COND_THING: script = world.objectScript[i - 1]; break;
-    case COND_SELF:  script = world.selfScript[i]; break;
+    case COND_SELF:
+        script = 0;
+        for(op = 0; op < 5; op++)
+            if(world.selfScript[op].at == i)
+                script = world.selfScript[op].script;
+        break;
     case COND_CLICK: script = hereIs == NOBODY ? 0 : world.clickScript[hereIs]; break;
     case COND_HIT:   script = world.hitScript[hereIs]; break;
     case COND_DEAD:  script = world.deadScript[hereIs]; break;
@@ -334,7 +308,7 @@ static void Step(void)
             case 31: noDefault = 0; break;
             case 32: ToSatchel(a); break;
             case 33: truth.keptAt = shown; break;
-            case 36: actTo = READING << 8; act = ACT_GO; return;     /* (Do() has the page) */
+            case 36: case 42: case 43: case 51: case 54: case 55: act = ACT_OTHER; actN = op; return;
             case 34: act = ACT_GO; actTo = truth.keptAt; return;
             case 37: act = ACT_GO; actTo = (shown & 0xFF00) | b; return;
             case 40: truth.lost = Number(held); if(held) Gone(truth.lost, 0); break;
@@ -350,7 +324,6 @@ static void Step(void)
             case 46: game.here.life = 0; game.here.how = DEAD; changed |= SOMEONE_ELSE; break;
             case 49: truth.balance = truth.balance > a ? truth.balance - a : 0; break;
             case 50: truth.balance += a; if(truth.balance > 256) truth.balance = 256; break;
-            case 55: Witnesses(); break;
             case 57: i = game.maxLife - game.life; game.life += a < i ? a : i; break;
             case 58: game.life = 0; break;
             case 61: game.here.life = a;     /* and */
@@ -375,7 +348,7 @@ static void Step(void)
             act = ACT_GO;
             actTo = d->to;
         }
-    } else if(scriptKind == COND_THING && !matched && !i) {
+    } else if(scriptKind == COND_THING && !i && (!matched || (!held && truth.objects[scriptOf - 1] == 3))) {     /* (you take it all the same) */
         if(toHand && !held)
             ToHand(scriptOf);
         else

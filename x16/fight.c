@@ -329,6 +329,11 @@ static void Struck(void)         /* he strikes you, if it lands */
     event = COND_TAPE;
 }
 
+/* A spell hurts two of all there are (it is their record's +0x15): the mage, and who is at the seats. What it does also goes by
+ * how good you are at magic, which hardly changes. */
+#define SPELLS_HURT(view) (PLACE(view) == 46 || PLACE(view) == 99)
+#define MAGIC 64
+
 static void Think(void)
 {
     static uint8_t r;
@@ -342,18 +347,20 @@ static void Think(void)
     if(hit == 1 && mode != ONCE) {
         StartFight();
         hit = 2;
-        r = Lands(game.life + game.skill, foe->life + pack.skill);
+        r = hasBook ? SPELLS_HURT(shown) : Lands(game.life + game.skill, foe->life + pack.skill);
         Push();
         mode = ONCE;
         state = PARRIES;
         counter = 0;
         if(r) {
             state = HURT;
-            n = arms.damage + Dice(game.skill / 5);
-            if(game.maxLife < 255)  ++game.maxLife;
-            if(game.maxSkill < 255) ++game.maxSkill;
+            n = arms.damage + Dice((hasBook ? MAGIC : game.skill) / 5);
+            if(!hasBook) {
+                if(game.maxLife < 255)  ++game.maxLife;
+                if(game.maxSkill < 255) ++game.maxSkill;
+            }
             foe->life = n >= foe->life ? 0 : foe->life - n;
-            bloodStep = 1;
+            bloodStep = !hasBook;            /* (its bank has the runes instead) */
         }
     }
     switch(mode) {
@@ -684,7 +691,7 @@ static void Look(void)           /* (the cursor: `look`) */
     look = PLAIN;
     if(!pointing)
         return;
-    if(ON_BAG && scene.objects && PLACE(shown) != READING) {
+    if(ON_BAG && scene.objects && !Looking()) {
         over = THE_BAG;
         n = BAG;
     } else if(BAR_SHOWN && (overWhich = RuneAt()) < 4) {
@@ -758,7 +765,7 @@ static void NearWho(void)
     uint8_t n;
 
     whoNear = lateHead = 0;
-    if(canSelf && PLACE(shown) != READING) {
+    if(canSelf && !Looking()) {
         whoNear = 4;
         return;
     }

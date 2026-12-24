@@ -69,7 +69,7 @@
 #define L0_TILE    0x9F2F
 
 /* ---- What convert.py's SCENE.BIN says of all the other files. scene() there has the same. */
-#define VERSION     20
+#define VERSION     21
 #define MAX_FRAMES  90
 #define MAX_HEADS   45
 #define MAX_SLOTS   24
@@ -84,9 +84,13 @@
 #define LOOP_BANKS  12           /* 8.9 seconds of the place's sounds, */
 #define VOICE_BANKS 8            /* and in FILM_BANKS a film's, or 5.9 of what he says */
 #define FILM_BANKS  12
-#define REST_SLOTS  3            /* a longer one's goes on where views were */
+#define REST_SLOTS  restSlots    /* a longer one's goes on where views were */
+#define END_REST    80           /* banks, for the ending's: all that the views have but a few */
 #define REST_BANKS  (REST_SLOTS * scene.slotBanks)
 #define DEATH_FILM  177
+#define LOST_FILM   214          /* the trial's, */
+#define END_FILM    6            /* and the end's: convert.py has them too */
+#define LAST_FILM   211
 
 typedef struct {                 /* how to draw someone's frames */
     uint8_t sets[8][16];
@@ -174,6 +178,7 @@ typedef struct {                 /* the same of the Spell Book's: in place of th
     char magic[2];               /* "BK" */
     uint8_t first[SPELLS], count[SPELLS];    /* the spells' pictures, one for two steps; those that fly have FLIGHT before them, and four */
     uint8_t cost[SPELLS], script[SPELLS];    /* sets of `count` for how far off they burst */
+    uint8_t hurts[3];            /* what those take of the life of who can be hurt so */
 } Book;
 #define book (*(Book *)&arms)
 #define FLIGHT 16
@@ -184,7 +189,9 @@ typedef struct {                 /* the same of the Spell Book's: in place of th
 #define FARM   54                /* where the farmer is */
 #define KENNEL 66                /* where the dog can be fed */
 #define READING 121              /* the Spell Book open */
-#define IN_HAND (held && PLACE(shown) != READING)            /* (there it doesn't show, and the cursor does) */
+#define MAP 41                   /* and the map of the castle, */
+#define TELEPORT 123             /* and that a spell takes you by */
+#define IN_HAND (held && !Looking())             /* (there it doesn't show, and the cursor does) */
 #define ROAD   65                /* where the other is, till you use the whistle */
 #define DOGS(v) (scene.dogSlots != 255 && (PLACE(v) == KENNEL || (PLACE(v) == ROAD && dogOnRoad)))
 /* In place of a view, where a click goes: what has a script (rules.c), by its number in WORLD.BIN. */
@@ -198,6 +205,7 @@ typedef struct {                 /* the same of the Spell Book's: in place of th
 uint8_t headFirst[25], headCount[25];        /* (for fx.s) */
 
 #define FOCAL 220                /* the depth a frame is drawn 1:1 at */
+#define NEAREST 50               /* nearer, the game doesn't draw him */
 #define NEAR  110                /* nearer, he would not fit the sprites */
 #define WHOLE 134                /* the farmer is drawn no larger than he is here, where he just fits */
 #define WHOLE_DOG 230            /* and the dog than here */
@@ -512,7 +520,9 @@ typedef struct {                 /* all that changes in the game's world, and is
 typedef struct {
     uint8_t doorBase[125], blockBase[125], vidBase[125];     /* the first of a place's */
     uint8_t whoAt[125];          /* who is in it, NOBODY */
-    uint8_t selfScript[125];     /* what using a thing on yourself does there (0: anywhere) */
+    struct {
+        uint8_t at, script;
+    } selfScript[6];             /* what using a thing on yourself does in a place (0: anywhere) */
     DoorTo doors[124];
     uint8_t blockScript[76], vidScript[92], objectScript[142];
     uint8_t clickScript[CHARACTERS], hitScript[CHARACTERS], deadScript[CHARACTERS], tapeScript[CHARACTERS];
@@ -523,7 +533,7 @@ typedef struct {
     } file;                      /* from here on, a file of a saved game */
     State state;
 } World;
-#define WORLD_AT 0xB4F0u         /* (farm.cfg) */
+#define WORLD_AT 0xB560u         /* (farm.cfg) */
 #define world (*(World *)WORLD_AT)
 typedef char worldFits[WORLD_AT + sizeof(World) <= 0xC000u ? 1 : -1];
 #define truth world.state
@@ -552,7 +562,7 @@ static uint8_t rule[92];         /* what Fetch() gets */
 static uint8_t *fetchAt;
 static uint8_t scriptKind, scriptOf;         /* COND_* and the entry whose script it is */
 static uint8_t hereIs = NOBODY;  /* who `game.here` is */
-enum { ACT_NONE, ACT_FILM, ACT_SAY, ACT_GO };
+enum { ACT_NONE, ACT_FILM, ACT_SAY, ACT_GO, ACT_OTHER };     /* (the last: what is seldom, in magic.c's Other()) */
 static uint8_t act, actN;
 static uint16_t actTo;
 static uint8_t matched;          /* there was something to do */
@@ -579,6 +589,12 @@ static void Fetch(void)
 {
     FetchFrom(SCRIPT_BANK);
 }
+static uint8_t Looking(void)     /* at the book or a map: places without anything to walk to */
+{
+    uint8_t p = PLACE(shown);
+
+    return p == READING || p == MAP || p == TELEPORT;
+}
 static uint8_t FromRules(void *at)
 {
     uint8_t was = PEEK(BANK_REG);
@@ -589,6 +605,18 @@ static uint8_t FromRules(void *at)
     POKE(BANK_REG, was);
     return n;
 }
+static void ToRules(void *at, uint8_t n)     /* (from SEEN's bank) */
+{
+    uint8_t was = PEEK(BANK_REG);
+
+    POKE(BANK_REG, RULES_BANK);
+    *(uint8_t *)at = n;
+    POKE(BANK_REG, was);
+}
+static uint8_t trialAt;          /* how far the trial is, 0: there is none */
+static uint8_t theEnd;           /* 1: it is lost, 2: you are cleared */
+static void Other(void);
+static void Trial(void);
 static void Settle(void);
 static void Lead(void);
 static void Useful(void);
@@ -630,7 +658,7 @@ static uint8_t casting;          /* the spell that is on its way, 0: none */
 static uint8_t burst, castAt;    /* it isn't flying (any more); its step */
 static uint8_t castBase;         /* and first picture then */
 static uint8_t bookPicture;      /* to be shown */
-static uint8_t castHit;          /* it has reached him who is here */
+static uint8_t castHit;          /* the spell that has reached him who is here */
 static uint8_t spellDone;        /* its script, when it is over */
 #define BAR_SET 5
 #define BAR_LAST (2 * BAR_SET)
@@ -639,7 +667,7 @@ static uint8_t spellDone;        /* its script, when it is over */
 #define MOST_MANA 64
 #define RUNE_SPRITES 72          /* (behind the satchel's) */
 #define RUNES_AT 0x6000u         /* in the hidden picture's place, as the blood */
-#define BAR_SHOWN (hasBook && !casting && barAt <= BAR_LAST + 2 && PLACE(shown) != READING)
+#define BAR_SHOWN (hasBook && !casting && barAt <= BAR_LAST + 2 && !Looking())
 static uint8_t RuneAt(void);
 static void Magic(void);
 static void CastSpell(void);
@@ -793,6 +821,7 @@ static void StartLoad(uint16_t v)
 static uint8_t filmReading, filmHeard;       /* the film whose sound is being read, or is there */
 static uint16_t filmBlocks;                  /* 128s of it */
 static uint8_t filmFrom;                     /* the first of its banks */
+static uint8_t restSlots;                    /* that it takes */
 static uint8_t filmRest;                     /* or of those with the rest of a long one, which is being read */
 
 static void StopLoad(void)
@@ -900,15 +929,22 @@ static void MoreLoop(void)
     LoopAdd(n >> 7);
 }
 
+static void NoLoop(void)
+{
+    if(loopOpen == 1 || loopOpen == 2)
+        cbm_k_close(3);
+    loopOpen = 3;
+    loopTo = loopToBank = 0;
+    LoopReset();
+}
+
 /* You are in another place: another loop. */
 static void NewLoop(void)
 {
     uint8_t i;
 
-    if(loopOpen == 1 || loopOpen == 2)
-        cbm_k_close(3);
-    loopOpen = loopTo = loopToBank = 0;
-    LoopReset();
+    NoLoop();
+    loopOpen = 0;
     for(i = 0; i < 24; i++)      /* a second */
         MoreLoop();
 }
@@ -970,7 +1006,7 @@ static void Guest(uint8_t who)
             guestBanks = 255;
             return;
         }
-        Digits(name + 11, who);
+        Digits(name + 11, second && who == talker ? who + 100 : who);
         POKE(BANK_REG, scene.headBank);
         face.magic = 0;
     }
@@ -990,7 +1026,12 @@ static void NewGuest(void)
     talker = who;
     if(!who && !second && (!lent || guest != DOG))
         who = guest;
-    second = SECOND(i);
+    if(second != SECOND(i)) {                /* (another file: with him who is behind, or without) */
+        CloseGuest();
+        guest = 0;
+        guestBanks = 255;
+        second = SECOND(i);
+    }
     if(DOGS(shown))
         who = DOG;
     if(who == DOG)
@@ -1686,8 +1727,10 @@ static void Draw(void)
 
     dogs = DOGS(shown);
     dx = High(dx, cosine) - High(dz, sine);
-    if(depth < 0 || !foe)
+    if(depth <= NEAREST || !foe)
         depth = 0;
+    else if(depth < NEAR)        /* (smaller than he should be, but he can be seen, and struck) */
+        depth = NEAR;
     late = depth >= NEAR && depth < FAR && dx < depth && -dx < depth;
     mirror = 0;
     half = 1;
@@ -2038,6 +2081,28 @@ static uint8_t Skip(void)        /* the space bar or the mouse's button, while c
     return k == ' ' || k == 0x0D;
 }
 
+/* The four pictures' maps, and where they and their tiles are. */
+#pragma code-name(push, "SEEN")
+static void FilmMaps(void)
+{
+    static uint8_t i, r, k;
+    static uint16_t at;
+
+    for(i = 0; i < 4; i++) {
+        at = FILM_MAPS + i * 0x400u;
+        filmMaps[i] = (0x10000 + at) >> 9;
+        filmTiles[i] = (0x10000 + FILM_AT + i * 0x2000u) >> 11 << 2;
+        for(r = 0; r < 13; r++) {
+            VramAt(1, at + r * 64);
+            for(k = 0; k < 20; k++) {
+                POKE(VERA_DATA0, (r < 12 ? r : 11) * 20 + k);
+                POKE(VERA_DATA0, 0);
+            }
+        }
+    }
+}
+#pragma code-name(pop)
+
 static uint8_t films[4], filmsIn;            /* those to be shown */
 static uint8_t under;            /* the Spell Book's page beneath the one that turns, or 0 */
 
@@ -2069,6 +2134,7 @@ again:
                 MoreLoop();
         }
         if(filmBlocks == FILM_BANKS * 64) {
+            restSlots = n == END_FILM ? END_REST / scene.slotBanks + 1 : 3;
             for(k = scene.slots - REST_SLOTS; (uint8_t)(SlotOf(shown) - k) < REST_SLOTS; --k)
                 ;
             for(r = 0; r < REST_SLOTS; r++)
@@ -2104,18 +2170,7 @@ again:
     count = *(uint16_t *)(0xA400 + 384);
 
     NoFarmer();
-    for(i = 0; i < 4; i++) {
-        at = FILM_MAPS + i * 0x400u;
-        filmMaps[i] = (0x10000 + at) >> 9;
-        filmTiles[i] = (0x10000 + FILM_AT + i * 0x2000u) >> 11 << 2;
-        for(r = 0; r < 13; r++) {
-            VramAt(1, at + r * 64);
-            for(k = 0; k < 20; k++) {
-                POKE(VERA_DATA0, (r < 12 ? r : 11) * 20 + k);
-                POKE(VERA_DATA0, 0);
-            }
-        }
-    }
+    InSeen(FilmMaps);
 
     filmShown = filmLoaded = 0;
     for(i = 0; i < count; i++) {
@@ -3005,7 +3060,7 @@ static void Go(uint16_t v)
     uint8_t place = PLACE(from);
 
     GoTo(v);
-    under = place == READING && PLACE(v) == READING ? (uint8_t)(v > from ? v : from) : 0;
+    under = place == PLACE(v) && Looking() ? (uint8_t)(v > from ? v : from) : 0;
     if(moved)
         Film();
     under = 0;
@@ -3017,19 +3072,6 @@ static void Go(uint16_t v)
     } else {
         InRules(Enter);          /* (a place that isn't there) */
     }
-}
-
-/* The book opens at the first spell you know: a page for each. 0: none. */
-static uint16_t Page(void)
-{
-    uint8_t n = 1;
-    uint8_t known = FromRules(&truth.globals[14]);
-
-    if(!known)
-        return 0;
-    for(; !(known & 1); known >>= 1)
-        ++n;
-    return READING << 8 | n;
 }
 
 /* What a click on `what` does by the game's scripts, or an event: KIND's, or 0x80 + one of COND_*, x 256 + which. The
@@ -3046,7 +3088,10 @@ static void Do(uint16_t what)
     running = 1;                 /* (what is said, and shown again after that, comes in between) */
     InRules(Begin);
     for(;;) {
-        InRules(Step);
+        if(trialAt)
+            InSeen(Trial);
+        else
+            InRules(Step);
         if(linesIn && (act != ACT_SAY || linesIn == sizeof lines || speaker != talkBy)) {
             goesOn = act == ACT_SAY && !to && !filmsIn;
             Talk();
@@ -3068,8 +3113,12 @@ static void Do(uint16_t what)
             talkBy = speaker;
             lines[linesIn++] = actN;
         } else if(act == ACT_GO)
-            to = actTo == READING << 8 ? Page() : actTo;
-        else if(filmsIn < sizeof films)
+            to = actTo;
+        else if(act == ACT_OTHER) {
+            InSeen(Other);
+            if(actTo)
+                to = actTo;
+        } else if(filmsIn < sizeof films)
             films[filmsIn++] = actN;
     }
     running = 0;
@@ -3107,11 +3156,11 @@ static void Press(void)
     }
     to = hand = 0;
     byKey = key == 'a';
-    if(PLACE(shown) != READING && thenBag) {
+    if(thenBag && !Looking()) {
         thenBag = 0;
         key = 'i';
     }
-    if(mouseHit == 2 && PLACE(shown) == READING) {
+    if(mouseHit == 2 && Looking()) {
         key = 'i';
     } else if(mouseHit == 2 && ON_BAG) {
         key = 'm';
@@ -3206,7 +3255,7 @@ static void Spells(void)
     static uint8_t was, up;
     uint16_t at;
 
-    if(PLACE(shown) == READING)
+    if(Looking())
         return;
     if(!moved) {
         if(!armsOn && !armsNew) {
@@ -3240,8 +3289,11 @@ static void Spells(void)
     if(castHit) {
         while(foeOpen < 2)
             MoreFoe();
-        if(foeOpen == 2)
-            InBank(Rouse);       /* (there is nobody yet whom it would hurt) */
+        if(foeOpen == 2) {
+            arms.damage = book.hurts[castHit - 2];
+            InBank(Rouse);
+            hit = 1;
+        }
         castHit = 0;
     }
 }
@@ -3308,20 +3360,35 @@ static void NewGame(void)
 /* You have been killed: the game's film, then it is as at the start, and the menu has the games you saved. 1: you want to stop. */
 static uint8_t Died(void)
 {
+    if(theEnd == 2) {            /* (its music needs nearly all of the views' room) */
+        for(firstSlot = scene.slots; firstSlot; )
+            slotView[--firstSlot] = 0;
+        GoTo(shown);
+        NoLoop();                /* (nothing of the place is heard with it) */
+        films[0] = END_FILM;
+        films[1] = LAST_FILM;
+        filmsIn = 2;
+        Film();
+        POKE(DC_VIDEO, PEEK(DC_VIDEO) & ~0x10);
+    }
     NewGame();
     Arm();
     GoTo(shown);
-    films[0] = DEATH_FILM;
-    filmsIn = 1;
-    Film();
+    if(theEnd < 2) {
+        films[0] = theEnd ? LOST_FILM : DEATH_FILM;
+        filmsIn = 1;
+        Film();
+    }
     filmHeard = 0;
     if(moved) {                  /* there was none */
         waitvsync();
         ShowPicture();
+        POKE(DC_VIDEO, PEEK(DC_VIDEO) | 0x10);
     }
     NewLoop();
     NewGuest();
-    dead = 1;
+    dead = !theEnd;
+    theEnd = 0;
     return Saved();
 }
 
@@ -3477,7 +3544,7 @@ int main(void)
             InBank(Choose);
             swingAt = 255;
         }
-        if(hasBook && key == 'a' && !casting && PLACE(shown) != READING)
+        if(hasBook && key == 'a' && !casting && !Looking())
             InSeen(CastSpell);
         if(BAR_SHOWN) {
             if((uint8_t)(key - '1') < 4) {
@@ -3487,13 +3554,13 @@ int main(void)
         }
         if(key == 'q' || key == 0x03)
             break;
-        if(key == 'i' && PLACE(shown) == READING) {      /* (the book is in your hand again) */
+        if(key == 'i' && Looking()) {    /* (the book is in your hand again) */
             POKE(BANK_REG, RULES_BANK);
             to = truth.keptAt;
             film = 0;
             way = BEHIND;
             key = 0;
-            thenBag = 1;
+            thenBag = PLACE(shown) != TELEPORT;
         }
         if(key == ' ')  paused ^= 1;
         if(key == 'f')  flatOut ^= 1;
@@ -3572,7 +3639,7 @@ int main(void)
             Do(SCRIPT(event));
             event = 0;
         }
-        if(!game.life) {         /* (a script can take it too) */
+        if(!game.life || theEnd) {           /* (a script can take it too) */
             if(Died())
                 break;
             next = second = clock();
