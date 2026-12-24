@@ -915,12 +915,12 @@ struct Font {
         }
         return w;
     }
-    std::vector<std::string> wrap(const std::string& t) const {
+    std::vector<std::string> wrap(const std::string& t, int width = kW - 8) const {
         std::vector<std::string> out;
         std::string cur, word;
         auto flush = [&]() {
             std::string cand = cur.empty() ? word : cur + " " + word;
-            if (!cur.empty() && widthOf(cand) > kW - 8) { out.push_back(cur); cur = word; }
+            if (!cur.empty() && widthOf(cand) > width) { out.push_back(cur); cur = word; }
             else cur = cand;
             word.clear();
         };
@@ -1901,14 +1901,15 @@ struct Walk : Mode {
         savePortOptions();
     }
     Turner turner;
-    // An option is on/off (flag) or one of several values (choice, Enter steps through them); with
-    // neither it is something to do (the autosaves' page).
+    // An option is on/off (flag) or one of several values (choice, Enter steps through them).
     struct PortOption {
         const char* name;
         const char* text;
         bool Walk::*flag;
         int Walk::*choice;
         std::vector<const char*> values;
+        std::vector<const char*> texts = {};   // of each value, in place of text
+        const char* says(int v) const { return texts.empty() ? text : texts[size_t(v)]; }
     };
     static const std::vector<PortOption>& portOptions() {
         static const std::vector<PortOption> o = {
@@ -1931,8 +1932,6 @@ struct Walk : Mode {
             {"Autosave",
              "The game saves by itself when you enter a location, beside your own four saves. If "
              "you die you can carry on from there.", &Walk::optAuto, nullptr, {}},
-            {"Load an autosave...",
-             "The last two autosaves, with where and when they were made.", nullptr, nullptr, {}},
             {"Automatic map",
              "M shows a map of where you are, drawn as you explore. Touch: hold the top left "
              "corner.", &Walk::optMap, nullptr, {}},
@@ -1953,27 +1952,83 @@ struct Walk : Mode {
              "Turning left or right rotates the view instead of cutting. The two pictures don't "
              "always line up exactly, so a few spots may look off during the turn.",
              &Walk::optTurn, nullptr, {}},
-            {"Scaling",
-             "Square pixels as the original; smooth (bicubic); or smooth and sharp: then "
-             "sharpened where there is contrast, crisper without the blocks.",
-             nullptr, &Walk::optScaling, {"square pixels", "smooth", "smooth and sharp"}},
-            {"Wide screen",
-             "Fills the empty sides of a wide screen. Black: as the original. Blurred: the "
-             "picture, softly blurred. Decorative: a stone border. Wide view: the scene carried "
-             "on from the views either side.",
-             nullptr, &Walk::optSides, {"black", "blurred", "decorative", "wide view"}},
+            {"Scaling", "", nullptr, &Walk::optScaling, {"square pixels", "smooth", "smooth and sharp"},
+             {"As the original: every pixel is a block.",
+              "No blocks: soft, like a photograph.",
+              "As smooth, then sharpened where there is contrast."}},
+            {"Wide screen", "", nullptr, &Walk::optSides, {"black", "blurred", "decorative", "wide view"},
+             {"What is beside the picture on a wide screen: nothing, as the original.",
+              "What is beside the picture on a wide screen: the picture itself, softly blurred.",
+              "What is beside the picture on a wide screen: a stone border.",
+              "What is beside the picture on a wide screen: the scene, carried on from the views either side."}},
         };
         return o;
     }
-    static bool isAction(const PortOption& o) { return !o.flag && !o.choice; }
-    int portValue(const PortOption& o) const { return isAction(o) ? 0 : o.flag ? int(this->*o.flag) : this->*o.choice; }
+    int portValue(const PortOption& o) const { return o.flag ? int(this->*o.flag) : this->*o.choice; }
     void setPortValue(const PortOption& o, int v) {
-        if (isAction(o)) return;
         if (o.flag) this->*o.flag = v != 0;
         else this->*o.choice = std::clamp(v, 0, int(o.values.size()) - 1);
     }
+    // The menu's pages: a first one that leads to the others, by what the options are for.
+    struct PortRow {
+        enum Kind { option, page, autosaves, first, game } kind;
+        const char* name;    // an option's as above
+        const char* text;    // what it does (an option has its own)
+        int to;              // page
+    };
+    struct PortPage { const char* title; std::vector<PortRow> rows; };
+    static const std::vector<PortPage>& portPages() {
+        static const PortRow back{PortRow::first, "Back", "Esc does that too. F1 goes back to the game.", 0};
+        auto opt = [](const char* name) { return PortRow{PortRow::option, name, "", 0}; };
+        static const std::vector<PortPage> p = {
+            {"ENHANCEMENT OPTIONS",
+             {{PortRow::page, "Picture...", "Scaling, wide and full screen, smooth turning, fades.", 1},
+              {PortRow::page, "Help in the game...", "Bars, a map, and easier fights.", 2},
+              {PortRow::page, "Saves and controls...", "Autosave, touch controls, and what comes after the ending.", 3},
+              {PortRow::game, "Back to the game", "F1 or Esc do that too.", 0}}},
+            {"PICTURE",
+             {opt("Scaling"), opt("Wide screen"), opt("Full screen"), opt("Smooth turning"), opt("Fade between scenes"),
+              opt("Clean body outlines"), back}},
+            {"HELP IN THE GAME", {opt("Life and mana bars"), opt("Automatic map"), opt("Enemy improvements"), opt("No damage"), back}},
+            {"SAVES AND CONTROLS",
+             {opt("Autosave"),
+              {PortRow::autosaves, "Load an autosave...", "The last two autosaves, with where and when they were made.", 0},
+              opt("Restart after the ending"), opt("Touch controls"), back}},
+        };
+        return p;
+    }
+    static int optionNamed(const char* name) {
+        const auto& o = portOptions();
+        for (size_t i = 0; i < o.size(); i++)
+            if (!std::strcmp(o[i].name, name)) return int(i);
+        return 0;
+    }
     bool portMenu = false;
-    int portSel = 0;
+    int portPage = 0, portSel = 0;
+    const std::vector<PortRow>& portRows() const { return portPages()[size_t(portPage)].rows; }
+    std::vector<uint8_t> pageBack;   // how light the picture behind the menu is, 0..31
+    void openPortMenu(int page = 0, int row = 0) {
+        // The game's picture as it stands, without the pointer.
+        int x = mx, y = my;
+        mx = my = -1000;
+        portMenu = false;
+        Screen s;
+        render(s);
+        mx = x;
+        my = y;
+        pageBack.resize(s.px.size());
+        std::vector<uint32_t> argb(s.px.size());
+        s.toArgb(argb.data());
+        for (size_t i = 0; i < argb.size(); i++)
+            pageBack[i] = uint8_t(((argb[i] >> 16 & 255) * 2 + (argb[i] >> 8 & 255) * 5 + (argb[i] & 255)) >> 6);
+        portMenu = true;
+        portPage = page;
+        portSel = row;
+    }
+    void toPage(int n) {   // back to the first page: to the row one came from
+        portSel = n ? 0 : portPage - 1;
+        portPage = n;
+    }
     std::string portFile() const { return saveDir + "/DLPORT.CFG"; }
     static std::string portKeyName(const PortOption& o) {
         std::string key = o.name;
@@ -2001,55 +2056,100 @@ struct Walk : Mode {
         std::ofstream out(portFile());
         out << "version 2\n";
         for (const auto& o : portOptions())
-            if (!isAction(o) && (o.flag != &Walk::optTouch || touchChosen)) out << portKeyName(o) << ' ' << portValue(o) << '\n';
+            if (o.flag != &Walk::optTouch || touchChosen) out << portKeyName(o) << ' ' << portValue(o) << '\n';
     }
-    static constexpr int kPortTop = 26, kPortRow = 9, kPortFoot = kH - 11;
+    static constexpr int kPortTop = 40, kPortRow = 13, kPortHelp = 142, kPortFoot = 182;
+    static constexpr int kPanelL = 10, kPanelT = 4, kPanelR = 309, kPanelB = 195;
+    int portRowY(int r) const {   // with a gap before those that lead away
+        auto k = portRows()[size_t(r)].kind;
+        return kPortTop + r * kPortRow + (k == PortRow::first || k == PortRow::game ? 6 : 0);
+    }
     int portRowAt(int x, int y) const {
-        (void)x;
-        int r = (y - kPortTop + 2) / kPortRow;
-        return y >= kPortTop - 2 && y < kPortFoot - 2 && r >= 0 && r < int(portOptions().size()) ? r : -1;
+        if (x < kPanelL || x > kPanelR) return -1;
+        for (int r = 0; r < int(portRows().size()); r++)
+            if (y >= portRowY(r) - 2 && y <= portRowY(r) + 10) return r;
+        return -1;
     }
-    void portToggle(int i) {
-        if (i < 0 || i >= int(portOptions().size())) return;
+    void portChange(int i, int by) {
         const PortOption& o = portOptions()[size_t(i)];
-        if (isAction(o)) { portMenu = false; openAutosaves(false); return; }
-        setPortValue(o, o.flag ? !portValue(o) : (portValue(o) + 1) % int(o.values.size()));
+        int n = o.flag ? 2 : int(o.values.size());
+        setPortValue(o, (portValue(o) + by + n) % n);
         if (o.flag == &Walk::optTouch) touchChosen = true;
         world.noDamage = optNoDamage;
         savePortOptions();
     }
+    void portChoose() {
+        const PortRow& row = portRows()[size_t(portSel)];
+        switch (row.kind) {
+        case PortRow::option: portChange(optionNamed(row.name), 1); break;
+        case PortRow::page: toPage(row.to); break;
+        case PortRow::autosaves: portMenu = false; openAutosaves(false); break;
+        case PortRow::first: toPage(0); break;
+        case PortRow::game: portMenu = false; break;
+        }
+    }
+    void portLeave() { if (portPage) toPage(0); else portMenu = false; }
     void portKey(SDL_Keycode k) {
-        int n = int(portOptions().size());
-        if (k == SDLK_F1 || k == SDLK_ESCAPE) portMenu = false;
+        int n = int(portRows().size());
+        if (k == SDLK_F1) portMenu = false;
+        else if (k == SDLK_ESCAPE) portLeave();
         else if (k == SDLK_UP) portSel = (portSel + n - 1) % n;
         else if (k == SDLK_DOWN) portSel = (portSel + 1) % n;
-        else if (k == SDLK_RETURN || k == SDLK_SPACE) portToggle(portSel);
+        else if (k == SDLK_RETURN || k == SDLK_SPACE) portChoose();
+        else if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+            const PortRow& row = portRows()[size_t(portSel)];
+            if (row.kind == PortRow::option) portChange(optionNamed(row.name), k == SDLK_LEFT ? -1 : 1);
+        }
     }
-    void drawPortMenu(Screen& s) {
+    // A framed panel over the game's picture, darkened and without its colours.
+    void panelStart(Screen& s, const std::string& title) const {
         s.pal = Palette();
         s.pal.put(0, 0, 0, 0);
+        for (int i = 0; i < 32; i++) s.pal.put(200 + i, i * 5 / 8, i * 5 / 8, i * 6 / 8);
         s.pal.put(253, 4, 5, 9);
-        std::fill(s.px.begin(), s.px.end(), uint8_t(253));
-        font.drawLeft(s, "ENHANCEMENT OPTIONS", (kW - font.widthOf("ENHANCEMENT OPTIONS")) / 2, 4, 63, 52, 20, 252);
-        const std::string credit = "Port by Djlpap 2027";
-        font.drawLeft(s, credit, (kW - font.widthOf(credit)) / 2, 15, 36, 36, 40, 248);
-        const auto& o = portOptions();
-        for (size_t i = 0; i < o.size(); i++) {
-            bool sel = int(i) == portSel;
-            std::string line = isAction(o[i]) ? std::string(o[i].name) : o[i].flag ? std::string(portValue(o[i]) ? "[x] " : "[ ] ") + o[i].name
-                                         : std::string(o[i].name) + ": " + o[i].values[size_t(portValue(o[i]))];
-            if (sel) font.drawLeft(s, line, 30, kPortTop + kPortRow * int(i), 63, 63, 63, 255);
-            else font.drawLeft(s, line, 30, kPortTop + kPortRow * int(i), 40, 40, 44, 251);
-            if (sel) font.drawLeft(s, ">", 18, kPortTop + kPortRow * int(i), 63, 52, 20, 252);
+        s.pal.put(246, 28, 24, 14);
+        s.pal.put(245, 63, 52, 20);
+        for (size_t i = 0; i < s.px.size(); i++) s.px[i] = i < pageBack.size() ? uint8_t(200 + pageBack[i]) : 253;
+        auto box = [&](int l, int t, int r, int b, uint8_t c) {
+            for (int y = t; y <= b; y++)
+                for (int x = l; x <= r; x++) s.px[size_t(y * kW + x)] = c;
+        };
+        box(kPanelL, kPanelT, kPanelR, kPanelB, 253);
+        for (int in : {0, 3}) {
+            box(kPanelL + in, kPanelT + in, kPanelR - in, kPanelT + in, 246);
+            box(kPanelL + in, kPanelB - in, kPanelR - in, kPanelB - in, 246);
+            box(kPanelL + in, kPanelT + in, kPanelL + in, kPanelB - in, 246);
+            box(kPanelR - in, kPanelT + in, kPanelR - in, kPanelB - in, 246);
         }
-        int y = kPortTop + kPortRow * int(o.size()) + 3;
-        for (const auto& row : font.wrap(o[size_t(portSel)].text)) {
-            font.drawLeft(s, row, (kW - font.widthOf(row)) / 2, y, 50, 50, 54, 250);
+        for (int x : {kPanelL - 1, kPanelR - 4})
+            for (int y : {kPanelT - 1, kPanelB - 4}) box(x, y, x + 5, y + 5, 245);
+        font.drawLeft(s, title, (kW - font.widthOf(title)) / 2, 12, 63, 52, 20, 252);
+    }
+    void drawPortMenu(Screen& s) {
+        panelStart(s, portPages()[size_t(portPage)].title);
+        const std::string credit = "Port by Djlpap 2027";
+        if (!portPage) font.drawLeft(s, credit, (kW - font.widthOf(credit)) / 2, 23, 36, 36, 40, 248);
+        const auto& rows = portRows();
+        for (int r = 0; r < int(rows.size()); r++) {
+            bool sel = r == portSel;
+            std::string line = rows[size_t(r)].name;
+            if (rows[size_t(r)].kind == PortRow::option) {
+                const PortOption& o = portOptions()[size_t(optionNamed(rows[size_t(r)].name))];
+                line = o.flag ? (portValue(o) ? "[x] " : "[ ] ") + line : line + ": " + o.values[size_t(portValue(o))];
+            }
+            if (sel) font.drawLeft(s, line, 38, portRowY(r), 63, 63, 63, 255);
+            else font.drawLeft(s, line, 38, portRowY(r), 42, 40, 36, 251);
+            if (sel) font.drawLeft(s, ">", 26, portRowY(r), 63, 52, 20, 252);
+        }
+        const PortRow& row = rows[size_t(portSel)];
+        int y = kPortHelp;
+        const PortOption& chosen = portOptions()[size_t(optionNamed(row.name))];
+        for (const auto& t : font.wrap(row.kind == PortRow::option ? chosen.says(portValue(chosen)) : row.text, 276)) {
+            font.drawLeft(s, t, 22, y, 50, 50, 54, 250);
             y += 10;
         }
-        std::string foot = optTouch ? "Tap an option: switch it. Tap here: back."
-                                    : "Up/Down, Enter or click: switch. F1 or Esc: back.";
-        font.drawLeft(s, foot, (kW - font.widthOf(foot)) / 2, kPortFoot, 32, 32, 36, 249);
+        pageFoot(s, optTouch ? (portPage ? "Tap: change. Tap here: back." : "Tap: choose. Tap here: to the game.")
+                             : portPage ? "Click or Enter: change. Esc: back." : "Click or Enter: choose. Esc: to the game.");
     }
     bool ownPage() const { return portMenu || autoPage || mapOpen; }   // one of the port's own pages is up
     static bool isSpecial(int location) { return location == 41 || location == 121 || location == 123; }   // the maps, the Spell Book
@@ -2061,7 +2161,7 @@ struct Walk : Mode {
         font.drawLeft(s, title, (kW - font.widthOf(title)) / 2, 4, 63, 52, 20, 252);
     }
     void pageFoot(Screen& s, const std::string& text) const {
-        font.drawLeft(s, text, (kW - font.widthOf(text)) / 2, kPortFoot, 32, 32, 36, 249);
+        font.drawLeft(s, text, (kW - font.widthOf(text)) / 2, mapOpen ? kH - 11 : kPortFoot, 32, 32, 36, 249);
     }
 
     // ---- Autosave (enhanced): on entering a location, once you can act there. DRAGON.AUT and the one
@@ -2105,6 +2205,7 @@ struct Walk : Mode {
             } catch (std::exception&) {}   // not a save: not offered
         }
         if (died && autoRows.empty()) return;
+        if (died) { openPortMenu(); portMenu = false; }   // (the picture behind it)
         autoDied = died;
         autoWait = died ? 100 : 0;
         autoSel = 0;
@@ -2117,7 +2218,7 @@ struct Walk : Mode {
     }
     void autoChoose(int i) {
         if (i < 0 || autoWait > 0) return;
-        if (i >= int(autoRows.size())) { autoPage = false; return; }
+        if (i >= int(autoRows.size())) { autoLeave(); return; }
         if (!loadGameFrom(autoRows[size_t(i)].file)) return;
         // it may have been asked for in the middle of a film or a conversation
         anim.reset();
@@ -2133,21 +2234,26 @@ struct Walk : Mode {
         zoomAt = 0;
         autoPage = false;
     }
+    void autoLeave() {   // after a death to the main menu, else to the options it was asked for in
+        autoPage = false;
+        if (!autoDied) { portMenu = true; portPage = 3; portSel = 1; }
+    }
     void autoKey(SDL_Keycode k) {
         int n = int(autoRows.size()) + 1;
         if (autoWait > 0) return;
-        if (k == SDLK_ESCAPE || k == SDLK_F1) autoPage = false;
+        if (k == SDLK_F1) autoPage = false;
+        else if (k == SDLK_ESCAPE) autoLeave();
         else if (k == SDLK_UP) autoSel = (autoSel + n - 1) % n;
         else if (k == SDLK_DOWN) autoSel = (autoSel + 1) % n;
         else if (k == SDLK_RETURN || k == SDLK_SPACE) autoChoose(autoSel);
     }
     void drawAutosaves(Screen& s) const {
-        pageStart(s, autoDied ? "CARRY ON FROM AN AUTOSAVE?" : "LOAD AN AUTOSAVE");
+        panelStart(s, autoDied ? "CARRY ON FROM AN AUTOSAVE?" : "LOAD AN AUTOSAVE");
         if (autoRows.empty()) {
             const std::string none = optAuto ? "There is none yet: the next is made when you enter a location."
                                              : "There is none: switch on Autosave first.";
             int y = 32;
-            for (const auto& row : font.wrap(none)) { font.drawLeft(s, row, (kW - font.widthOf(row)) / 2, y, 50, 50, 54, 250); y += 10; }
+            for (const auto& row : font.wrap(none, 276)) { font.drawLeft(s, row, (kW - font.widthOf(row)) / 2, y, 50, 50, 54, 250); y += 10; }
         }
         for (int i = 0; i <= int(autoRows.size()); i++) {
             bool last = i == int(autoRows.size()), sel = i == autoSel;
@@ -2258,7 +2364,7 @@ struct Walk : Mode {
             font.drawLeft(s, letter, int(std::lround(x - font.widthOf(letter) / 2.0)), int(y) - 4, 63, 63, 63, 255);
         }
         int y = 24;
-        for (size_t n = 0; n < places.size() && y < kPortFoot - 12; n++) {
+        for (size_t n = 0; n < places.size() && y < kH - 23; n++) {
             bool closed = true;
             for (const auto& w : ways) if (w.to == places[n] && !w.closed) closed = false;
             std::string name = seen.visited(places[n]) ? automap::placeName(world.kfgName(places[n])) : "Not visited yet";
@@ -3593,8 +3699,8 @@ struct Walk : Mode {
         if (mapOpen) { mapOpen = false; return; }
         if (autoPage) { autoChoose(autoRowAt(y)); return; }
         if (portMenu) {
-            if (y >= kPortFoot - 2) portMenu = false;   // the footer: back
-            else if (int r = portRowAt(x, y); r >= 0) { portSel = r; portToggle(r); }
+            if (y >= kPortFoot - 2) portLeave();   // the footer: back
+            else if (int r = portRowAt(x, y); r >= 0) { portSel = r; portChoose(); }
             return;
         }
         world.noDamage = optNoDamage;
@@ -3625,7 +3731,7 @@ struct Walk : Mode {
         if (mapOpen) { mapOpen = false; return; }
         if (autoPage) { autoKey(k); return; }
         if (portMenu) { portKey(k); return; }
-        if (k == SDLK_F1) { portMenu = true; return; }   // enhanced: the Enhancement Options menu
+        if (k == SDLK_F1) { openPortMenu(); return; }   // enhanced: the Enhancement Options menu
         if (talk) {
             talk->key(k);
             if (talk->done) { talk.reset(); nextAnimation(); }
@@ -4162,7 +4268,9 @@ struct Walk : Mode {
         x = reachX(x, y);
         mx = x; my = y;
         if (mapOpen) { mapOpen = false; return; }
-        if (ownPage() || talk || anim || playerDead || menuPage) return;
+        if (portMenu) { portLeave(); return; }
+        if (autoPage) { if (!autoWait) autoLeave(); return; }
+        if (talk || anim || playerDead || menuPage) return;
         if (statsScreen || satchelText >= 0) { statsScreen = false; satchelText = -1; return; }   // any button
         if (showInventory) {   // 0x195d6: mode 3/5 -> 4/6
             if (openBag) { openBag = 0; return; }   // 0x1963a: first the open bag closes
@@ -4269,7 +4377,7 @@ struct Walk : Mode {
         }
         if (p.holding) {
             if (p.moved) return;
-            if (topRight(p.x0, p.y0) && !ownPage()) { portMenu = true; return; }
+            if (topRight(p.x0, p.y0) && !ownPage()) { openPortMenu(); return; }
             if (topLeft(p.x0, p.y0) && optMap && inScene() && !showInventory) { openMap(); if (mapOpen) return; }
             rightClick(p.x0, p.y0);
             return;

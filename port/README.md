@@ -70,10 +70,17 @@ the 64 damaged bytes right as the location loads, so they look as they were mean
 fifth, HELE view 64 (the mountain road), one standing stone has lost its 6-byte header on the CD and
 showed as a black hole; the stone itself is intact, and the port draws it.
 
-F1 opens the Enhancement Options menu (with a plain arrow pointer): changes that are not in the original, all off by default, each
-with a line saying what it does (the picture options, fades, smooth turning and scaling,
-come last; the menu's title carries the credit, "Port by Djlpap 2027"). Up/Down and Enter, or the mouse, switch them; F1 or Esc goes
-back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` next to the saves
+F1 opens the Enhancement Options menu (with a plain arrow pointer): changes that are not in the original, all off by default,
+over the game, which stands still meanwhile. Its first page leads to three others:
+
+| Page | Options |
+|---|---|
+| Picture | Scaling, Wide screen, Full screen, Smooth turning, Fade between scenes, Clean body outlines |
+| Help in the game | Life and mana bars, Automatic map, Enemy improvements, No damage |
+| Saves and controls | Autosave, Load an autosave, Restart after the ending, Touch controls |
+
+Up/Down and Enter, or the mouse, choose; Left/Right change an option either way; below is a line on what it does. Esc (or
+the right button) goes back a page, F1 to the game. They are kept in `DLPORT.CFG` next to the saves
 (the saves themselves stay the game's own format):
 - **Life and mana bars** (`--bars`): your life (and mana with the Spell Book) and the life of the
   character you fight, as bars at the top.
@@ -112,7 +119,7 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
     hold, leave a map or the book, close the satchel).
   - **Top-left corner**: the satchel, as in the original (a tap there closes it too).
     **Top-right corner**: the game menu; hold it for the Enhancement Options menu. In that menu a tap
-    on an option switches it and a tap on the bottom line goes back.
+    on a line chooses it or switches it, and a tap on the bottom line goes back a page.
   The pointer isn't drawn after a touch (an object carried still is).
 - **Full screen** (`--fullscreen`): the game fills the screen, as F11 or Alt+Enter do; for a
   touch screen with no keyboard. F11 and Alt+Enter switch the option too, and it is kept, so the

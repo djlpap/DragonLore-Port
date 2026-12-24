@@ -146,6 +146,7 @@ These print what is in a file; most take the extracted files as arguments.
 | `actors.py` | Where a location's character stands in each view | `python3 tools/actors.py game/CAB1.KFG game/VARIABLE.MON game/TMP.GAM` |
 | `ambience.py` | A location's music and background sounds | `python3 tools/ambience.py game/AMBI.BIN game/TMP.GAM game/SD CAB1` |
 | `combat.py` | A fight with a location's character (by number, see `dlview locations`), blow by blow | `python3 tools/combat.py game 54 --weapon 2` |
+| `upscale.py` | A trial: enlarges pictures 4 times with a small AI model, on your own computer. The game doesn't use them yet. Needs `python3 -m pip install numpy pillow ncnn`, and fetches the 5 MB model the first time | `python3 tools/upscale.py out view.bmp` |
 
 The decoders themselves are in
 `cryo.py` (HNM, KFG, sprites, the HSQ codec) and `hnm4.py` (the cutscene video format), for use
@@ -158,6 +159,8 @@ from your own scripts.
 
 ### Third-Party Libraries (SDL2)
 Pre-compiled Windows binary releases statically link **Simple DirectMedia Layer (SDL2)**, which is distributed under the [zlib License](https://libsdl.org):
+
+`tools/upscale.py` fetches a model of [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), copyright (c) 2021 Xintao Wang, under the BSD 3-Clause License. The model is not in this repository.
 
 > Simple DirectMedia Layer (SDL2)  
 > Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>  
