@@ -398,7 +398,7 @@ static void Settle(void)
     for(i = 0; i < view.patches; i++) {
         n = truth.blocks[view.patch[i].block];
         if(view.patch[i].block == A_LED_ONE)
-            n = game.led ? 1 : 0;
+            n = game.led == COW;
         if(!n || !(view.patch[i].frames >> n & 1))
             view.patch[i].tiles.rows = 0;
     }

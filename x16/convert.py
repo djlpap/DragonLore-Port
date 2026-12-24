@@ -88,10 +88,10 @@ VIEW_BANKS = 8               # a view may have
 MASK_ROOM = 7 * BANK // 2     # that the masks may take before they are cut to what can matter
 MAX_CUES = 5                 # of the dog's sounds
 DOG_HEADER = 1024
-MAX_PATCHES = 6              # of the obstacles in a view
+MAX_PATCHES = 10             # of the obstacles in a view
 MAX_THINGS = 5               # objects lying in a view
 MAX_OBJECTS, MAX_POINTS = 128, 10
-VERSION = 19                 # of SCENE.BIN: main.c has it too
+VERSION = 20                 # of SCENE.BIN: main.c has it too
 MAX_FRAMES, MAX_HEADS = 90, 45
 HEAD_TILES = 1001            # most tiles of a head, with an empty one: fx.s's LIST_SIZE
 HEAD_BANKS = 23              # and most RAM for all of one
@@ -104,7 +104,9 @@ PLACES = {54: 'CAB1', 55: 'CAB2', 66: 'NICH', 65: 'RDOG', 51: 'PAT1', 47: 'DOL1'
           78: 'LABY', 84: 'LYB1', 85: 'LYB2', 86: 'LYB3', 87: 'LYB4', 88: 'LYB7', 90: 'LYB5', 91: 'LYB6', 92: 'LYB8', 81: 'BAL1', 89: 'BAL2',
           108: 'CHEM', 77: 'BROC', 98: 'BRUC', 83: 'BRAC', 93: 'CHUT', 94: 'GROT', 95: 'HELE', 99: 'HEL2', 101: 'FALI', 103: 'FAI2', 102: 'FAA2', 97: 'LACK',
           1: 'BASR', 2: 'LAVE', 3: 'PONT', 4: 'GRAN', 13: 'PTIT', 15: '3CHA', 14: '2CHA', 7: 'CHAP', 8: 'BISH', 9: 'BIBL', 5: 'ESC1', 6: 'ESC2', 31: 'ESC3',
-          10: 'GARD', 16: 'SAPR', 12: 'CHGA', 11: 'CHAG', 17: 'FORG', 23: 'ENTR', 19: 'LITS', 18: 'LIT2', 20: 'COUL', 22: 'CUIS', 21: 'SAMA', 121: 'BOOK'}
+          10: 'GARD', 16: 'SAPR', 12: 'CHGA', 11: 'CHAG', 17: 'FORG', 23: 'ENTR', 19: 'LITS', 18: 'LIT2', 20: 'COUL', 22: 'CUIS', 21: 'SAMA',
+          32: 'HALL', 33: 'STAI', 37: 'STA2', 34: 'SARO', 35: 'PORT', 38: 'ROYA', 39: 'COCO', 45: 'NURS', 40: 'DOMM', 42: 'DOCA', 43: 'AMIS', 44: 'TRAV',
+          36: 'NIV2', 122: 'NI22', 46: 'MAGE', 53: 'NIV4', 100: 'NIV5', 121: 'BOOK'}
 # Where a way leads on to that goes to a place that isn't here. (TUN2 is the tunnel once it is open; without it you are past it at once.)
 BRIDGES = {116: (106, 7), (116, 18): (104, 98)}
 FARM, KENNEL, ROAD = 54, 66, 65
@@ -115,6 +117,8 @@ TREE, LAKE, HUT = 75, 71, 72              # the fairies', and the lake between
 MAZE, CRYPT = 78, 91
 ROCKS, PIKE, CAVE, SEATS, TRUNK, THIEVES, SHORE = 108, 83, 94, 99, 101, 102, 97        # on the way to the castle
 DRAWBRIDGE, HALL = 3, 4      # the castle's
+SERVANTS, MAGE = 40, 46
+EAGLE = 34, 1               # an obstacle that is always there, as large as the view: its first picture is a part of that
 # What is needed for all that is to be done in them (else the cabin is open, and the rest stays shut):
 BOWL, BONE = 21, 20          # what the farmer wants, and the dog
 CABIN = 54, 2                # its door
@@ -147,13 +151,15 @@ PLACE_NAMES = ('The farm', 'The cabin', 'The kennel', 'The farm road', 'The past
                'The dead tree', 'The fallen tree', 'The thieves\' wood', 'The castle\'s lake',
                'The castle gate', 'The lava cave', 'The drawbridge', 'The great hall', 'The small room', 'The third room', 'The second room', 'The chapel', 'The bishop\'s room', 'The library',
                'The stairs', 'The lower stairs', 'The upper stairs',
-               'The guardroom', 'The pillared hall', 'The wine store', 'The guard\'s bedroom', 'The forge', 'The coal store', 'The dormitory', 'The second dormitory', 'The corridor', 'The kitchen', 'The dining hall', 'The Spell Book')
+               'The guardroom', 'The pillared hall', 'The wine store', 'The guard\'s bedroom', 'The forge', 'The coal store', 'The dormitory', 'The second dormitory', 'The corridor', 'The kitchen', 'The dining hall',
+               'The upper hall', 'The upper landing', 'The narrow stairs', 'The hall of the eagle', 'The red gallery', 'The royal rooms', 'The plant gallery', 'The nursery',
+               'The servants\' room', 'The small bedroom', 'The balcony', 'The study', 'The battlements', 'The mage\'s door', 'The mage\'s room', 'The high walls', 'The top of the tower', 'The Spell Book')
 # Fighting. Who can be hit in which of the places, by his type; his animations: which are kept, one frame of so many
 # (2-4 he strikes, 5 taunts, 6 dies, 7 lies there, 8 is hurt, 13 parries, 1 walks; the dog walks, taunts and stands with DOG.BIN's).
 FOES = {FARM: TYPE, KENNEL: 12, ROAD: 12, CATACOMB: 1, TAVERN: 14, BEYOND: 16, HIVE: 21, FERRY: 25, BRIDGE: 6, VALLEY: 13, MUSHROOMS: 26, CROSS: 18,
         TREE: 15, LAKE: 23, HUT: 10, MAZE: 24, CRYPT: 17,
-        ROCKS: 30, PIKE: 29, CAVE: 9, SEATS: 27, TRUNK: 25, THIEVES: 31, SHORE: 32, HALL: 3, DRAWBRIDGE: 4, TOMB: 4}
-FORMS = {FERRY: (11, 2)}      # he turns into this, and then has that path: in a file of his own, by the place's number + 128
+        ROCKS: 30, PIKE: 29, CAVE: 9, SEATS: 27, TRUNK: 25, THIEVES: 31, SHORE: 32, SERVANTS: 1, MAGE: 28, HALL: 3, DRAWBRIDGE: 4, TOMB: 4}
+FORMS = {FERRY: (11, 2), MAGE: (25, 2)}      # he turns into this, and then has that path: in a file of his own, by the place's number + 128
 USUAL = {7: 1, 15: 3, 1: 4, 5: 3, 2: 2, 3: 2, 4: 2, 6: 3, 8: 3, 13: 4}       # for who isn't in FIGHTS, or fewer till they fit:
 FOE_MOST = 39                # banks
 FIGHTS = {TYPE: {7: 1, 1: 3, 2: 2, 3: 2, 4: 2, 5: 2, 6: 2, 8: 2, 13: 2}, 12: {7: 1, 2: 3, 3: 3, 4: 2, 6: 3, 8: 2, 13: 2},
@@ -166,7 +172,7 @@ ORDER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]])
 LENT = {TOMB, DRAWBRIDGE}                # who has some of the views' room there, as he is so large
 HEIGHTS = {FERRY: 120, CROSS: 130}        # of who is there, where his view's masks are too much
 PATROLS = (CATACOMB, TOMB, TAVERN, BEYOND, HIVE, FERRY, BRIDGE, VALLEY, MUSHROOMS, CROSS, TREE, LAKE, HUT, MAZE, CRYPT,
-           ROCKS, PIKE, CAVE, SEATS, TRUNK, THIEVES, SHORE, DRAWBRIDGE, HALL)        # where someone goes his round, or stands at the one point it has
+           ROCKS, PIKE, CAVE, SEATS, TRUNK, THIEVES, SHORE, DRAWBRIDGE, HALL, SERVANTS, MAGE)        # where someone goes his round, or stands at the one point it has
 FOE_POINTS, FOE_CUE_BANKS, FOE_SETS = 204, 132, 0x300      # where that is, in the head of his file, and his own colours
 FOE_FRAMES, FOE_CUES, FOE_HEADER, FOE_BOX = 160, 24, 2 * BANK, 424      # (a frame's box is after its map: main.c's Pack)
 DEATH_FILM = 177
@@ -178,6 +184,7 @@ RUNES = tuple(f'MN\\ARUNE0{i}.SPR' for i in (1, 2, 3))
 BAR, CHOSEN, RUNE_STEP = (5, 170), (5, 5), 38
 FLIGHT, BURSTS = 16, (1, 3, 6, 11)      # main.c has them too: steps of a spell that flies till it is too far off to be seen, and where bursts are drawn
 SPELL_HEIGHT, SPELL_AHEAD, SPELL_FROM, SPELL_STEP = 100, 880, 220, 128
+EGG, EGG_FILE = 33, 99       # what you carry before you: a "weapon" too, but there is nothing to strike with. main.c has them
 LED_ITEM = bytes(10)         # (hides nothing)
 LED = 'AR\\VACH0001.HNM'     # she walks beside you: a picture over the view's,
 LED_IN = (54, 55, 66, 65)    # in these (into the pasture she goes by herself, and never past the dog on the road)
@@ -351,6 +358,8 @@ def half_size(hnm, n, own, colours):
     """Frame n, every second pixel of it, as wide as the sprites allow: (x, y, its colours)."""
     x, y, a, rgb = look(hnm, n)
     rows, cols = np.flatnonzero(a.any(1)), np.flatnonzero(a.any(0))
+    if not len(rows):            # (the mage, once he has vanished)
+        return W // 2, H // 2, np.zeros((1, 1), np.uint8)
     left, right, most = int(cols[0]), int(cols[-1]) + 1, MAP_W * 8 * 2
     if right - left > most:
         column = np.cumsum([0, *(a > 0).sum(0)])
@@ -1115,8 +1124,12 @@ def pack_head(game, gam, colours, who, lines):
     for n in sorted(lines):
         line = dialogue.parse(words)[who - 1][n - 1]
         name = gam['voices'][line['voice'] - 1].split('.')[0]
-        voc, pls = game.read(f'LE\\{name}.VOC'), game.read(f'LE\\{name}.PLS')
-        if not (voc and pls):
+        voc = game.read(f'LE\\{name}.VOC')
+        pls = game.read(f'LE\\{name}.PLS') if game.find(f'LE\\{name}.PLS') or not voc else None
+        if voc and not pls:      # (two of the mage's have none: his mouth stays shut, as in the port)
+            game.missing[:] = [m for m in game.missing if not m.upper().endswith(name.upper() + '.PLS')]
+            pls = struct.pack('<II', 10, n10 := int(len(samples(voc)) / RATE * 10) + 1) + bytes(4 * n10)
+        if not voc:
             print(f'(number {who} does not talk)')
             return None
         said[n] = *lip_frames(pls, table), line['text'], signed(samples(voc))
@@ -1941,8 +1954,14 @@ def view_file(view):
     if len(overlays) >= MAX_ITEMS:
         overlays = [o for o in overlays if may_hide(o, on_ground(here), (x, z, height, facing))]
     there = obstacles(kfg, here, n, pal)
+    then = next((t for t in there if here == EAGLE[0] and t[1] == 1 << 2), None)
+    first = next((t for t in there if then and t[0] == then[0] and t is not then), None)
+    if first:
+        a, b, empty = first[2], then[2], np.frombuffer(bg, np.uint8).reshape(H, W)
+        bg = np.where(a > 0, a, empty).astype(np.uint8).tobytes()
+        there = [then[:2] + (np.where(b > 0, b, np.where(a > 0, empty, 0)).astype(np.uint8), then[3]) if t is then else t for t in there if t is not first]
     room = min(MASK_ROOM, (VIEW_BANKS - PICTURE) * BANK - sum(((r1 - r0) * (c1 - c0) + 1) * 32 for _, _, a, _ in there
-                                                              for r0, r1, c0, c1 in rectangles(a, 2 if len(there) <= MAX_PATCHES // 2 else 1)))
+                                                              for r0, r1, c0, c1 in rectangles(a, 2 if len(there) <= 3 else 1)))
     for most in range(MAX_ITEMS - 1, 0, -2):     # (where two banks meet one becomes two)
         items, masks = [], bytearray(MASKS)
         for o in fewer(overlays, most):
@@ -1991,7 +2010,7 @@ def view_file(view):
     assert len(things) <= MAX_THINGS
     patches = []
     for (number, when, a, _), tiles in zip(there, drawn[len(pictures):]):
-        for r0, r1, c0, c1 in rectangles(a, 2 if len(there) <= MAX_PATCHES // 2 else 1):
+        for r0, r1, c0, c1 in rectangles(a, 2 if len(there) <= 3 else 1):
             masks += bytes(-len(masks) % 32)
             patches.append(struct.pack('<BBBBBBBH', number, when, c0, r0, c1 - c0, r1 - r0, PICTURE + len(masks) // BANK, 0xA000 + len(masks) % BANK))
             masks += tiles.reshape(25, 40, 32)[r0:r1, c0:c1].tobytes()
@@ -2206,6 +2225,10 @@ def main():
 
     if objects:
         packed = {i: crew.submit(without_game, 'pack_weapon', *a, colours) for i, a in arms.items()}
+        rec = bytes(gam['table113'][EGG - 1])
+        egg = game.read('AR\\' + world.name13(rec, 0)) if 39 in opened else None
+        if egg:
+            egg = crew.submit(without_game, 'pack_weapon', cryo.Hnm(egg), rec, 0, 0, colours)
         fight = {}
         for i, kind in FOES.items():
             if i in opened and (i not in DOG_PLACES or dog) and i not in LENT:
@@ -2216,6 +2239,11 @@ def main():
         for i, a in arms.items():
             data = done(packed[i])
             write(f'ARMS{i:02}.BIN', data)
+            arms_banks = max(arms_banks, -(-len(data) // BANK))
+        assert max(arms) < EGG_FILE
+        if egg:
+            data = b'EG' + done(egg)[2:]
+            write(f'ARMS{EGG_FILE}.BIN', data)
             arms_banks = max(arms_banks, -(-len(data) // BANK))
         if BOOK in objects:
             data = pack_book(game, gam, colours)
@@ -2251,7 +2279,7 @@ def main():
     second = {i: t[1] for i, t in talkers.items() if len(t) > 1}
     for who, data in heads.items():          # (two who talk in one place are in one file)
         with_him = next((second[i] for i in second if talkers[i][0] == who), 0)
-        if who not in second.values():
+        if who not in second.values() or who in [t[0] for t in talkers.values() if t]:
             write(f'HEAD{who:03}.BIN', data.ljust(head_banks * BANK, b'\0') + heads[with_him] if with_him else data)
     world_data = pack_world(game, doors, blocks_table, vids_table, objects,
                             bool(FARMER in heads and dog and {BONE, BOWL} <= set(objects) and {54, 55, 66, 51} <= set(kfgs)))

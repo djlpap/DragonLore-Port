@@ -690,10 +690,10 @@ static void Look(void)           /* (the cursor: `look`) */
     } else if(BAR_SHOWN && (overWhich = RuneAt()) < 4) {
         over = A_RUNE;
         n = TAKE;
-    } else if(canTalk && canTalk != 3 && spriteCount && x >= bodyLeft && x <= bodyRight && y >= bodyTop && y <= bodyBottom && x >= 16 && x < 144) {
+    } else if(whoNear && spriteCount && x >= bodyLeft && x <= bodyRight && y >= bodyTop && y <= bodyBottom && x >= 16 && x < 144) {
         /* (at the sides you turn, whoever is there) */
         over = SOMEONE;
-        n = canTalk == 5 ? TAKE : TALK;
+        n = whoNear == 5 ? TAKE : TALK;
     } else {
         for(i = 0; i < view.things; i++) {
             Thing *t = &view.thing[i];
@@ -752,18 +752,14 @@ static void HudIn(void)
 
 /* Someone on the screen, and near enough: 1 to talk to, 2 to be given what you hold. 3: here is something for that, 4: it is
  * for yourself. 5: he is dead, and has something. */
-static void Near(void)           /* (into isNear) */
+static void NearWho(void)
 {
     int16_t dx, dz;
     uint8_t n;
 
-    isNear = lateHead = 0;
-    if(useSpot != NOBODY) {
-        isNear = 3;
-        return;
-    }
+    whoNear = lateHead = 0;
     if(canSelf && PLACE(shown) != READING) {
-        isNear = 4;
+        whoNear = 4;
         return;
     }
     if(!spriteCount || foe->how == ANGRY)
@@ -783,9 +779,15 @@ static void Near(void)           /* (into isNear) */
     dx = hisX - view.x;
     dz = hisZ - view.z;
     if(dx < TALK_REACH && dx > -TALK_REACH && dz < TALK_REACH && dz > -TALK_REACH)
-        isNear = lateHead ? 0 : n;
+        whoNear = lateHead ? 0 : n;
     else
         lateHead = 0;
+}
+
+static void Near(void)           /* (into isNear) */
+{
+    NearWho();
+    isNear = useSpot != NOBODY && over != SOMEONE ? 3 : whoNear;     /* (with both here, him you have to point at) */
 }
 
 #pragma rodata-name(pop)

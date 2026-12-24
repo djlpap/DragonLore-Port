@@ -74,7 +74,7 @@ On the mountain road a tree lies in the way, and someone at the standing stones 
 has an axe for you, for the dead tree by the ditch. In the wood wait two thieves, who can't agree who is to kill you, and at the lake two Dragon Knights who can't agree on anything.
 There the castle's gate is.
 
-The castle is on the game's second CD, and its first two parts are here: the lava cave under the gate, the drawbridge, the great hall and the rooms around it, and behind the sealed door the guardroom, the forge, the kitchen and the rooms there. What lies in the lava cave is guarded, and you can't have it yet.
+The castle is on the game's second CD, and its first three parts are here: the lava cave under the gate, the drawbridge, the great hall and the rooms around it, and behind the sealed door the guardroom, the forge, the kitchen and the rooms there. What lies in the lava cave is guarded, and you can't have it yet.
 A dragon keeps the drawbridge: it knows a certain ring, or you fight it, and it is the hardest fight so far. In the hall a dead man walks, and the throne remembers something. Three pieces of a seal are hidden
 in the rooms: one behind a shield that lacks a sword, one in a chest whose key hangs from the ceiling, one in the chapel's table, which wants its candles back. Click one on another in the satchel and they are joined.
 The library has a book worth reading. The stairs up are blocked till you have what is to come from the dungeon.
@@ -84,10 +84,15 @@ with two dormitories (`LITS`, `LIT2`), a corridor (`COUL`) to the kitchen (`CUIS
 The forge mends the broken key: put coal in the hearth, light it, work the bellows, heat the key, hammer it on the anvil, and cool it with a ladle of water.
 What the mended key opens is the dungeon, which isn't here yet: you keep the key till then.
 
+The upper floors are here too, but what opens the way up to them comes from the dungeon, so you can't walk there yet: the upper hall and landing (`HALL`, `STAI`), the servants' room and a bedroom (`DOMM`, `DOCA`), the nursery
+(`NURS`), the hall of the eagle (`SARO`), the red gallery (`PORT`), the royal rooms (`ROYA`), the plant gallery (`COCO`), the balcony (`AMIS`) and the study (`TRAV`); and by the narrow stairs (`STA2`)
+the battlements (`NIV2`, `NI22`), the mage's room (`MAGE`), the high walls (`NIV4`) and the top of the tower (`NIV5`).
+The stuffed eagle's chest takes four metal balls, once a burning twig has shown where, and what is in it fishes for the mage's key. The mage wants a sword, a shield and a crossbow. And there is an egg, which you carry before you once you have it.
+
 And you can fight. Put a sword on your right hand and it is there before you: the right button strikes, or A. The farmer, both dogs, the
 skeleton, the giant and all whom you meet after that fight back, by the PC game's rules, and who dies stays where he fell. Click him when `TAKE` shows, and you search him as in the PC game: he lies at the top left, beneath him is what he had, and to the right your satchel. Take what you want, or leave him something. You can die too: then there is the menu, with the games you saved.
 
-That is as far as it goes yet: 79 places. There is no putting things down. It has been
+That is as far as it goes yet: 96 places. There is no putting things down. It has been
 run on a real machine (before it had sound) as well as in the emulator, x16emu; the figures below are the
 emulator's, and the real one's loading and speed agreed with them.
 
@@ -120,7 +125,7 @@ Without the second CD all is made but the castle, whose gate then stays shut.
 It takes a CD's drive or folder, an image of it (`.iso` or `.bin`), the file `DRAGON1` or `DRAGON2` that is on it, or a folder
 of files you took out of those. A second argument says where the result goes, `build` if there is none.
 
-`build` then has all of it, about 400 MB:
+`build` then has all of it, about 460 MB:
 
 | | |
 |---|---|
@@ -369,7 +374,7 @@ They go where the farmer's sprites were: four pictures' room, so two or three ar
 interrupt shows them as they fall due. The view behind the door is put in VERA's other picture first, and is there
 as soon as the film ends.
 
-A film's sound has 12 banks, 8.9 seconds. Eighteen films are longer, up to the 25.7 seconds of the one when you die (`MORT01`): the rest of their sound is a file of its own (`.SN2`)
+A film's sound has 12 banks, 8.9 seconds. Twenty-two films are longer, up to the 25.7 seconds of the one when you die (`MORT01`): the rest of their sound is a file of its own (`.SN2`)
 and goes where three of the views were, which are read again after it. When the background's 9 seconds in RAM run low on the way, more is read whenever the film is three pictures ahead.
 
 ## Talking
@@ -381,7 +386,7 @@ The view turns grey by its palettes alone. The farmer's head is on VERA's other 
 15 pictures a second by the game's own lip-sync, and what is around it is transparent. Two of them are in VRAM, one
 in the hidden picture's place and one where his sprites were. The game's lines use 21 of his 45 frames, and those
 about 4700 different tiles: they stay in RAM. A head can be as large as the screen, 1000 tiles (the fairies' have about 850). The Dragon Knight's has 686, and would need 255 KB for the 184 KB there are, so where a tile hardly
-changes from one picture to the next it stays as it was (`alike()`). The giant's two heads are in memory together, the second where three of the views would be, so that one can answer the other at once. A line is shown at the rate the game has for it: some have 10 pictures a second. A picture takes 57% of its time at most.
+changes from one picture to the next it stays as it was (`alike()`). The giant's two heads are in memory together, the second where three of the views would be, so that one can answer the other at once. Two of the mage's lines have no lip-sync on the CD: his mouth stays shut, as in the port. A line is shown at the rate the game has for it: some have 10 pictures a second. A picture takes 57% of its time at most.
 
 The words are 5 sprites, drawn by the converter in the game's letters. The voice comes from the card as it is
 played, through 64 KB of RAM: it can be 5.9 seconds ahead.
@@ -391,10 +396,10 @@ played, through 64 KB of RAM: it can be 5.9 seconds ahead.
 | | 8 bits a pixel | Now |
 |---|---|---|
 | The farmer: standing, and a step in 8 directions | (his whole walk: 1432 KB) | 328 KB, on the farm only, in 6 views' place |
-| A view, with its masks (the largest) | 96 KB | 64 KB |
+| A view, with its masks (the largest) | 96 KB | 71 KB |
 | Sound: his, and what is ahead of the card | none | 216 KB |
 | The head of him who talks | none | 184 KB |
-| The objects | none | 61 KB, packed |
+| The objects | none | 71 KB, packed |
 | The cursors, and the mask of the cow led along | none | 96 KB |
 | The dog | none | 362 KB, in the head's place and 3 views' |
 | Fighting: the weapon, and who you fight | none | 184 KB, and up to 312 KB (the Dragon Knight: and 3 views') |

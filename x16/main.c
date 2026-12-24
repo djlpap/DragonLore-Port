@@ -69,7 +69,7 @@
 #define L0_TILE    0x9F2F
 
 /* ---- What convert.py's SCENE.BIN says of all the other files. scene() there has the same. */
-#define VERSION     19
+#define VERSION     20
 #define MAX_FRAMES  90
 #define MAX_HEADS   45
 #define MAX_SLOTS   24
@@ -78,7 +78,7 @@
 #define MAX_THINGS  5            /* objects lying in a view */
 #define MAX_OBJECTS 128
 #define MAX_POINTS  10           /* of someone's round */
-#define MAX_PATCHES 6            /* of the obstacles there */
+#define MAX_PATCHES 10           /* of the obstacles there */
 #define MAX_SPOTS   11           /* ways out of a view, and what has a script */
 #define CURSORS     8
 #define LOOP_BANKS  12           /* 8.9 seconds of the place's sounds, */
@@ -393,6 +393,7 @@ static uint8_t paused, flatOut, hud = 1, sound = 1;
 static uint8_t fps;
 static uint8_t canTalk;          /* 1: he is near enough to talk, 2: to be given what you hold, 3: there is something here to use it on, 4: you can use it yourself, 5: he is dead, and has something */
 static uint8_t isNear;           /* what it is to be */
+static uint8_t whoNear;          /* and that but for a spot */
 static uint8_t bodyLeft, bodyTop, bodyRight, bodyBottom;     /* where he is on the screen (/ 2, and not) */
 
 /* ---- The mouse. */
@@ -605,8 +606,10 @@ static void Rouse(void);
 /* ---- Fighting. */
 static Who *foe;          /* who can be fought here, 0: nobody */
 static Pack pack;
-#define TURNED 11                /* what the ferryman turns into: his file is by his place's number + 128 */
-#define PACK_OF ((uint8_t)(PLACE(shown) | (game.here.type == TURNED ? 128 : 0)))
+/* What the ferryman turns into, and the mage: the file is by his place's number + 128. */
+#define MAGE 46
+#define TURNED (game.here.type == 11 || (game.here.type == 25 && PLACE(shown) == MAGE))
+#define PACK_OF ((uint8_t)(PLACE(shown) | (TURNED ? 128 : 0)))
 static uint8_t packPlace = 255;  /* whose it is, */
 static uint8_t foeOpen;          /* and is it here? 0: no, 1: being read, 2: yes, 3: there is none */
 static uint8_t foeBanks, *foeTo;
@@ -615,6 +618,10 @@ static Arms arms;
 static uint8_t inHand;           /* object + 1, of which arms is, */
 static uint8_t canStrike;        /* and it can */
 #define ARMED (canStrike && !game.led)
+/* The "weapons" that are led along (a part of the views) and carried before you (things/arms99.bin): the cow, and an egg. */
+#define COW 32
+#define EGG 33
+#define EGG_IN_HAND 100
 /* ---- Or the Spell Book is: the runes to choose from (Magic). */
 static uint8_t hasBook, mana;
 static uint8_t runes[4], runesIn;        /* those chosen, 1-4 */
@@ -1249,7 +1256,7 @@ static void Record(void)
     for(i = 0; i < view.items; i++)
         view.item[i].bank += first;
     view.item[0].bank = scene.ledBank;
-    if(!game.led)
+    if(game.led != COW)
         view.item[0].stride = 0;             /* (hides nothing) */
     InRules(Settle);
     InRules(Useful);
@@ -1467,8 +1474,12 @@ static void Measure(void)        /* those of the picture on the screen, and how 
             least = fw * (FOCAL / 4) / (128 / 4);
         if(depth < least)
             depth = least;
-    } else if(half && !dogs && fw > 92) {    /* two columns: 160 high at most, too */
+    } else if(half && !dogs) {   /* 160 high at most, too, or no wider than a column and a half */
         least = fh * (FOCAL / 4) / (160 / 4);
+        end = fw * (FOCAL / 4) / (92 / 4);
+        if(least > end)
+            least = end;
+        end = (pose.w << 8) - 1;
         if(depth < least)
             depth = least;
     }
@@ -3047,6 +3058,11 @@ static void Do(uint16_t what)
                 if(changed & SOMEONE_ELSE)
                     NewFoe();
                 Go(to ? to : shown);
+                if(moved) {                  /* (no film has shown it) */
+                    spriteCount = 0;
+                    waitvsync();
+                    Swap();
+                }
                 to = 0;
             }
             talkBy = speaker;
@@ -3057,6 +3073,7 @@ static void Do(uint16_t what)
             films[filmsIn++] = actN;
     }
     running = 0;
+    Arm();                       /* (the egg may be yours now) */
     if(talker)
         Guest(talker);
     if(changed & SOMEONE_ELSE && (!to || PLACE(to) == PLACE(shown)))
@@ -3162,7 +3179,7 @@ static void NewFoe(void)         /* you are in another place */
 static void Arm(void)
 {
     static char name[] = "things/arms00.bin";
-    uint8_t n = worn[HAND];
+    uint8_t n = game.led == EGG ? EGG_IN_HAND : worn[HAND];
 
     if(n == inHand)
         return;
@@ -3258,7 +3275,7 @@ static void Strike(void)
                 }
             }
         }
-    } else if(!armsOn && !armsNew && !moved && ARMED) {
+    } else if(!armsOn && !armsNew && !moved && (ARMED || inHand == EGG_IN_HAND)) {
         ArmsPicture(0);
     }
     if(bloodStep) {
