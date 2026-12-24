@@ -154,12 +154,12 @@ inline void decorative(uint32_t* wide, int e, const uint32_t* wall = nullptr) {
 }
 // Columns of the sides as rays (game pixels, focal 222 as smooth turning): ray angle of side
 // column x of a picture seen at yaw 0.
-inline double rayOff(int x, double F = 222) { return std::atan((x - 159.5) / F); }
+inline double rayOff(double x, double F = 222) { return std::atan((x - 159.5) / F); }
 // The sides, gentler: past the picture's edge the rays don't keep spreading out as a flat view's
 // do (which sweeps the far sides past ever faster while turning); they go on as at the edge, a
 // steady step per column, and the rows keep the edge's height. Joins the picture smoothly.
 // x is in picture columns (< 0 left of it, >= kW right); `rowK` gets the edge's cos.
-inline double sideRay(int x, double F, double& rowK) {
+inline double sideRay(double x, double F, double& rowK) {
     double u = x - 159.5, ue = u < 0 ? -160.0 : 160.0;
     double offE = std::atan(ue / F);
     rowK = std::cos(offE);

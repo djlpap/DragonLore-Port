@@ -35,6 +35,7 @@
 //   --fade        (walk, game) cross-fades between scenes
 //   --smooth-scaling (walk, game) the picture enlarged with a bicubic filter
 //   --sharp-scaling  (walk, game) the same, then sharpened
+//   --ai-scaling  (walk, game) the views as tools/upscale.py enlarged them, the rest as --sharp-scaling
 //   --touch       (walk, game) touch controls (the left button too)
 //   --autosave    (walk, game) save by itself on entering a location (DRAGON.AUT, .AU2)
 //   --map         (walk, game) the automatic map (M)
@@ -68,6 +69,7 @@
 #include "sprite.h"
 #include "world.h"
 #include "widesides.h"
+#include "bigview.h"
 #include "automap.h"
 #include "save.h"
 #include <ctime>
@@ -85,6 +87,7 @@
 #include <memory>
 #include <atomic>
 #include <mutex>
+#include <future>
 #include <thread>
 #include <optional>
 #include <string>
@@ -295,8 +298,8 @@ struct Turner {
 // two passes; the window then shows that with linear filtering. The game's pictures are
 // pre-rendered 3D, not pixel art, so a bicubic suits them better than the pixel-art scalers
 // (Scale2x, hqx, xBR), which look for runs of equal colours that these pictures rarely have.
-struct SmoothScaler {
-    static constexpr int kOutW = kW * 3, kOutH = kH * 3 * 6 / 5;
+template <int N> struct SmoothScalerOf {
+    static constexpr int kOutW = kW * N, kOutH = kH * N * 6 / 5;
     struct Taps { int i[4]; int w[4]; };   // weights in 1/1024
     std::vector<Taps> cols, rows;
     std::vector<int32_t> mid;   // after the horizontal pass: kOutW x kH x 3
@@ -322,7 +325,7 @@ struct SmoothScaler {
         }
         return t;
     }
-    SmoothScaler() : cols(taps(kW, kOutW)), rows(taps(kH, kOutH)), mid(size_t(kOutW) * kH * 3) {}
+    SmoothScalerOf() : cols(taps(kW, kOutW)), rows(taps(kH, kOutH)), mid(size_t(kOutW) * kH * 3) {}
     // Contrast-adaptive sharpening, after RCAS in AMD's FidelityFX Super Resolution 1.0 (MIT
     // licence): each pixel is pushed away from its 4 neighbours by a negative lobe as large as
     // it can be without leaving the range of those 5 pixels, so edges get crisper without halos.
@@ -377,13 +380,14 @@ struct SmoothScaler {
     // Sharpened, the 320x200 picture is sharpened first and then enlarged: a tenth of the
     // work of sharpening the enlarged one, and the bicubic smooths what the sharpening steps up.
     std::vector<uint32_t> sharpSrc = std::vector<uint32_t>(size_t(kW) * kH);
-    const uint32_t* scale(const uint32_t* src, bool sharpened = false) {
-        if (!sharpened) return scaleOnly(src);
+    // wanted: which rows of the result are needed (kOutH of them; null: all).
+    const uint32_t* scale(const uint32_t* src, bool sharpened = false, const uint8_t* wanted = nullptr) {
+        if (!sharpened) return scaleOnly(src, wanted);
         sharpen(src, kW, kH, sharpSrc.data());
-        return scaleOnly(sharpSrc.data());
+        return scaleOnly(sharpSrc.data(), wanted);
     }
-    const uint32_t* scaleOnly(const uint32_t* src) {
-        for (int y = 0; y < kH; y++) {
+    const uint32_t* scaleOnly(const uint32_t* src, const uint8_t* wanted = nullptr) {
+        auto across = [&](int from, int to) { for (int y = from; y < to; y++) {
             const uint32_t* r = src + size_t(y) * kW;
             int32_t* m = &mid[size_t(y) * kOutW * 3];
             for (int x = 0; x < kOutW; x++) {
@@ -397,8 +401,9 @@ struct SmoothScaler {
                 }
                 m[3 * x] = a; m[3 * x + 1] = b; m[3 * x + 2] = c;
             }
-        }
-        for (int y = 0; y < kOutH; y++) {
+        } };
+        auto down = [&](int from, int to) { for (int y = from; y < to; y++) {
+            if (wanted && !wanted[y]) continue;
             const Taps& t = rows[size_t(y)];
             uint32_t* o = &out[size_t(y) * kOutW];
             const int32_t* m[4];
@@ -412,10 +417,13 @@ struct SmoothScaler {
                 o[x] = 0xFF000000u | uint32_t(std::clamp(r, 0, 255)) << 16 | uint32_t(std::clamp(g, 0, 255)) << 8 |
                        uint32_t(std::clamp(b, 0, 255));
             }
-        }
+        } };
+        if (N > 3) { bigview::inRows(kH, across); bigview::inRows(kOutH, down); }   // (the large one, on a few threads)
+        else { across(0, kH); down(0, kOutH); }
         return out.data();
     }
 };
+using SmoothScaler = SmoothScalerOf<3>;
 
 // ------------------------------------------------------------------ audio
 // A few voices of unsigned 8-bit mono, mixed to signed 16-bit at the device rate.
@@ -569,7 +577,7 @@ static Bytes greyScene(const Bytes& px, const Palette& pal) {
     for (int i = kW; i < n - kW; i++) {
         int sum = 0;
         for (int dy = -kW; dy <= kW; dy += kW)
-            for (int dx = -1; dx <= 1; dx++) sum += level[px[size_t(i + dy + dx)]];
+            for (int dx = -1; dx <= 1; dx++) sum += level[px[size_t(std::clamp(i + dy + dx, 0, n - 1))]];
         out[size_t(i)] = uint8_t(144 + ((sum / 9) * 47 + 31) / 63);
     }
     return out;
@@ -616,7 +624,8 @@ struct Mode {
     virtual bool handlesEscape() const { return false; }  // Esc goes to the mode instead of quitting
     // Enhanced fades: while fades() is on, a change of sceneKey() cross-fades the screen.
     virtual bool fades() const { return false; }
-    virtual int scaling() const { return 0; }   // enhanced: 1 smooth, 2 smooth and sharp (SmoothScaler)
+    virtual int scaling() const { return 0; }   // enhanced: 1 smooth, 2 smooth and sharp (SmoothScaler), 3 AI upscaled (BigFrame)
+    virtual const bigview::Layer* bigLayer(int) { return nullptr; }   // the frame's views enlarged beforehand, e columns of sides
     // Enhanced: what fills a wide screen beside the 4:3 picture (WideSides): 0 black, 1 blurred,
     // 2 decorative, 3 wide view (wideSides() fills them from the neighbouring views, if it can).
     virtual int sides() const { return 0; }
@@ -672,6 +681,53 @@ inline void present(Mode& m, Fader& f, uint32_t* argb, std::vector<uint32_t>& wi
     for (int y = 0; y < kH; y++) std::memcpy(&argb[size_t(y * kW)], &wide[size_t(y * W + e)], kW * 4);
 }
 }  // namespace WideSides
+
+// Enhanced: the whole frame, sides included, 4 times as large (and stretched to 4:3), with the
+// views as tools/upscale.py enlarged them where the mode has them, else smooth and sharp.
+struct BigFrame {
+    static constexpr int N = bigview::N, H = bigview::kBigH;
+    SmoothScalerOf<N> scaler;
+    Fader fader;
+    std::vector<uint32_t> out, last, win;
+    unsigned lastStamp = 0;
+    bool lastLayer = false, changed = true;
+    // frame: (kW + 2e) x kH as WideSides::present leaves it, without its fade. The result is
+    // N * (kW + 2e) x H; `changed` says whether it is another than the last one.
+    const uint32_t* make(Mode& m, const uint32_t* frame, int e, bool fade, double dt) {
+        const int W = kW + 2 * e;
+        const size_t n = size_t(W * kH), big = size_t(W * N) * H;
+        const bigview::Layer* l = m.bigLayer(e);
+        if (l && (l->W != W || l->big.size() != big || l->ref.size() != n)) l = nullptr;
+        const std::string key = m.sceneKey();
+        changed = out.size() != big || last.size() != n || !std::equal(last.begin(), last.end(), frame) || lastLayer != bool(l) ||
+                  (l && l->stamp != lastStamp) || fader.t >= 0 || (fade && !key.empty() && key != fader.key);
+        if (!changed) return out.data();
+        last.assign(frame, frame + n);
+        lastLayer = l != nullptr;
+        lastStamp = l ? l->stamp : 0;
+        out.resize(big);
+        std::vector<uint8_t> over, wanted;
+        if (l) {
+            over = bigview::covering(*l, frame);
+            wanted = bigview::rowsLeft(*l, over);
+        }
+        // The scaler takes 320 columns at a time: with sides, those at each end (they overlap).
+        for (int end = 0; end < (e ? 2 : 1); end++) {
+            int from = end ? W - kW : 0;
+            win.resize(size_t(kW * kH));
+            for (int y = 0; y < kH; y++) std::memcpy(&win[size_t(y * kW)], frame + y * W + from, kW * 4);
+            const uint32_t* o = scaler.scale(win.data(), true, l ? wanted.data() : nullptr);
+            // the second one from inside the overlap on, where neither is at its edge
+            int skip = end ? (2 * kW - W) / 2 : 0;
+            for (int y = 0; y < H; y++)
+                if (!l || wanted[size_t(y)])
+                    std::memcpy(&out[size_t(y) * size_t(W * N) + size_t((from + skip) * N)], o + size_t(y) * (kW * N) + skip * N, size_t((kW - skip) * N) * 4);
+        }
+        if (l) bigview::put(*l, over, out.data());
+        if (fade || fader.t >= 0 || fader.key != key) fader.frame(out.data(), key, fade, dt, big);
+        return out.data();
+    }
+};
 
 struct PlayOld : Mode {
     Hnm hnm;
@@ -1881,7 +1937,7 @@ struct Walk : Mode {
     bool optSteady = false;    // characters keep fighting (--steady-foes; see actors.h)
     bool optNoDamage = false;  // nothing lowers your life (--no-damage)
     bool optFade = false;      // cross-fades between scenes (--fade)
-    int optScaling = 0;        // 0 square pixels, 1 smooth, 2 smooth and sharp (SmoothScaler)
+    int optScaling = 0;        // 0 square pixels, 1 smooth, 2 smooth and sharp (SmoothScaler), 3 AI upscaled (BigFrame)
     bool optTouch = false;     // touch controls: taps, holds, drags and swipes (--touch)
     // Until switched in the Enhancement Options menu (then kept in DLPORT.CFG), touch controls follow the
     // computer: on with a touch screen (hasTouchScreen, or the first touch), else off.
@@ -1952,10 +2008,11 @@ struct Walk : Mode {
              "Turning left or right rotates the view instead of cutting. The two pictures don't "
              "always line up exactly, so a few spots may look off during the turn.",
              &Walk::optTurn, nullptr, {}},
-            {"Scaling", "", nullptr, &Walk::optScaling, {"square pixels", "smooth", "smooth and sharp"},
+            {"Scaling", "", nullptr, &Walk::optScaling, {"square pixels", "smooth", "smooth and sharp", "AI upscaled"},
              {"As the original: every pixel is a block.",
               "No blocks: soft, like a photograph.",
-              "As smooth, then sharpened where there is contrast."}},
+              "As smooth, then sharpened where there is contrast.",
+              "The scenes as an AI model enlarged them on your computer; the rest smooth and sharp."}},
             {"Wide screen", "", nullptr, &Walk::optSides, {"black", "blurred", "decorative", "wide view"},
              {"What is beside the picture on a wide screen: nothing, as the original.",
               "What is beside the picture on a wide screen: the picture itself, softly blurred.",
@@ -2008,6 +2065,7 @@ struct Walk : Mode {
     const std::vector<PortRow>& portRows() const { return portPages()[size_t(portPage)].rows; }
     std::vector<uint8_t> pageBack;   // how light the picture behind the menu is, 0..31
     void openPortMenu(int page = 0, int row = 0) {
+        if (bigFolderPath.empty()) bigFolderTried = false;   // made meanwhile?
         // The game's picture as it stands, without the pointer.
         int x = mx, y = my;
         mx = my = -1000;
@@ -2144,7 +2202,10 @@ struct Walk : Mode {
         const PortRow& row = rows[size_t(portSel)];
         int y = kPortHelp;
         const PortOption& chosen = portOptions()[size_t(optionNamed(row.name))];
-        for (const auto& t : font.wrap(row.kind == PortRow::option ? chosen.says(portValue(chosen)) : row.text, 276)) {
+        const char* says = row.kind == PortRow::option ? chosen.says(portValue(chosen)) : row.text;
+        if (row.kind == PortRow::option && chosen.choice == &Walk::optScaling && optScaling == 3 && bigFolder().empty())
+            says = "No enlarged scenes found: upscale.py makes them (see the README). Until then as smooth and sharp.";
+        for (const auto& t : font.wrap(says, 276)) {
             font.drawLeft(s, t, 22, y, 50, 50, 54, 250);
             y += 10;
         }
@@ -2399,8 +2460,106 @@ struct Walk : Mode {
     bool fades() const override { return optFade; }
     std::vector<uint8_t> overlayMask;   // wide view: the frame's pixels that aren't the view itself
     Bytes bareShot;                     // the view itself, as last drawn
+    // Scaling "AI upscaled": the views' large pictures, from the folder tools/upscale.py made.
+    bool bigFolderTried = false;
+    std::string bigFolderPath;
+    const std::string& bigFolder() {
+        if (!bigFolderTried) {
+            bigFolderTried = true;
+            bigFolderPath = res.findFolder(bigview::kFolder, {saveDir, "."});
+        }
+        return bigFolderPath;
+    }
+    using BigPicture = std::shared_future<std::shared_ptr<const bigview::Picture>>;
+    std::map<size_t, BigPicture> bigPictures;   // of this location, each read on a thread of its own
+    int bigGen = -1;
+    // The view's own picture and the large one. Only asked for, not waited for: null.
+    std::shared_ptr<const bigview::Picture> bigPicture(size_t n, bool wait = true) {
+        if (bigGen != locGen) { bigPictures.clear(); bigGen = locGen; }
+        auto it = bigPictures.find(n);
+        if (it == bigPictures.end()) {
+            View view = loc->view(n);
+            Screen v;
+            v.pal = Palette();
+            v.pal.merge(view.palette);
+            v.px = view.composite();
+            auto p = std::make_shared<bigview::Picture>();
+            p->small.resize(size_t(kW * kH));
+            if (v.px.size() == size_t(kW * kH)) v.toArgb(p->small.data());
+            // (a picture that decodes short shows part of the view before it: as the game has it)
+            std::string file = view.decoded < size_t(kW * kH) || bigFolder().empty() ? "" : bigview::fileOf(bigFolder(), locFile, n);
+            it = bigPictures.emplace(n, std::async(std::launch::async, [p, file]() -> std::shared_ptr<const bigview::Picture> {
+                if (!file.empty()) p->big = bigview::load(file, p->small);
+                return p;
+            }).share()).first;
+        }
+        return wait ? it->second.get() : nullptr;
+    }
+    bool bareView = false;   // the frame last drawn has the view in its place
+    struct { bool on = false; double t = 0, F = 222, step = 45; int dir = 0; } bigTurn;   // the turn as last drawn
+    bigview::Layer bigNow;
+    std::string bigKey;   // what bigNow was made from
+    const bigview::Layer* bigLayer(int e) override {
+        if (optScaling != 3 || !bareView || !loc || node >= loc->nodeCount() || bigFolder().empty()) return nullptr;
+        const bool turning = bigTurn.on && turnFrom < loc->nodeCount();
+        const bool sides = e > 0 && optSides == 3 && !seamPics.empty();
+        const bool seams = sides && !locationFocal().edgeToEdge && overlayMask.size() == size_t(kW * kH);
+        std::vector<widescreen::Pic> pics;
+        if (sides) pics = seamPics;
+        std::string key = std::to_string(locGen) + " " + std::to_string(node) + " " + std::to_string(e) + " " + std::to_string(seams);
+        for (auto& p : pics) key += " " + std::to_string(p.id) + "," + std::to_string(p.ang) + "," + std::to_string(p.dy);
+        if (!turning && key == bigKey) return &bigNow;
+        // all asked for before any is waited for, and the next ones a turn may want ahead of time
+        if (bigGen == locGen && bigPictures.size() > 16) bigPictures.clear();
+        bigPicture(node, false);
+        if (turning) bigPicture(turnFrom, false);
+        for (auto& p : pics) if (p.id >= 0) bigPicture(size_t(p.id), false);
+        for (int d : {-1, 1})
+            if (int n = turnNeighbour(node, d); n >= 0 && size_t(n) < loc->nodeCount()) bigPicture(size_t(n), false);
+        std::vector<std::shared_ptr<const bigview::Picture>> held;   // while their pixels are in use
+        auto to = bigPicture(node), from = turning ? bigPicture(turnFrom) : nullptr;
+        bigKey.clear();
+        if (to->big.empty() || (from && from->big.empty())) return nullptr;
+        std::vector<widescreen::Pic> small = pics;
+        for (size_t i = 0; i < pics.size(); i++) {
+            auto p = pics[i].id >= 0 ? bigPicture(size_t(pics[i].id)) : nullptr;
+            pics[i].px = p && !p->big.empty() ? p->big.data() : nullptr;
+            if (p) small[i].px = p->small.data();
+            held.push_back(p);
+        }
+        // The frame as it would be with nothing over the views, made in the same way.
+        const double F = locationFocal().F, yaw = sides ? seamYaw : 0;
+        const int W = kW + 2 * e;
+        bigNow.ref.assign(size_t(W * kH), 0);
+        std::vector<uint32_t> middle = to->small;
+        bigview::Middle m;
+        m.to = to->big.data();
+        if (turning) {
+            Turner t;
+            t.start(from->small, bigTurn.dir, bigTurn.step);
+            t.F = bigTurn.F;
+            t.t = bigTurn.t;
+            t.to = to->small;
+            std::vector<uint32_t> scene = middle;
+            t.frame(middle.data(), scene.data(), 0);
+            m.from = from->big.data();
+            m.F = bigTurn.F;
+            m.dir = bigTurn.dir;
+            m.step = bigTurn.step;
+            m.a = std::min(1.0, bigTurn.t / Turner::kSeconds);
+            m.a = m.a * m.a * (3 - 2 * m.a);
+        }
+        if (sides) widescreen::fromPictures(bigNow.ref.data(), e, yaw, small, F);
+        if (seams) widescreen::blendSeams(middle.data(), small, F, 16, overlayMask.data(), yaw);
+        for (int y = 0; y < kH; y++) std::memcpy(&bigNow.ref[size_t(y * W + e)], &middle[size_t(y * kW)], kW * 4);
+        bigview::compose(bigNow, e, m, pics, F, yaw, seams);
+        bigNow.stamp++;
+        if (!turning) bigKey = key;
+        return &bigNow;
+    }
     void postProcess(uint32_t* px, double dt) override {
         overlayMask.clear();
+        bigTurn.on = false;
         bool turning = turner.active();
         if (turning && (anim || talk || menuPage || ownPage() || showInventory || zooming() || plainShot.size() != size_t(kW * kH))) {
             turner.stop();
@@ -2424,6 +2583,7 @@ struct Walk : Mode {
             for (size_t i = 0; i < overlayMask.size(); i++) overlayMask[i] = px[i] != view[i];
         }
         if (turning) {
+            bigTurn = {true, turner.t, turner.F, turner.step, turner.dir};
             if (bareActorShot.size() == size_t(kW * kH)) {   // the character drawn once, over the turn
                 Screen b;
                 b.px = bareActorShot;
@@ -3798,6 +3958,7 @@ struct Walk : Mode {
     }
     void render(Screen& s) override {
         sidePtrOn = false;
+        bareView = false;
         if (portMenu) { drawPortMenu(s); drawArrow(s); return; }
         if (autoPage) { drawAutosaves(s); drawArrow(s); return; }
         if (mapOpen) { drawMap(s); return; }
@@ -3814,6 +3975,7 @@ struct Walk : Mode {
         s.pal.merge(cur.palette);
         s.px = cur.composite();
         bareShot = s.px;   // the view alone: what the edge blend may change
+        bareView = true;
         if (actorHnm) s.pal.merge(actorHnm->palette());   // colours 16..63
         // Objects lying in the view are part of the scenery (0x1b5dc): the character
         // walks in front of them. Dropped objects are drawn by depth around the character.
@@ -3877,6 +4039,7 @@ struct Walk : Mode {
             static const int kJolt[4] = {0, 212, 204, 212};
             Bytes src = s.px;
             zoomScreen(s.px, src, kJolt[std::min(jolt, 3)]);
+            bareView = false;
             jolt--;
         }
         if (!showInventory) { sceneShot = s.px; scenePal = s.pal; }   // for conversations
@@ -4628,6 +4791,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             }
             else if (a == "--smooth-scaling") scaleOption = 1;
             else if (a == "--sharp-scaling") scaleOption = 2;
+            else if (a == "--ai-scaling") scaleOption = 3;
             else if (a == "--no-smooth") smoothOption = false;
             else if (a == "--goto") gotoOption = value();
             else if (a == "--give") giveOptions.push_back(std::atoi(value().c_str()));
@@ -5056,12 +5220,20 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             shotE = std::max(0, (int(std::lround(double(kH * 6 / 5) * aw / ah)) - kW) / 2);
         }
         // With fades on, every step is rendered so the fade runs as it would in the window.
+        std::unique_ptr<BigFrame> bigFrame;
+        if (mode->scaling() == 3) bigFrame = std::make_unique<BigFrame>();
         auto stepShown = [&]() {
             mode->step();
             if (!mode->fades()) return;
             mode->render(screen);
             screen.toArgb(argb.data());
             double sps = mode->stepsPerSecond();
+            if (bigFrame) {
+                mode->postProcess(argb.data(), sps > 0 ? 1.0 / sps : 0.0);
+                WideSides::present(*mode, fader, argb.data(), shotWide, shotE, false, 0);
+                bigFrame->make(*mode, shotE ? shotWide.data() : argb.data(), shotE, true, sps > 0 ? 1.0 / sps : 0.0);
+                return;
+            }
             WideSides::present(*mode, fader, argb.data(), shotWide, shotE, true, sps > 0 ? 1.0 / sps : 0.0);
         };
         try {
@@ -5110,6 +5282,18 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             screen.toArgb(argb.data());
             mode->postProcess(argb.data(), 0);
         }
+        if (bigFrame) {
+            if (!std::getenv("DLVIEW_TURN_T")) mode->postProcess(argb.data(), 0);
+            WideSides::present(*mode, fader, argb.data(), shotWide, shotE, false, 0);
+            int W = (kW + 2 * shotE) * BigFrame::N;
+            const uint32_t* px = bigFrame->make(*mode, shotE ? shotWide.data() : argb.data(), shotE, mode->fades(), 0);
+            SDL_Surface* bs = SDL_CreateRGBSurfaceWithFormatFrom(const_cast<uint32_t*>(px), W, BigFrame::H, 32, W * 4, SDL_PIXELFORMAT_ARGB8888);
+            int rc = SDL_SaveBMP(bs, shot.c_str());
+            SDL_FreeSurface(bs);
+            std::printf("%s\n", mode->title().c_str());
+            SDL_Quit();
+            return rc == 0 ? 0 : 1;
+        }
         if (shotE > 0) {
             if (!std::getenv("DLVIEW_TURN_T")) mode->postProcess(argb.data(), 0);   // as each frame in the window
             if (fader.t >= 0) WideSides::present(*mode, fader, argb.data(), shotWide, shotE, mode->fades(), 0);
@@ -5129,7 +5313,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
         WideSides::pointer(*mode, argb.data(), kW, 0);
         std::unique_ptr<SmoothScaler> big;
         if (mode->scaling()) big = std::make_unique<SmoothScaler>();   // the shot as the window shows it
-        SDL_Surface* surf = big ? SDL_CreateRGBSurfaceWithFormatFrom(const_cast<uint32_t*>(big->scale(argb.data(), mode->scaling() == 2)),
+        SDL_Surface* surf = big ? SDL_CreateRGBSurfaceWithFormatFrom(const_cast<uint32_t*>(big->scale(argb.data(), mode->scaling() >= 2)),
                                       SmoothScaler::kOutW, SmoothScaler::kOutH, 32, SmoothScaler::kOutW * 4, SDL_PIXELFORMAT_ARGB8888)
                                 : SDL_CreateRGBSurfaceWithFormatFrom(argb.data(), kW, kH, 32, kW * 4, SDL_PIXELFORMAT_ARGB8888);
         int rc = SDL_SaveBMP(surf, shot.c_str());
@@ -5161,6 +5345,9 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     SDL_ScaleMode sideTexMode = SDL_ScaleModeNearest;
     std::vector<uint32_t> sideBig;   // smooth scaling: the sides scaled
     std::vector<uint32_t> wide;
+    std::unique_ptr<BigFrame> bigFrame;   // scaling "AI upscaled": the whole frame, sides included
+    SDL_Texture* bigFrameTex = nullptr;
+    int bigFrameW = 0;
 
     Uint64 freq = SDL_GetPerformanceFrequency(), last = SDL_GetPerformanceCounter();
     double acc = 0;
@@ -5252,9 +5439,30 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
                 if (sideTex) { SDL_DestroyTexture(sideTex); sideTex = nullptr; }
             }
         }
-        WideSides::present(*mode, fader, argb.data(), wide, sideE, mode->fades(), frameDt);
+        const bool whole = mode->scaling() == 3 && sideE <= kW / 2;   // (a screen wider still: as smooth and sharp)
+        WideSides::present(*mode, fader, argb.data(), wide, sideE, mode->fades() && !whole, frameDt);
         SDL_RenderClear(ren);
-        if (sideE > 0) {
+        if (whole) {
+            if (!bigFrame) bigFrame = std::make_unique<BigFrame>();
+            const int W = (kW + 2 * sideE) * BigFrame::N;
+            const uint32_t* px = bigFrame->make(*mode, sideE ? wide.data() : argb.data(), sideE, mode->fades(), frameDt);
+            bool fresh = bigFrame->changed;
+            if (!bigFrameTex || bigFrameW != W) {
+                if (bigFrameTex) SDL_DestroyTexture(bigFrameTex);
+                bigFrameTex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, BigFrame::H);
+                if (bigFrameTex) SDL_SetTextureScaleMode(bigFrameTex, SDL_ScaleModeLinear);
+                bigFrameW = W;
+                fresh = true;
+            }
+            if (bigFrameTex && fresh) SDL_UpdateTexture(bigFrameTex, nullptr, px, W * 4);
+            if (bigFrameTex) SDL_RenderCopy(ren, bigFrameTex, nullptr, nullptr);
+        } else if (bigFrame) {
+            bigFrame.reset();
+            if (bigFrameTex) SDL_DestroyTexture(bigFrameTex);
+            bigFrameTex = nullptr;
+        }
+        if (whole && bigFrameTex) {}
+        else if (sideE > 0) {
             // The sides scaled up as the picture is (so they're as sharp): square pixels, or with
             // smooth scaling the same scaler, run over the 320 columns at each end. Blurred:
             // filtered, it's a blur anyway.
@@ -5276,7 +5484,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
                 for (int end = 0; end < 2; end++) {
                     int from = end ? W - kW : 0;   // the window's first column in wide
                     for (int y = 0; y < kH; y++) std::memcpy(&win[size_t(y * kW)], &wide[size_t(y * W + from)], kW * 4);
-                    const uint32_t* o = scaler->scale(win.data(), mode->scaling() == 2);
+                    const uint32_t* o = scaler->scale(win.data(), mode->scaling() >= 2);
                     // all of it, the picture's columns too: filtering at the side's edge then
                     // blends with the picture, not with nothing (a dark line)
                     for (int y = 0; y < th; y++)
@@ -5298,8 +5506,9 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
                 if (bigTex) SDL_SetTextureScaleMode(bigTex, SDL_ScaleModeLinear);
             }
         }
-        if (mode->scaling() && bigTex) {
-            SDL_UpdateTexture(bigTex, nullptr, scaler->scale(argb.data(), mode->scaling() == 2), SmoothScaler::kOutW * 4);
+        if (whole && bigFrameTex) {}
+        else if (mode->scaling() && bigTex) {
+            SDL_UpdateTexture(bigTex, nullptr, scaler->scale(argb.data(), mode->scaling() >= 2), SmoothScaler::kOutW * 4);
             SDL_RenderCopy(ren, bigTex, nullptr, &pictureAt);
         } else {
             SDL_UpdateTexture(tex, nullptr, argb.data(), kW * 4);
@@ -5318,6 +5527,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
         SDL_Delay(1);
     }
     if (bigTex) SDL_DestroyTexture(bigTex);
+    if (bigFrameTex) SDL_DestroyTexture(bigFrameTex);
     if (sideTex) SDL_DestroyTexture(sideTex);
     SDL_DestroyTexture(tex);
     SDL_DestroyRenderer(ren);
@@ -5334,7 +5544,7 @@ int main(int argc, char** argv) { return dlviewMain(argc, argv, false, false); }
 // dragonlore: the game itself, as the original starts (the intro, then the main menu).
 //   dragonlore [--archive DRAGON1] [--archive DRAGON2] [--data DIR] [--save-dir DIR]
 //              [--scale N] [--fullscreen] [--bars] [--better-enemies] [--no-damage] [--fade]
-//              [--smooth-scaling | --sharp-scaling]
+//              [--smooth-scaling | --sharp-scaling | --ai-scaling]
 // F1 opens the Enhancement Options menu (not in the original): life and mana bars, enemy
 // improvements, no damage, fades between scenes, smooth scaling; the switches above turn them on.
 // --goto LOC[:VIEW]: a new game starting at that location (e.g. PONT, or PONT:5, or 3), with no

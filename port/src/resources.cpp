@@ -109,6 +109,17 @@ Bytes Resources::load(const std::string& name) const {
     throw std::runtime_error("file not found: " + name);
 }
 
+std::string Resources::findFolder(const std::string& name, const std::vector<std::string>& more) const {
+    std::vector<fs::path> where(dirs_.begin(), dirs_.end());
+    for (auto& a : archives_) where.push_back(fs::path(a->path()).parent_path());
+    where.insert(where.end(), more.begin(), more.end());
+    for (auto& w : where) {
+        std::error_code ec;
+        if (fs::is_directory(w / name, ec)) return (w / name).string();
+    }
+    return "";
+}
+
 std::vector<std::string> Resources::list() const {
     std::set<std::string> names;
     for (auto& a : archives_)
@@ -118,7 +129,7 @@ std::vector<std::string> Resources::list() const {
         for (auto& e : fs::recursive_directory_iterator(d, ec)) {
             if (!e.is_regular_file()) continue;
             std::string rel = fs::relative(e.path(), d).string();
-            if (rel.find("_DAV") != std::string::npos) continue;
+            if (rel.find("_DAV") != std::string::npos || rel.rfind("UPSCALED", 0) == 0) continue;
             names.insert(normalize(rel));
         }
     }

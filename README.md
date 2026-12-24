@@ -59,7 +59,7 @@ CD archives `DRAGON1` / `DRAGON2`, or loose files extracted from them.
 - Enhancements, in the Enhancement Options menu (F1; off by default, not in the original, kept in `DLPORT.CFG`):
   life and mana bars (`--bars`), enemy improvements, so characters don't go idle or freeze
   after blocked side-steps (`--better-enemies`), no damage (`--no-damage`), fades between scenes (`--fade`) and
-  smooth scaling, plain (`--smooth-scaling`) or sharpened (`--sharp-scaling`), and touch
+  smooth scaling, plain (`--smooth-scaling`), sharpened (`--sharp-scaling`) or with views enlarged by AI (`--ai-scaling`), and touch
   controls (`--touch`): taps, hold-and-drag for objects, swipes to strike, and clean body
   outlines (`--clean-outlines`) without the blue fringe some bodies have in the satchel, and
   smooth turning (`--smooth-turning`): turning on the spot rotates the view, and on a wide
@@ -146,11 +146,36 @@ These print what is in a file; most take the extracted files as arguments.
 | `actors.py` | Where a location's character stands in each view | `python3 tools/actors.py game/CAB1.KFG game/VARIABLE.MON game/TMP.GAM` |
 | `ambience.py` | A location's music and background sounds | `python3 tools/ambience.py game/AMBI.BIN game/TMP.GAM game/SD CAB1` |
 | `combat.py` | A fight with a location's character (by number, see `dlview locations`), blow by blow | `python3 tools/combat.py game 54 --weapon 2` |
-| `upscale.py` | A trial: enlarges pictures 4 times with a small AI model, on your own computer. The game doesn't use them yet. Needs `python3 -m pip install numpy pillow ncnn`, and fetches the 5 MB model the first time | `python3 tools/upscale.py out view.bmp` |
+| `upscale.py` | All views enlarged 4 times by a small AI model on your own computer, for the port's Scaling: AI upscaled (see [below](#ai-upscaled-views)) | `python3 tools/upscale.py game` |
 
 The decoders themselves are in
 `cryo.py` (HNM, KFG, sprites, the HSQ codec) and `hnm4.py` (the cutscene video format), for use
 from your own scripts.
+
+### AI upscaled views
+
+`upscale.py` enlarges the game's 9,000 views from 320x200 to 1280x800, once, on your own computer and from your own
+copy of the game. The port then shows them with *Scaling: AI upscaled* (F1, Picture).
+
+1. Install [Python](https://www.python.org/downloads/) 3.10 or newer.
+2. Put `upscale.py`, `upscale.bat`, `cryo.py` and `archive.py` from `tools/` in the folder of `dragonlore`, beside `DRAGON1` and
+   `DRAGON2`. With the game on its CDs, have one in the drive: run it once for each.
+3. On Windows, double-click `upscale.bat`. Elsewhere:
+```bash
+python3 -m pip install numpy pillow ncnn
+```
+```bash
+python3 upscale.py
+```
+
+It needs no graphics card. On a processor with 4 cores it took 0.6 seconds a view, so about an hour and a half for all, and the pictures
+take about 1.4 GB, in a folder `UPSCALED`. Ctrl+C stops it; started again it carries on, and what is done can be used already.
+To try a few places first (the farm and the tavern):
+```bash
+python3 upscale.py --only CAB1 OBRG
+```
+
+The pictures come from the game's: please don't share them.
 
 ## License & Legal
 
@@ -160,6 +185,7 @@ from your own scripts.
 ### Third-Party Libraries (SDL2)
 Pre-compiled Windows binary releases statically link **Simple DirectMedia Layer (SDL2)**, which is distributed under the [zlib License](https://libsdl.org):
 
+`port/third_party/stb_image.h`, which reads the enlarged pictures, is by Sean Barrett and others, in the public domain.
 `tools/upscale.py` fetches a model of [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), copyright (c) 2021 Xintao Wang, under the BSD 3-Clause License. The model is not in this repository.
 
 > Simple DirectMedia Layer (SDL2)  

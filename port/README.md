@@ -57,7 +57,7 @@ or in an installed game's folder; it also looks at the root of drives D: to Z: f
 CD. Otherwise:
 ```
 dragonlore [--archive PATH/DRAGON1] [--archive PATH/DRAGON2] [--data DIR] [--save-dir DIR]
-           [--scale N] [--fullscreen] [--bars] [--better-enemies] [--no-damage] [--fade] [--smooth-scaling | --sharp-scaling]
+           [--scale N] [--fullscreen] [--bars] [--better-enemies] [--no-damage] [--fade] [--smooth-scaling | --sharp-scaling | --ai-scaling]
            [--touch] [--autosave] [--map] [--clean-outlines] [--smooth-turning] [--goto LOC[:VIEW]]
 ```
 Saves are `DRAGON.S1`..`DRAGON.S4` in the current folder (or `--save-dir`), in the game's own
@@ -99,6 +99,11 @@ the right button) goes back a page, F1 to the game. They are kept in `DLPORT.CFG
   the 320x200 picture with a contrast-adaptive filter (after RCAS in AMD's FSR 1.0), so the
   enlarged picture keeps its edges and texture without halos. Both run every frame (about 5-6 ms
   a frame on one core) and need nothing prepared in advance.
+  **AI upscaled** (`--ai-scaling`), the fourth, shows the views as a small AI model enlarged them beforehand, 4 times as wide and
+  high: `../tools/upscale.py` makes them on your computer from your copy of the game (see the main README), and the port
+  looks for their folder `UPSCALED` beside the game's files, the saves and in the current folder. They are shown wherever the
+  frame is the bare view, also while turning, in fades and at the sides of a wide screen; characters, objects, the weapon,
+  films and conversations are smooth and sharp. A view without a picture, or whose picture isn't of that view, is too.
 - **Touch controls** (`--touch`): for a touch screen (fingers reach the game as the left
   button; with the option on, the left button of a mouse works the same way, to try it).
   Unlike the other options it follows the computer until you switch it in the Enhancement Options menu: on

@@ -202,13 +202,40 @@ def _decode_any(b, o):
     return unhsq(b, o) if hsq_header_ok(b, o) else unpack_rle_lz(b, o)
 
 
+# Four views are damaged on the CDs: 16 bytes shuffled (see port/src/kfg.cpp, kViewFixes).
+# (view, its block's size, where in it, the damaged bytes, the right ones)
+VIEW_FIXES = [
+    (113, 50652, 1879, '12405a9812405a9808e2d3e7c143cee7',   # FAA2
+     '08e2d3e7c143cee707d8cfcfc9accfbd'),
+    (114, 48777, 4608, 'aff9d7f7330555edf62d01e260f7ff00',   # FEG1
+     '330555edaff9d7f760f7ff00f62d01e2'),
+    (8, 43156, 14172, '03ffff381155f9ff9c03db00fd1439f5',   # FEG1
+     '1155f9ff9c03db00fd1439f554091423'),
+    (53, 29332, 11127, '03ffff786ae32a98b3ec79e2fdf6e879',   # MAGU
+     '6ae32a98b3ec79e2fdf6e879dcee545d'),
+]
+
+
+def repair_views(data):
+    hs = u16(data, 0)
+    for view, size, at, bad, good in VIEW_FIXES:
+        entry = 2 + 4 * (4 * view)
+        if entry + 4 > hs:
+            continue
+        p = u32(data, entry)
+        if p + 4 > len(data) or u32(data, p) != size or data[p + 4 + at:p + 20 + at] != bytes.fromhex(bad):
+            continue
+        data = data[:p + 4 + at] + bytes.fromhex(good) + data[p + 20 + at:]
+    return data
+
+
 class Kfg:
     """Location file (*.KFG): pre-rendered viewpoints ("nodes").
     u16 header_size, then u32 table: [g0, g1, g2, g3] + 4 x u32 per node:
       +0 view block, +4 actor block (12-byte header), +8 / +12 lists (u16 n, n x 8).
     g0, g1: u32-size-prefixed blocks (node graph / per-node params), g2: 8000-byte map(?)"""
     def __init__(self, data):
-        self.d = d = data
+        self.d = d = repair_views(data)
         hs = u16(d, 0)
         t = [u32(d, 2 + 4 * k) for k in range((hs - 2) // 4)]
         self.globals = t[:4]

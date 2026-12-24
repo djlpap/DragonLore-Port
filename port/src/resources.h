@@ -43,6 +43,10 @@ public:
     Bytes load(const std::string& name) const;  // throws if missing
     std::vector<std::string> list() const;      // archive names, sorted
 
+    // A folder of that name in one of the loose-file directories, beside an archive or in one of
+    // `more`; "" if there is none.
+    std::string findFolder(const std::string& name, const std::vector<std::string>& more = {}) const;
+
     static std::string normalize(const std::string& name);  // upper case, '\' separators
 
 private:
