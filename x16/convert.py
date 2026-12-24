@@ -2,6 +2,7 @@
 """Make the files of the X16 test from your own copy of Dragon Lore.
 
     python3 convert.py GAME [OUTDIR] [--cd2 GAME2]
+    python3 convert.py GAME [OUTDIR] --menu        only the program and the menu, into what you made before
 
 GAME is the game's first CD: its drive or folder, an image of it (.iso or .bin), its file DRAGON1, or a
 folder with files that came out of that. GAME2 is the second, the same way: the castle is on it. It isn't
@@ -41,6 +42,7 @@ OBJECTS.BIN  for the RAM banks before the head: each object that can be taken, p
            a bare hand): x, y, width, height, then its pixels, 0 where there is none. BODY001.BIN up: who lies dead, by his type, as you search him.
 ARMS04.BIN...  a weapon, by the object's number: its pictures before you, and the blood (pack_weapon() below); or the Spell Book (pack_book()).
 FOE054.BIN...  who can be fought in a place: his numbers, the ground he can't walk on, his frames and what is heard (pack_foe() below).
+STATS.BIN  LIFE, MANA, WISDOM and VIOLENCE, for what a click on your head shows, 64x16 at 4 bits each, and the frames there.
 MENU.BIN   what the menu says if a game was not saved, as an object's name is. PLACES/054/NAME.BIN: a place's. MENU/BTN*.BIN: its buttons (menu_picture()).
 HEAD001.BIN...  who talks, by his number in the dialogue, for the RAM banks after the sounds: colours 0-63 while he does and else, his head's frames, each
            two bytes for every tile, and from a new bank the tiles (pack_head() below).
@@ -154,10 +156,13 @@ BUTTONS = (*range(1, 109, 4),)
 BUTTON_ROWS = 44, 69, 93, 118, 142, 166
 # What the PC port has too and the game doesn't, in the game's own letters: lines, and whether it can be chosen (else it is always bright).
 MORE_BUTTONS = {
-    117: (('Nothing lowers your life, for', 'playing through without dying.'), False),
     121: (('ENHANCEMENT OPTIONS', 'Port by Djlpap 2027'), False),
     129: (('[ ] No damage',), True),
+    133: (('[ ] Life and mana bars',), True),
+    137: (('[ ] Restart after the ending',), True),
     145: (('[x] No damage',), True),
+    149: (('[x] Life and mana bars',), True),
+    153: (('[x] Restart after the ending',), True),
 }
 PLACE_NAMES = ('The farm', 'The cabin', 'The kennel', 'The farm road', 'The pasture', 'The stones', 'The stone avenue', 'The stone circle',
                'The burial chamber', 'The catacombs', 'The trap', 'The tomb', 'The village', 'The tavern', 'Beyond the avenue', 'The hive', 'The ferry', 'The far bank',
@@ -2299,12 +2304,69 @@ def folder(name):
     return FOLDERS.get(name.split('.')[0].rstrip('0123456789S' if name[0] == 'T' else '0123456789'), 'SYSTEM')
 
 
+def menus(game, spr, write):
+    """The menu's picture and buttons, and the few words there are."""
+    names, menu = game.read('SMALLENG.BIN'), game.read('MENU0001.HNM')
+    if spr:
+        write('MENU.BIN', b''.join(label(t, spr) for t in MENU))
+    if spr and names:            # LIFE, MANA, WISDOM and VIOLENCE, 64 x 16 each, a gauge's frame and the balance's
+        gauge, balance = np.zeros((72, 16), np.uint8), np.zeros((16, 192), np.uint8)
+        gauge[:66, :14] = balance[:14, :129] = 2
+        gauge[1:65, 1:13] = balance[1:13, 1:128] = 0
+        write('STATS.BIN', b''.join(label(t, spr)[:512] for t in save.strings(names)[:4]) + nibbles(gauge).tobytes()
+              + b''.join(nibbles(balance[:, x:x + 64]).tobytes() for x in (0, 64, 128)))
+    if spr and menu:
+        back, buttons = menu_picture(cryo.Hnm(menu), spr)
+        write('PLACES/000/V001.BIN', back)
+        for b, data in buttons.items():
+            write(f'BTN{b:03}.BIN', data)
+
+
+def put_program(out):
+    program = [os.path.join(HERE, n) for n in ('LORE.PRG', 'FIGHT.BIN', 'RULES.BIN', 'SEEN.BIN', 'OVER.BIN', 'OLD.BIN', 'TITLE.BIN')]
+    if all(map(os.path.exists, program)):
+        if os.path.abspath(out) != HERE:
+            shutil.copy(program[0], out)
+        for name in program[1:]:
+            shutil.copy(name, os.path.join(out, 'SYSTEM'))
+    else:
+        print('There is no LORE.PRG here: make it with cc65 ("make"), and put it with the rest.')
+
+
+def only_menus(game, out):
+    """--menu: what a new version of the program needs that is quickly made, in a folder that has all the rest."""
+    try:
+        with open(os.path.join(out, 'SYSTEM', 'SCENE.BIN'), 'rb') as f:
+            version = f.read(4)
+    except OSError:
+        sys.exit(f'{os.path.abspath(out)} has nothing converted yet: leave --menu out.')
+    if version != b'DL' + struct.pack('<H', VERSION):
+        sys.exit(f'What is in {os.path.abspath(out)} is of an earlier version, and has to be made again: leave --menu out.')
+    if not (game.read('MENU0001.HNM') and game.read('FONT.SPR') and game.read('SMALLENG.BIN')):
+        sys.exit("The menu's files are not there: it takes Dragon Lore's first CD.")
+    for name in ('MENU', os.path.join('PLACES', '000')):
+        os.makedirs(os.path.join(out, name), exist_ok=True)
+    menus(game, cryo.Spr(game.read('FONT.SPR')), writer(out))
+    put_program(out)
+    print(f'Done. New in {os.path.abspath(out)}: LORE.PRG, SYSTEM, MENU and PLACES/000')
+
+
+def writer(out):
+    def write(name, data):
+        with open(os.path.join(out, name if '/' in name else os.path.join(folder(name), name)), 'wb') as f:
+            f.write(data)
+    return write
+
+
 def main():
     args, second = sys.argv[1:], []
     if '--cd2' in args[:-1]:
         at = args.index('--cd2')
         second = [args[at + 1]]
         del args[at:at + 2]
+    quick = '--menu' in args
+    if quick:
+        args.remove('--menu')
     if len(args) not in (1, 2) or args[0].startswith('-') or args[-1].startswith('-'):
         sys.exit(__doc__.split('\n\nBoth ')[0])
     out = args[1] if len(args) > 1 else os.path.join(HERE, 'build')
@@ -2314,6 +2376,8 @@ def main():
             game = Game(path)
         except OSError as e:
             sys.exit(f'{path}: {e.strerror or e}')
+    if quick:
+        return only_menus(game, out)
     if second:
         if game.find('GRAN.KFG') is None:
             sys.exit(f"{second[0]} doesn't look like Dragon Lore's second CD: it should have the file DRAGON2.")
@@ -2326,12 +2390,10 @@ def main():
     kfgs = {i: d for i, d in zip(PLACES, kfgs) if d}
     for i in kfgs:
         os.makedirs(os.path.join(out, 'PLACES', f'{i:03}'), exist_ok=True)
-    for name in {*FOLDERS.values(), 'SYSTEM'}:
+    for name in {*FOLDERS.values(), 'SYSTEM', os.path.join('PLACES', '000')}:
         os.makedirs(os.path.join(out, name), exist_ok=True)
 
-    def write(name, data):
-        with open(os.path.join(out, name if '/' in name else os.path.join(folder(name), name)), 'wb') as f:
-            f.write(data)
+    write = writer(out)
     print('The farmer...', flush=True)
     frames, count, colours = character(hnm, gam)
     opened = {i: cryo.Kfg(d) for i, d in kfgs.items()}
@@ -2377,18 +2439,11 @@ def main():
     spr = game.read('FONT.SPR')
     if spr:
         spr = cryo.Spr(spr)
-        write('MENU.BIN', b''.join(label(t, spr) for t in MENU))
         for place, t in zip(PLACES, PLACE_NAMES):
             if place in kfgs:
                 write(f'PLACES/{place:03}/NAME.BIN', label(t, spr))
     write('PAL.BIN', vera(colours[:64]))
-    menu = game.read('MENU0001.HNM')
-    if menu and spr:
-        os.makedirs(os.path.join(out, 'PLACES', '000'), exist_ok=True)
-        back, buttons = menu_picture(cryo.Hnm(menu), spr)
-        write('PLACES/000/V001.BIN', back)
-        for b, data in buttons.items():
-            write(f'BTN{b:03}.BIN', data)
+    menus(game, spr, write)
     dog, dog_sets = pack_dog(game, gam, colours)
     if dog:
         write('DOG.BIN', dog)
@@ -2582,14 +2637,7 @@ def main():
         cursor_first=cursor_first, cursor_count=cursor_count, steps=len(steps),
         step_frame=[t[0] for t in steps], step_banks=[t[1] for t in steps], step_pages=[t[2] for t in steps],
         step_size=[t[3] for t in steps], sets=sets, table=[(b + 1 if b + 1 < foe_banks else b + 1 + first - object_bank, page) + f[:4] for (b, page), f in zip(at, frames)]))
-    program = [os.path.join(HERE, n) for n in ('LORE.PRG', 'FIGHT.BIN', 'RULES.BIN', 'SEEN.BIN', 'OVER.BIN', 'OLD.BIN', 'TITLE.BIN')]
-    if all(map(os.path.exists, program)):
-        if os.path.abspath(out) != HERE:
-            shutil.copy(program[0], out)
-        for name in program[1:]:
-            shutil.copy(name, os.path.join(out, 'SYSTEM'))
-    else:
-        print('There is no LORE.PRG here: make it with cc65 ("make"), and put it with the rest.')
+    put_program(out)
     if os.path.exists(os.path.join(out, 'FARM.PRG')):
         print('The program is LORE.PRG now: the FARM.PRG there is of an earlier version, and no longer works.')
     if HALL not in kfgs:

@@ -93,13 +93,17 @@ def serialize(s, d):
     out[0:4] = struct.pack('<I', len(out))
     return bytes(out)
 
-def item_names(smalleng):
-    """SMALLENG.BIN: 8 bytes a string, the first two of them where it is; item n (1-based) is the 4 + nth."""
+def strings(smalleng):
+    """SMALLENG.BIN: 8 bytes a string, the first two of them where it is."""
     names = []
     for e in range(0, u16(smalleng, 0) - 7, 8):
         p = u16(smalleng, e); n = u16(smalleng, p)
         names.append(smalleng[p + 2:p + 2 + n].decode('latin1'))
-    return names[4:]
+    return names
+
+def item_names(smalleng):
+    """Item n (1-based) is the 4 + nth."""
+    return strings(smalleng)[4:]
 
 if __name__ == '__main__':
     d = open(sys.argv[1], 'rb').read()

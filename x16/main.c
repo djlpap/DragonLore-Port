@@ -408,7 +408,9 @@ static struct {                  /* LOREOPTS.BIN: what you turned off in the men
     uint8_t off;
 } options;
 enum { NO_SOUND = 1, NO_MUSIC = 2, NO_SPEECH = 4, NO_WORDS = 8,
-       NO_DAMAGE = 16 };         /* nothing lowers your life: not in the original, but in the PC port */
+       NO_DAMAGE = 16,           /* nothing lowers your life: not in the original, but in the PC port. So are */
+       BARS = 32, RESTART = 64 };            /* life and mana on the screen, and the logos again after the ending */
+static uint8_t barsOld = 1;      /* something else has been in their place */
 static uint8_t fps;
 static uint8_t canTalk;          /* 1: he is near enough to talk, 2: to be given what you hold, 3: there is something here to use it on, 4: you can use it yourself, 5: he is dead, and has something */
 static uint8_t isNear;           /* what it is to be */
@@ -2817,6 +2819,59 @@ static void Figure(void)         /* him or that, or you */
                (searching ? 0 : 14) + (i & 1) * 64, 4 + (i >> 1) * 64, 0xF0, 1);
 }
 
+/* Your life and mana, and how you are between violence and wisdom, in place of the satchel's things, till a click or a key: the
+ * PC game's (0x2290b), pixel for pixel. */
+#define STATS 13                 /* sprites: STATS.BIN's words and frames, then what fills those */
+#define FILLS_AT 0x1040u
+static void Fill(uint8_t bytes, uint8_t from, uint8_t end, uint8_t wide)     /* 512 bytes: white in these rows, so many pixels */
+{
+    uint8_t row, k;
+
+    for(row = 0; row < 512 / bytes; row++)
+        for(k = 0; k < bytes * 2; k += 2)
+            POKE(VERA_DATA0, row < from || row >= end || k >= wide ? 0 : k + 1 == wide ? 0x10 : 0x11);
+}
+
+static void Stats(void)
+{
+    static const uint8_t block[STATS] = {0, 16, 32, 48, 64, 80, 64, 80, 82, 98, 114, 130, 146},
+                         y[STATS] = {88, 88, 158, 158, 15, 79, 15, 79, 140, 140, 140, 16, 16},
+                         size[STATS] = {0x70, 0x70, 0x70, 0x70, 0xD0, 0x10, 0xD0, 0x10, 0x70, 0x70, 0x70, 0xD0, 0xD0};
+    static const uint16_t x[STATS] = {135, 253, 243, 130, 145, 145, 260, 260, 144, 208, 272, 146, 261};
+    static uint8_t i, n, key;
+
+    HideSprites(SATCHEL_SPRITES, SATCHEL_SPRITES + 26);
+    VramAt(1, SETS_AT);          /* (nothing, if it isn't there) */
+    for(i = 0; i < FILLS_AT / 512 + 1; i++)
+        Fill(8, 0, 0, 0);
+    LoadOur("stats.bin", 3, SETS_AT);
+    VramAt(1, SETS_AT + FILLS_AT);
+    i = game.maxLife > 64 ? game.life / (game.maxLife >> 6) : game.life;
+    Fill(8, i > 64 ? 0 : 64 - i, 64, 12);
+    Fill(8, 64 - mana, 64, 12);
+    POKE(BANK_REG, RULES_BANK);
+    n = (truth.balance > 128 ? truth.balance - 128 : 128 - truth.balance) >> 1;
+    if(!n)
+        n = 1;
+    i = truth.balance > 128 ? 209 : 209 - n;
+    Fill(32, 0, 12, n);
+    Sprite(SATCHEL_SPRITES + 6 + STATS, BLOCK(1, SETS_AT + FILLS_AT + 1024), i, 141, 0x70, 1);
+    for(i = 0; i < STATS; i++)
+        Sprite(SATCHEL_SPRITES + 6 + i, BLOCK(1, SETS_AT) + block[i], x[i], y[i], size[i], 1);
+    do {
+        waitvsync();
+        MoreLoop();
+        key = cbm_k_getin();
+        if(key)
+            KeysNow();
+        Mouse();
+        Cursor(PLAIN);
+    } while(!key && !mouseHit);
+    HideSprites(SATCHEL_SPRITES + 6, SATCHEL_SPRITES + 26);
+    for(i = 0; i < 20; i++)
+        Place(i);
+}
+
 static uint8_t Satchel(void)     /* (its corner, or the right button, closes it too.) 1: you use what you hold on yourself */
 {
     static uint8_t at;
@@ -2920,6 +2975,10 @@ static uint8_t Satchel(void)     /* (its corner, or the right button, closes it 
             } else if(at == YOU && canSelf) {  /* as you use any thing on yourself */
                 use = 1;
                 break;
+            } else if(at == YOU && !held && !worn[HEAD_ON]) {
+                Stats();
+                Frame(at);
+                continue;
             } else if(at >= YOU) {
                 k = Wear(yours[at - YOU][4]);
             } else {
@@ -3005,12 +3064,11 @@ static void Button(uint8_t row, uint8_t bright)
     }
 }
 
-#define CREDIT 121                           /* these two only say something */
-#define ABOUT 117
+#define CREDIT 121                           /* this only says something */
 
 static uint8_t Choice(uint8_t row)
 {
-    return buttons[row] != ABOUT && buttons[row] != CREDIT ? buttons[row] : 0;
+    return buttons[row] != CREDIT ? buttons[row] : 0;
 }
 
 static void PlaceName(uint8_t place)              /* 0: none, 255: it could not be saved */
@@ -3112,7 +3170,7 @@ static uint8_t WriteGame(uint8_t i)          /* 0: it isn't there when read agai
 static uint8_t Menu(uint8_t from)
 {
     static const uint8_t pages[6][ROWS] = {{0, 1, 5, 9, 13, 17}, {0, 41, 45, 49, 53, 37}, {0, 41, 45, 49, 53, 37},
-                                           {57, 61, 65, 69, 73, 17}, {0, 77, 81, 85, 89, 37}, {CREDIT, 129, ABOUT, 0, 0, 37}};
+                                           {57, 61, 65, 69, 73, 17}, {0, 77, 81, 85, 89, 37}, {CREDIT, 129, 133, 137, 0, 37}};
     static char name[] = "menu/btn000.bin";
     static uint8_t places[4];
     uint8_t home = from == IN_GAME || from == BY_F1 ? GAME_PAGE : MAIN_PAGE;
@@ -3137,6 +3195,12 @@ static uint8_t Menu(uint8_t from)
         films[1] = LAST_FILM;
         filmsIn = theEnd == 2 ? 2 : 1;
         Film();
+        if(theEnd == 2 && options.off & RESTART) {
+            waitvsync();
+            POKE(DC_VIDEO, (PEEK(DC_VIDEO) & 0x0F) | 0x40);  /* dark, as at the start */
+            Title();             /* (the film's end has shown it) */
+            Intro(FIRST_LOGO);
+        }
         filmHeard = theEnd = 0;
         NewGame();
         hand = 0;
@@ -3159,7 +3223,7 @@ same:
         if(i && i < 5) {
             if(page == OPTIONS_PAGE && options.off & 1 << (i - 1))
                 k += 16;
-            if(page == EXTRA_PAGE && i == 1 && options.off & NO_DAMAGE)
+            if(page == EXTRA_PAGE && i < 4 && options.off & NO_DAMAGE / 2 << i)
                 k += 16;
             if(page == LOAD_PAGE || page == SAVE_PAGE) {
                 places[i - 1] = ReadGame(i - 1);
@@ -3243,7 +3307,7 @@ back:
             Intro(INTRO_FILM);
             goto again;
         } else if(page == OPTIONS_PAGE || page == EXTRA_PAGE) {
-            options.off ^= page == EXTRA_PAGE ? NO_DAMAGE : 1 << (at - 1);
+            options.off ^= page == EXTRA_PAGE ? NO_DAMAGE / 2 << at : 1 << (at - 1);
             cbm_k_setlfs(1, 8, 1);
             cbm_k_setnam("@:loreopts.bin");
             cbm_k_save((uint16_t)&options.off, (uint16_t)(&options.off + 1));
@@ -3968,6 +4032,8 @@ int main(void)
         } else if(lifeShown) {
             Hud();
         }
+        if(options.off & BARS)
+            InBank(Bars);
         Draw();
         Waiting(late || lateHead);
         if(!flatOut) {           /* the PC game's 25 steps a second: 2 or 3 frames each */

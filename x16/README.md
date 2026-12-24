@@ -12,7 +12,13 @@ You hear him, louder the nearer he is, over each place's own animals, background
 It begins as the PC game does: the logos of Cryo and Mindscape, the title and the intro with its music and what is said over it, and then the game's own menu.
 There you can see the intro again, start (with the film the PC has before a new game), load one of four saved games, set the options, and quit.
 The menu in the game has go on, load, save, options, restart and quit. The options are sound, music, speech and subtitles, and are remembered.
-As in the PC port there are enhancement options too, which the original does not have: F1, in the game or in the menu. The X16 has one, no damage: nothing lowers your life, so you can play through without dying.
+As in the PC port there are enhancement options too, which the original does not have: F1, in the game or in the menu. The X16 has three:
+
+- **No damage**: nothing lowers your life, so you can play through without dying.
+- **Life and mana bars**: your life at the top left, your mana below it while you hold the Spell Book, and at the top right the life of whom you fight. They take the place of the counter.
+- **Restart after the ending**: the logos and the intro again, as at the start, and not only the menu.
+
+As in the game, a click on your bare head in the satchel, with nothing in hand, shows your life and mana, and how you are between violence and wisdom. A click goes back.
 
 It is played with the mouse, as the PC game is, or with keys. The cursor is the game's little dragon, and shows what a
 click would do: turn, go on, step back, take, talk, open the satchel.
@@ -142,6 +148,14 @@ python3 convert.py /path/to/the/folder
 ```
 
 Without the second CD all is made but the castle, whose gate then stays shut.
+
+When only the program and its menu have changed, `--menu` puts the new ones into what you made before, in a few seconds:
+
+```bash
+python3 convert.py /path/to/the/first/CD --menu
+```
+
+(If you gave it a folder for the result, give the same again.) Then copy `LORE.PRG`, `SYSTEM`, `MENU` and `PLACES/000` to the card.
 
 It takes a CD's drive or folder, an image of it (`.iso` or `.bin`), the file `DRAGON1` or `DRAGON2` that is on it, or a folder
 of files you took out of those. A second argument says where the result goes, `build` if there is none.
@@ -338,7 +352,8 @@ The bottom of the menu says where the one under the cursor was saved.
 
 The picture is a view's file, in `PLACES/000`, with ten of its twelve palettes. The buttons are sprites with the other two: one for those that aren't chosen, one for the one that is.
 On the PC they are part of the picture, mixed with it when dim; here each keeps the colours it had there. The code (`TITLE.BIN`) is read from the card to where `OVER.BIN` goes, each time.
-The enhancement options are in the letters of the game's font, in the same two palettes (`MORE_BUTTONS` in `convert.py`). No damage is one bit more in `LOREOPTS.BIN`: blows take nothing, and after a script your life is at least what it was.
+The enhancement options are in the letters of the game's font, in the same two palettes (`MORE_BUTTONS` in `convert.py`). No damage is one bit more in `LOREOPTS.BIN`: blows take nothing, and after a script your life is at least what it was. The bars (`Bars()` in `fight.c`) are in the two times 224 bytes of VRAM that are left behind the pictures' empty tiles, which is
+why they are 56 pixels long; in each step the program only looks for a change, and draws a bar again if there is one. The words and frames of the gauges in the satchel are a file, `STATS.BIN`; the program only fills them (`Stats()`).
 With the music off a place has a second file of what is heard there (`BARE*.BIN`), if it has music.
 
 ## The cow

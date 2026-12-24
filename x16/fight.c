@@ -671,6 +671,105 @@ static void Live(void)           /* a 25th of a second for whoever is here */
         Idle();
 }
 
+/* The option's bars: yours at the left (with the Spell Book your mana is below), at the right his whom you fight. They are where the
+ * counter is without them, in what is left behind the pictures' empty tiles: three sprites each, of 32, 16 and 8 x 8. */
+#define BAR 54                   /* so long, in a frame */
+#define NO_BAR 255
+static uint8_t Nearest(uint8_t red, uint8_t green, uint8_t blue)     /* of the first 15 colours, but the two for words */
+{
+    static uint8_t i, v, best, of;
+    static uint8_t d;
+
+    best = 255;
+    VramAt(1, 0xFA00 + 2 * 3);
+    for(i = 3; i < 16; i++) {
+        v = PEEK(VERA_DATA0);
+        d = abs((int)(v >> 4) - green) + abs((int)(v & 15) - blue);
+        v = PEEK(VERA_DATA0);
+        d += abs((int)(v & 15) - red);
+        if(d < best) {
+            best = d;
+            of = i;
+        }
+    }
+    return of * 0x11;
+}
+
+static uint8_t BarOf(uint8_t is, uint8_t most)
+{
+    return is >= most ? BAR : (uint16_t)is * BAR / most;
+}
+
+static void Bar(uint8_t which, uint8_t n, uint8_t colour)    /* 4 rows of 28 bytes, in three pieces */
+{
+    static uint8_t p, row, i, k, v;
+    static uint16_t at;
+    static const uint8_t wide[3] = {16, 8, 4};
+    static uint8_t frame;
+
+    if(!frame)
+        frame = Nearest(11, 11, 11);
+    at = (which & 2 ? 0x0D20 : 0x7D20) + (which & 1) * (4 * 16);
+    k = 0;
+    for(p = 0; p < 3; p++) {
+        for(row = 0; row < 4; row++) {
+            VramAt(which >> 1, at + row * wide[p]);
+            for(i = 0; i < wide[p]; i++) {
+                v = (k + i) * 2;             /* (its pixel, of 56: 0 and 55 are the frame's) */
+                if(n == NO_BAR)
+                    v = 0;
+                else if(row == 0 || row == 3)
+                    v = frame;
+                else if(!v)
+                    v = (frame & 0xF0) | (n ? colour & 15 : 2);
+                else
+                    v = ((v <= n ? colour : 0x22) & 0xF0) | (v == 54 ? frame & 15 : v < n ? colour & 15 : 2);
+                POKE(VERA_DATA0, v);
+            }
+        }
+        k += wide[p];
+        at += wide[p] * 8;
+        if(which & 1)                        /* (the lower half of the next) */
+            at -= wide[p] * 2;
+    }
+}
+
+static void Bars(void)
+{
+    static uint8_t was[3] = {NO_BAR, NO_BAR, NO_BAR};
+    static uint8_t now[3], colours[3];
+    static uint8_t i, k;
+    static const uint8_t size[3] = {0x20, 0x10, 0x00}, at[3] = {0, 4, 6}, right[3] = {0, 32, 48};
+
+    if(!colours[0]) {
+        colours[0] = Nearest(12, 1, 1);
+        colours[1] = Nearest(2, 4, 14);
+        colours[2] = 0x33;
+    }
+    now[0] = now[1] = now[2] = NO_BAR;
+    if(!Looking()) {
+        now[0] = BarOf(game.life, game.maxLife);
+        if(hasBook)
+            now[1] = BarOf(mana, MOST_MANA);
+        if(foe && foe->how == ANGRY)
+            now[2] = BarOf(foe->life, pack.life);
+    }
+    k = barsOld;
+    for(i = 0; i < 3; i++)
+        if(k || now[i] != was[i]) {
+            Bar(i, was[i] = now[i], colours[i]);
+            barsOld = 1;
+        }
+    if(!barsOld)
+        return;
+    barsOld = 0;
+    Bar(3, NO_BAR, 0);           /* (nothing is below his) */
+    for(i = 0; i < 3; i++) {
+        Sprite(HUD + i, BLOCK(0, 0x7D20) + at[i], 4 + right[i], 3, size[i], now[0] != NO_BAR);
+        if(i < 2 || now[2] != NO_BAR)        /* (the last is a word's too) */
+            Sprite(HUD + 3 + i, BLOCK(1, 0x0D20) + at[i], 260 + right[i], 3, size[i], now[2] != NO_BAR);
+    }
+}
 #pragma rodata-name(pop)
 #pragma code-name(pop)
 
@@ -735,10 +834,17 @@ static void HudIn(void)
     uint8_t word = canTalk > 3 ? canTalk - 1 : canTalk;
     uint8_t n = fps;
     uint8_t on = hud && !(hasBook && runesIn);       /* (they are there) */
+    uint8_t bars = options.off & BARS ? 12 : 0;
 
     lifeShown = 0;
+    barsOld = 1;
     if(foe && foe->how == ANGRY) {           /* what is left of yours, in place of the counter */
         n = lifeShown = game.life;
+        if(bars) {
+            for(i = 6; i < 9; i++)
+                HudSprite(i, 0, 0, 0, 0);
+            return;
+        }
         HudSprite(0, n / 100, 4, 4, n > 99);
         HudSprite(1, n / 10 % 10, 11, 4, n > 9);
         HudSprite(2, n % 10, 18, 4, 1);
@@ -748,13 +854,15 @@ static void HudIn(void)
             HudSprite(5 + i, life[i], 30 + i * 7, 4, 1);
         return;
     }
-    HudSprite(0, n / 10, 4, 4, on);
-    HudSprite(1, n % 10, 11, 4, on);
-    HudSprite(2, 10, 22, 4, on);
-    HudSprite(3, 11, 29, 4, on);
-    HudSprite(4, 12, 36, 4, on);
+    if(!bars) {
+        HudSprite(0, n / 10, 4, 4, on);
+        HudSprite(1, n % 10, 11, 4, on);
+        HudSprite(2, 10, 22, 4, on);
+        HudSprite(3, 11, 29, 4, on);
+        HudSprite(4, 12, 36, 4, on);
+    }
     for(i = 0; i < 4; i++)
-        HudSprite(5 + i, words[word * 4 + i], 54 + i * 7, 4, word && (word != 3 || i != 3));
+        HudSprite(5 + i, words[word * 4 + i], 54 + bars + i * 7, 4, word && (word != 3 || i != 3));
 }
 
 /* Someone on the screen, and near enough: 1 to talk to, 2 to be given what you hold. 3: here is something for that, 4: it is
