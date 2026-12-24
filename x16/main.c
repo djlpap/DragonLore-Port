@@ -403,11 +403,12 @@ static uint8_t set;              /* the set being drawn */
 static uint16_t setEnd;
 static uint8_t top = 200, topShown = 200;    /* his first row */
 static uint8_t paused, flatOut, hud = 1, sound = 1;
-static struct {                  /* OPTIONS.BIN: what you turned off in the menu */
+static struct {                  /* OPTIONS.BIN: what you turned off in the menu, or on (NO_DAMAGE) */
     uint16_t at;                 /* (the KERNAL puts it there) */
     uint8_t off;
 } options;
-enum { NO_SOUND = 1, NO_MUSIC = 2, NO_SPEECH = 4, NO_WORDS = 8 };
+enum { NO_SOUND = 1, NO_MUSIC = 2, NO_SPEECH = 4, NO_WORDS = 8,
+       NO_DAMAGE = 16 };         /* nothing lowers your life: not in the original, but in the PC port */
 static uint8_t fps;
 static uint8_t canTalk;          /* 1: he is near enough to talk, 2: to be given what you hold, 3: there is something here to use it on, 4: you can use it yourself, 5: he is dead, and has something */
 static uint8_t isNear;           /* what it is to be */
@@ -2980,8 +2981,8 @@ static void NewGame(void)
  * by MENU0001.HNM's number, 3 sprites of 64 x 32 that aren't chosen and 3 that are. */
 #pragma code-name(push, "TITLE")
 #pragma rodata-name(push, "TITLE")
-enum { AT_START, IN_GAME, AT_DEATH };        /* where you come from */
-enum { MAIN_PAGE, LOAD_PAGE, SAVE_PAGE, GAME_PAGE, OPTIONS_PAGE };
+enum { AT_START, IN_GAME, AT_DEATH, BY_F1 }; /* where you come from */
+enum { MAIN_PAGE, LOAD_PAGE, SAVE_PAGE, GAME_PAGE, OPTIONS_PAGE, EXTRA_PAGE };
 enum { GO_ON, STOP, LOADED, BEGIN };         /* what you choose */
 #define ROWS 6
 #define ROW_SIZE 6144u
@@ -3002,6 +3003,14 @@ static void Button(uint8_t row, uint8_t bright)
         Sprite(SATCHEL_SPRITES + row * 3 + k, BLOCK(1, at), 64 + k * 64, rowY[row], bright ? 0xBF : 0xBE, buttons[row]);
         at += 1024;
     }
+}
+
+#define CREDIT 121                           /* these two only say something */
+#define ABOUT 117
+
+static uint8_t Choice(uint8_t row)
+{
+    return buttons[row] != ABOUT && buttons[row] != CREDIT ? buttons[row] : 0;
 }
 
 static void PlaceName(uint8_t place)              /* 0: none, 255: it could not be saved */
@@ -3095,18 +3104,18 @@ static uint8_t WriteGame(uint8_t i)          /* 0: it isn't there when read agai
 
 static uint8_t Menu(uint8_t from)
 {
-    static const uint8_t pages[5][ROWS] = {{0, 1, 5, 9, 13, 17}, {0, 41, 45, 49, 53, 37}, {0, 41, 45, 49, 53, 37},
-                                           {57, 61, 65, 69, 73, 17}, {0, 77, 81, 85, 89, 37}};
+    static const uint8_t pages[6][ROWS] = {{0, 1, 5, 9, 13, 17}, {0, 41, 45, 49, 53, 37}, {0, 41, 45, 49, 53, 37},
+                                           {57, 61, 65, 69, 73, 17}, {125, 77, 81, 85, 89, 37}, {CREDIT, 129, ABOUT, 0, 0, 37}};
     static char name[] = "menu/btn000.bin";
     static uint8_t places[4];
-    uint8_t home = from == IN_GAME ? GAME_PAGE : MAIN_PAGE;
-    uint8_t page = home;
-    uint8_t last = home;
+    uint8_t home = from == IN_GAME || from == BY_F1 ? GAME_PAGE : MAIN_PAGE;
+    uint8_t page = from == BY_F1 ? EXTRA_PAGE : home;
+    uint8_t last = page;
     uint8_t hand = held;
     uint8_t at = 0;
     uint8_t i, k, key;
 
-    if(from != IN_GAME) {
+    if(home == MAIN_PAGE) {
         NoLoop();                /* (nothing of the place is heard with it) */
         if(theEnd == 2)          /* (its music needs nearly all of the views' room) */
             for(firstSlot = scene.slots; firstSlot; )
@@ -3143,6 +3152,8 @@ same:
         if(i && i < 5) {
             if(page == OPTIONS_PAGE && options.off & 1 << (i - 1))
                 k += 16;
+            if(page == EXTRA_PAGE && i == 1 && options.off & NO_DAMAGE)
+                k += 16;
             if(page == LOAD_PAGE || page == SAVE_PAGE) {
                 places[i - 1] = ReadGame(i - 1);
                 if(!places[i - 1])
@@ -3156,9 +3167,9 @@ same:
             Load(name, 3, SETS_AT + i * ROW_SIZE);
         }
         buttons[i] = k;
-        Button(i, 0);
+        Button(i, k && !Choice(i));
     }
-    if(!buttons[at])
+    if(!Choice(at))
         at = 1;
     k = 0xFF;
     for(;;) {
@@ -3176,21 +3187,35 @@ same:
             KeysNow();
         Mouse();
         Cursor(PLAIN);
-        if(mouseHit == 2 || key == 0x1B || key == 'm') {
-            if(page == GAME_PAGE)
+        if(key == 0x85 && page != EXTRA_PAGE) {          /* F1, as on the PC */
+            page = EXTRA_PAGE;
+            goto same;
+        }
+        if(mouseHit == 2 || key == 0x1B || key == 0x85 || key == 'm') {
+back:
+            if(page == GAME_PAGE || (page == EXTRA_PAGE && from == BY_F1))
                 break;
             if(page == MAIN_PAGE)
                 continue;
-            page = home;
+            page = page == EXTRA_PAGE ? OPTIONS_PAGE : home;
             goto same;
         }
-        if(key == 0x91 && at && buttons[at - 1])
-            --at;
-        if(key == 0x11 && at < ROWS - 1)
-            ++at;
+        i = at;
+        if(key == 0x91)
+            while(i--)
+                if(Choice(i)) {
+                    at = i;
+                    break;
+                }
+        if(key == 0x11)
+            while(++i < ROWS)
+                if(Choice(i)) {
+                    at = i;
+                    break;
+                }
         if(pointing && mouseX >= 76 && mouseX < 244)
             for(i = 0; i < ROWS; i++)
-                if(buttons[i] && (uint8_t)(mouseY - rowY[i]) < 24) {
+                if(Choice(i) && (uint8_t)(mouseY - rowY[i]) < 24) {
                     at = i;
                     if(mouseHit)
                         key = 0x0D;
@@ -3199,7 +3224,9 @@ same:
             continue;
         i = buttons[at];
         if(i == 37) {
-            page = home;
+            goto back;
+        } else if(i == 125) {
+            page = EXTRA_PAGE;
         } else if(i == 13 || i == 69) {
             page = OPTIONS_PAGE;
         } else if(i == 9 || i == 61) {
@@ -3210,12 +3237,12 @@ same:
             Title();
             Intro(INTRO_FILM);
             goto again;
-        } else if(page == OPTIONS_PAGE) {
-            options.off ^= 1 << (at - 1);
+        } else if(page == OPTIONS_PAGE || page == EXTRA_PAGE) {
+            options.off ^= page == EXTRA_PAGE ? NO_DAMAGE : 1 << (at - 1);
             cbm_k_setlfs(1, 8, 1);
             cbm_k_setnam("@:options.bin");
             cbm_k_save((uint16_t)&options.off, (uint16_t)(&options.off + 1));
-            if(home == GAME_PAGE && at < 3)
+            if(home == GAME_PAGE && page == OPTIONS_PAGE && at < 3)
                 NewLoop();
         } else if(page == LOAD_PAGE) {
             if(!ReadGame(at - 1))
@@ -3340,6 +3367,7 @@ static void Go(uint16_t v)
 static void Do(uint16_t what)
 {
     uint8_t hand = held;
+    uint8_t life = game.life;
     uint16_t to = 0;
 
     scriptKind = KIND(what) & 0x7F;
@@ -3383,6 +3411,8 @@ static void Do(uint16_t what)
             films[filmsIn++] = actN;
     }
     running = 0;
+    if(options.off & NO_DAMAGE && game.life < life)
+        game.life = life;
     Arm();                       /* (the egg may be yours now) */
     if(talker)
         Guest(talker);
@@ -3805,8 +3835,8 @@ int main(void)
                 NextThing();
             }
         }
-        if((key == 'm' || key == 0x1B) && scene.objects) {
-            if(Saved(IN_GAME))
+        if((key == 'm' || key == 0x1B || key == 0x85) && scene.objects) {
+            if(Saved(key == 0x85 ? BY_F1 : IN_GAME))
                 break;
             next = second = clock();
             drawn = 0;

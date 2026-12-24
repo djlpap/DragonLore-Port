@@ -152,6 +152,14 @@ MENU = ('Not saved',)
 # first 10 of VERA's palettes, they have the last two: one for those that aren't chosen, one for the one that is.
 BUTTONS = (*range(1, 109, 4),)
 BUTTON_ROWS = 44, 69, 93, 118, 142, 166
+# What the PC port has too and the game doesn't, in the game's own letters: lines, and whether it can be chosen (else it is always bright).
+MORE_BUTTONS = {
+    117: (('Nothing lowers your life, for', 'playing through without dying.'), False),
+    121: (('ENHANCEMENT OPTIONS', 'Port by Djlpap 2027'), False),
+    125: (('Enhancement options',), True),
+    129: (('[ ] No damage',), True),
+    145: (('[x] No damage',), True),
+}
 PLACE_NAMES = ('The farm', 'The cabin', 'The kennel', 'The farm road', 'The pasture', 'The stones', 'The stone avenue', 'The stone circle',
                'The burial chamber', 'The catacombs', 'The trap', 'The tomb', 'The village', 'The tavern', 'Beyond the avenue', 'The hive', 'The ferry', 'The far bank',
                'The ruined tower', 'The tunnel', 'Above the village', 'The tunnel', 'The red valley', 'The mushrooms', 'The stone cross',
@@ -1035,7 +1043,7 @@ def intro_film(files, voices, pool):
             at += more
 
 
-def menu_picture(menu):
+def menu_picture(menu, spr):
     """The picture behind the menu, as a view's file with nothing in it, and the buttons: for each 192x32 pixels as 3 sprites that aren't
     chosen, and 3 that are."""
     rgb = np.array([menu.palette[i] if i in menu.palette else (0, 0, 0) for i in range(256)], float)
@@ -1061,6 +1069,25 @@ def menu_picture(menu):
         for b in BUTTONS:
             px = np.where(shown[b, on], distances(bright(seen[b, on].reshape(-1, 3)), p).argmin(1).reshape(32, 192) + 1, 0)
             buttons[b] = buttons.get(b, b'') + b''.join(nibbles(px[:, i:i + 64]).tobytes() for i in (0, 64, 128))
+    near = lambda p, colour: 1 + int(np.abs(np.array(p[1:], float) - colour).sum(1).argmin())
+    for b, (lines, choice) in MORE_BUTTONS.items():
+        data = b''
+        for on in 0, 1:
+            p = last[on or not choice]
+            a = np.zeros((32, 192), np.uint8)
+            for i, line in enumerate(lines):
+                w = sum(spr.frame(ord(c) - 32)[0] for c in line)
+                x = (192 - w) // 2
+                for c in line:
+                    w, h, px = spr.frame(ord(c) - 32)
+                    g = np.frombuffer(bytes(px), np.uint8).reshape(h, w)
+                    part = a[(4 if len(lines) > 1 else 10) + i * 13:, x:x + w][:h]
+                    g = g[:part.shape[0]]
+                    part[g == 1] = near(p, 0)
+                    part[g > 1] = near(p, 255 if on or not choice else 220)
+                    x += w
+            data += b''.join(nibbles(a[:, x:x + 64]).tobytes() for x in (0, 64, 128))
+        buttons[b] = data
     tiles, group, palettes, _ = pack_picture(back.tobytes(), menu.palette, most=PALETTES - 2)
     tmap = bytes((FIRST_PALETTE + g) << 4 | i >> 8 for i, g in enumerate(group))
     return tiles.ljust(PICTURE * BANK, b'\0') + (tmap.ljust(0x400, b'\0') + vera(sum(palettes + last, []))).ljust(MASKS, b'\0'), buttons
@@ -2357,9 +2384,9 @@ def main():
                 write(f'PLACES/{place:03}/NAME.BIN', label(t, spr))
     write('PAL.BIN', vera(colours[:64]))
     menu = game.read('MENU0001.HNM')
-    if menu:
+    if menu and spr:
         os.makedirs(os.path.join(out, 'PLACES', '000'), exist_ok=True)
-        back, buttons = menu_picture(cryo.Hnm(menu))
+        back, buttons = menu_picture(cryo.Hnm(menu), spr)
         write('PLACES/000/V001.BIN', back)
         for b, data in buttons.items():
             write(f'BTN{b:03}.BIN', data)

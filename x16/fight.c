@@ -324,7 +324,7 @@ static void Struck(void)         /* he strikes you, if it lands */
     if(worn[BODY_ON])
         n -= GUARD(worn[BODY_ON] - 1);
     jolt = 4;
-    if(n > 0)
+    if(n > 0 && !(options.off & NO_DAMAGE))
         game.life = n >= game.life ? 0 : game.life - n;
     event = COND_TAPE;
 }
