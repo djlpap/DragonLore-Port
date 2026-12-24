@@ -404,8 +404,7 @@ static uint8_t set;              /* the set being drawn */
 static uint16_t setEnd;
 static uint8_t top = 200, topShown = 200;    /* his first row */
 static uint8_t paused, flatOut, hud = 1, sound = 1;
-static struct {                  /* OPTIONS.BIN: what you turned off in the menu, or on (NO_DAMAGE) */
-    uint16_t at;                 /* (the KERNAL puts it there) */
+static struct {                  /* LOREOPTS.BIN: what you turned off in the menu, or on (NO_DAMAGE) */
     uint8_t off;
 } options;
 enum { NO_SOUND = 1, NO_MUSIC = 2, NO_SPEECH = 4, NO_WORDS = 8,
@@ -3079,7 +3078,14 @@ static uint8_t ReadGame(uint8_t i)
     saveName[6] = '1' + i;
     POKE(BANK_REG, scene.filmBank);
     POKE(SAVES_AT + 2, 0);
-    Load(saveName + 2, 0, SAVES_AT);
+    cbm_k_setlfs(1, 8, 2);       /* (no more than that: another program's could be of any size) */
+    cbm_k_setnam(saveName + 2);
+    cbm_k_open();
+    cbm_k_chkin(1);
+    chunkTo = (uint8_t *)SAVES_AT;
+    ReadChunk();
+    cbm_k_clrch();
+    cbm_k_close(1);
     fetchAt = (uint8_t *)SAVES_AT + 2;       /* (after the address the KERNAL puts there) */
     FetchFrom(scene.filmBank);
     if(rule[0] != 'd' || rule[1] != 's')
@@ -3239,7 +3245,7 @@ back:
         } else if(page == OPTIONS_PAGE || page == EXTRA_PAGE) {
             options.off ^= page == EXTRA_PAGE ? NO_DAMAGE : 1 << (at - 1);
             cbm_k_setlfs(1, 8, 1);
-            cbm_k_setnam("@:options.bin");
+            cbm_k_setnam("@:loreopts.bin");
             cbm_k_save((uint16_t)&options.off, (uint16_t)(&options.off + 1));
             if(home == GAME_PAGE && page == OPTIONS_PAGE && at < 3)
                 NewLoop();
@@ -3652,7 +3658,7 @@ static const char CANT_READ[] = "\n\ncan't read this one, or it is not this vers
 static const char OLD_VERA[] = "this needs vera firmware 0.3.1 or later\n";
 static const char NEEDS_RAM[] = "this needs 2 mb of ram: this machine has %u kb\n";
 static const char SCENE_BIN[] = "scene.bin";
-static const char OPTIONS_BIN[] = "options.bin";
+static const char OPTIONS_BIN[] = "loreopts.bin";
 static const char NO_SCENE[] = "scene.bin is missing or not this version's: run convert.py\n";
 static const char LOADING[] = "\nloading...\n";
 static const char TITLE_BIN[] = "system/title.bin";
@@ -3711,12 +3717,19 @@ static uint8_t SetUp(void)
         return 0;
     }
     LoadOur(SCENE_BIN, 0, (uint16_t)&scene);
-    Load(OPTIONS_BIN, 0, (uint16_t)&options);
     if(scene.magic[0] != 0x44 || scene.magic[1] != 0x4C || scene.version != VERSION) {
         printf(NO_SCENE);
         return 0;
     }
     printf(LOADING);
+    POKE(BANK_REG, scene.filmBank);          /* (not to where it belongs: who knows what has that name) */
+    _oserror = 0;
+    cbm_k_setlfs(1, 8, 2);
+    cbm_k_setnam(OPTIONS_BIN);
+    if(cbm_k_load(0, 0xA000) == 0xA003 && !_oserror) {
+        POKE(BANK_REG, scene.filmBank);
+        options.off = PEEK(0xA002);          /* (after the address the KERNAL puts there) */
+    }
     POKE(BANK_REG, scene.filmBank);          /* (only to see that they are there) */
     Need(TITLE_BIN, 0xA000, SIZE(TITLE));
     Need(OLD_BIN, 0xA000, SIZE(OLD));

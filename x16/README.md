@@ -151,7 +151,7 @@ of files you took out of those. A second argument says where the result goes, `b
 | | |
 |---|---|
 | `LORE.PRG` | the program: what you start |
-| `SAVE1.BIN` to `SAVE4.BIN`, `OPTIONS.BIN` | the games you save and the options you change, once there are any |
+| `SAVE1.BIN` to `SAVE4.BIN`, `LOREOPTS.BIN` | the games you save and the options you change, once there are any |
 | `SYSTEM` | the rest of the program (`FIGHT.BIN`, `RULES.BIN`, `SEEN.BIN`, `OVER.BIN`, `OLD.BIN`, `TITLE.BIN`), and what there is one of |
 | `PLACES` | a folder for each place, by the game's number, with a file for each view and its name for the menu |
 | `PEOPLE` | who can be fought, who talks, and how they lie there |
@@ -338,7 +338,7 @@ The bottom of the menu says where the one under the cursor was saved.
 
 The picture is a view's file, in `PLACES/000`, with ten of its twelve palettes. The buttons are sprites with the other two: one for those that aren't chosen, one for the one that is.
 On the PC they are part of the picture, mixed with it when dim; here each keeps the colours it had there. The code (`TITLE.BIN`) is read from the card to where `OVER.BIN` goes, each time.
-The enhancement options are in the letters of the game's font, in the same two palettes (`MORE_BUTTONS` in `convert.py`). No damage is one bit more in `OPTIONS.BIN`: blows take nothing, and after a script your life is at least what it was.
+The enhancement options are in the letters of the game's font, in the same two palettes (`MORE_BUTTONS` in `convert.py`). No damage is one bit more in `LOREOPTS.BIN`: blows take nothing, and after a script your life is at least what it was.
 With the music off a place has a second file of what is heard there (`BARE*.BIN`), if it has music.
 
 ## The cow
