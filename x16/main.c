@@ -3248,6 +3248,7 @@ static uint8_t Saved(uint8_t from)
 {
     uint8_t i, n;
 
+    StopLoad();                  /* (the card has 4 files open at most: a view, the loop, a head, who can be fought) */
     LoadOur("title.bin", 0, (uint16_t)OVER);
     i = Menu(from);
     Tables();
@@ -3492,6 +3493,7 @@ static void Arm(void)
     barAt = runesIn = casting = 0;
     if(!n)
         return;
+    StopLoad();
     --n;
     name[11] = '0' + n / 10;
     name[12] = '0' + n % 10;
