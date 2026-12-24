@@ -58,7 +58,7 @@ CD. Otherwise:
 ```
 dragonlore [--archive PATH/DRAGON1] [--archive PATH/DRAGON2] [--data DIR] [--save-dir DIR]
            [--scale N] [--fullscreen] [--bars] [--better-enemies] [--no-damage] [--fade] [--smooth-scaling | --sharp-scaling]
-           [--touch] [--clean-outlines] [--smooth-turning] [--goto LOC[:VIEW]]
+           [--touch] [--autosave] [--map] [--clean-outlines] [--smooth-turning] [--goto LOC[:VIEW]]
 ```
 Saves are `DRAGON.S1`..`DRAGON.S4` in the current folder (or `--save-dir`), in the game's own
 format, so they work with the original too. Esc opens the game menu, F11 or Alt+Enter switches
@@ -137,6 +137,18 @@ back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` ne
   have something in front of it; other moving scenery is carried along with its picture and may look off
   until the turn ends, which lands exactly on the original view. Turns that play an animation, and
   steps forward or back, are as before. With fades on, a turn doesn't also fade.
+- **Autosave** (`--autosave`): the game saves by itself when you enter a location, once you can act
+  there, as `DRAGON.AUT` beside your own four saves (which it never touches); the one before is kept as `DRAGON.AU2`, should
+  you have come in with no chance to live. When you die, or lose the trial, a page then asks whether to carry on
+  from one of them or go to the main menu. **Load an autosave...** in the same menu shows that page at any
+  time. They are in the game's own format: renamed to `DRAGON.S1` the original loads them.
+- **Automatic map** (`--map`): **M** shows a map of the location, with an arrow where you are and
+  the way you face (touch: hold the top left corner). It is drawn as you explore, from the game's own
+  navigation table: the ground you have walked, thin lines for steps you have seen but not taken, and
+  a letter at each way out you have seen, listed with where it leads once you have been there. The
+  names are the port's: the game has none. The stair towers and some places under water have no positions in the
+  game's data, so there only the list shows. What you have seen is kept beside each save while the option is on (`DRAGON.S1.MAP`),
+  as the saves stay the game's own format; a save without it begins with an empty map.
 - **Clean body outlines** (`--clean-outlines`): some characters' bodies, shown when you search
   them, were drawn against blue and keep a fringe of bluish pixels along their edges (in the
   original too). With this on, a bluish pixel on the edge goes unless blue lies inside the

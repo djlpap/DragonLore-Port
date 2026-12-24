@@ -36,6 +36,8 @@
 //   --smooth-scaling (walk, game) the picture enlarged with a bicubic filter
 //   --sharp-scaling  (walk, game) the same, then sharpened
 //   --touch       (walk, game) touch controls (the left button too)
+//   --autosave    (walk, game) save by itself on entering a location (DRAGON.AUT, .AU2)
+//   --map         (walk, game) the automatic map (M)
 //   --clean-outlines (walk, game) bodies in the satchel without their blue fringe
 //   --smooth-turning (walk, game) turning on the spot rotates the view
 //   --wide-screen black|blurred|decorative|wide (walk, game) beside the picture on a wide screen
@@ -66,9 +68,12 @@
 #include "sprite.h"
 #include "world.h"
 #include "widesides.h"
+#include "automap.h"
 #include "save.h"
+#include <ctime>
 #include <fstream>
 #include <iterator>
+#include <sys/stat.h>
 
 #include <SDL.h>
 
@@ -1242,7 +1247,7 @@ struct Walk : Mode {
     void wideActors(uint32_t* wide, int e) override {
         sideActorMask.clear();
         bool oldSrc = turner.active() && turner.useOld == 1 && actorTurnOld.visible;
-        if (optSides != 3 || (!actorWide.visible && !oldSrc) || !actor || !trig || !loc || anim || talk || menuPage || portMenu ||
+        if (optSides != 3 || (!actorWide.visible && !oldSrc) || !actor || !trig || !loc || anim || talk || menuPage || ownPage() ||
             showInventory || zooming() || world.specialPlace || seamPics.empty())
             return;
         const double D = std::acos(-1.0) / 180;
@@ -1356,11 +1361,15 @@ struct Walk : Mode {
             loadLocation(kfg);
             restoreActorVars(save->vars);
             go(size_t(std::max(save->view(), 1) - 1));
+            autoLoc = locNumber;
+            autoPending = false;
             message = "from save";
             return;
         }
         loadLocation(name);
         go(0);
+        autoLoc = locNumber;   // (no game has begun yet)
+        autoPending = false;
     }
 
     // ---- Saving (F5) and loading (F9). The save starts from the one the session was
@@ -1433,7 +1442,7 @@ struct Walk : Mode {
         actor->aimX = int16_t(uint16_t(u16(0x78)));
         actor->aimZ = int16_t(uint16_t(u16(0x7a)));
     }
-    bool saveGameTo(const std::string& path) {
+    bool saveGameTo(const std::string& path, bool quiet = false) {
         storeActor();   // 0x1aa24
         SaveGame g = base;
         world.storeInto(g);
@@ -1442,8 +1451,10 @@ struct Walk : Mode {
         std::ofstream out(path, std::ios::binary);
         out.write(reinterpret_cast<const char*>(b.data()), std::streamsize(b.size()));
         if (!out) { say("could not write " + path); return false; }
+        out.close();
         base = g;
-        say("saved to " + path);
+        if (optMap) seen.write(path + ".MAP", automap::hashOf(b.data(), b.size()));
+        if (!quiet) say("saved to " + path);
         return true;
     }
     bool loadGameFrom(const std::string& path) {
@@ -1463,6 +1474,7 @@ struct Walk : Mode {
                 optSubtitles = g.vars[0x8d] == 0;
                 optSpeech = g.vars[0x8e] != 0;
             }
+            seen.read(path + ".MAP", automap::hashOf(b.data(), b.size()));
             actor.reset();
             swing = Swing();
             splash = Splash();
@@ -1473,6 +1485,8 @@ struct Walk : Mode {
             loadLocation(kfg);
             restoreActorVars(g.vars);
             go(size_t(std::max(g.view(), 1) - 1));
+            autoLoc = locNumber;   // where the save was isn't entered anew
+            autoPending = false;
             say("loaded " + path);
             return true;
         } catch (std::exception& e) {
@@ -1549,6 +1563,12 @@ struct Walk : Mode {
             // the previous view had it.
             if (cur.decoded < cur.background.size() && before.size() == cur.background.size())
                 std::copy(before.begin() + long(cur.decoded), before.end(), cur.background.begin() + long(cur.decoded));
+        }
+        if (!isSpecial(locNumber)) {
+            if (world.location && world.location != locNumber && !isSpecial(world.location) && seen.view(world.location, world.view))
+                seen.ways.insert({world.location, world.view, locNumber});
+            seen.views[locNumber].insert(int(node) + 1);
+            if (locNumber != autoLoc) { autoLoc = locNumber; autoPending = true; }
         }
         world.location = locNumber;
         world.view = int(node) + 1;
@@ -1674,7 +1694,7 @@ struct Walk : Mode {
         if (!arrivedEarly && !there) arrive(pending.location, pending.view);
         scriptMoved = false;
         arrivedEarly = false;
-        if (menuAfterAnim) { int p = menuAfterAnim; menuAfterAnim = 0; openMenu(p); }
+        if (menuAfterAnim) { int p = menuAfterAnim; menuAfterAnim = 0; openMenu(p); if (deathOffer && optAuto) openAutosaves(true); deathOffer = false; }
     }
     int menuAfterAnim = 0;   // open this menu page once the animations have played
     // An animation ended (skipped = by a click or key).
@@ -1872,6 +1892,8 @@ struct Walk : Mode {
     bool optTurn = false;      // turning on the spot rotates (--smooth-turning)
     bool optFullscreen = false;   // the window fills the screen (F11, Alt+Enter, --fullscreen)
     bool optRestart = false;      // after the ending, start again from the logos (the original quits)
+    bool optAuto = false;         // the game saves by itself on entering a location (--autosave)
+    bool optMap = false;          // the automatic map (--map)
     int fullscreenWanted() const override { return optFullscreen ? 1 : 0; }
     void fullscreenNow(bool on) override {
         if (on == optFullscreen) return;
@@ -1879,7 +1901,8 @@ struct Walk : Mode {
         savePortOptions();
     }
     Turner turner;
-    // An option is on/off (flag) or one of several values (choice, Enter steps through them).
+    // An option is on/off (flag) or one of several values (choice, Enter steps through them); with
+    // neither it is something to do (the autosaves' page).
     struct PortOption {
         const char* name;
         const char* text;
@@ -1905,6 +1928,14 @@ struct Walk : Mode {
              "Swipe: strike (or cast). Hold: right button. Top corners: satchel, menu (hold: "
              "this one).",
              &Walk::optTouch, nullptr, {}},
+            {"Autosave",
+             "The game saves by itself when you enter a location, beside your own four saves. If "
+             "you die you can carry on from there.", &Walk::optAuto, nullptr, {}},
+            {"Load an autosave...",
+             "The last two autosaves, with where and when they were made.", nullptr, nullptr, {}},
+            {"Automatic map",
+             "M shows a map of where you are, drawn as you explore. Touch: hold the top left "
+             "corner.", &Walk::optMap, nullptr, {}},
             {"Clean body outlines",
              "Searching a body, its picture loses the blue fringe some have along their edges "
              "(drawn against blue in the original), keeping blue that belongs to them.",
@@ -1934,8 +1965,10 @@ struct Walk : Mode {
         };
         return o;
     }
-    int portValue(const PortOption& o) const { return o.flag ? int(this->*o.flag) : this->*o.choice; }
+    static bool isAction(const PortOption& o) { return !o.flag && !o.choice; }
+    int portValue(const PortOption& o) const { return isAction(o) ? 0 : o.flag ? int(this->*o.flag) : this->*o.choice; }
     void setPortValue(const PortOption& o, int v) {
+        if (isAction(o)) return;
         if (o.flag) this->*o.flag = v != 0;
         else this->*o.choice = std::clamp(v, 0, int(o.values.size()) - 1);
     }
@@ -1968,9 +2001,9 @@ struct Walk : Mode {
         std::ofstream out(portFile());
         out << "version 2\n";
         for (const auto& o : portOptions())
-            if (o.flag != &Walk::optTouch || touchChosen) out << portKeyName(o) << ' ' << portValue(o) << '\n';
+            if (!isAction(o) && (o.flag != &Walk::optTouch || touchChosen)) out << portKeyName(o) << ' ' << portValue(o) << '\n';
     }
-    static constexpr int kPortTop = 27, kPortRow = 10, kPortFoot = kH - 11;
+    static constexpr int kPortTop = 26, kPortRow = 9, kPortFoot = kH - 11;
     int portRowAt(int x, int y) const {
         (void)x;
         int r = (y - kPortTop + 2) / kPortRow;
@@ -1979,6 +2012,7 @@ struct Walk : Mode {
     void portToggle(int i) {
         if (i < 0 || i >= int(portOptions().size())) return;
         const PortOption& o = portOptions()[size_t(i)];
+        if (isAction(o)) { portMenu = false; openAutosaves(false); return; }
         setPortValue(o, o.flag ? !portValue(o) : (portValue(o) + 1) % int(o.values.size()));
         if (o.flag == &Walk::optTouch) touchChosen = true;
         world.noDamage = optNoDamage;
@@ -2002,7 +2036,7 @@ struct Walk : Mode {
         const auto& o = portOptions();
         for (size_t i = 0; i < o.size(); i++) {
             bool sel = int(i) == portSel;
-            std::string line = o[i].flag ? std::string(portValue(o[i]) ? "[x] " : "[ ] ") + o[i].name
+            std::string line = isAction(o[i]) ? std::string(o[i].name) : o[i].flag ? std::string(portValue(o[i]) ? "[x] " : "[ ] ") + o[i].name
                                          : std::string(o[i].name) + ": " + o[i].values[size_t(portValue(o[i]))];
             if (sel) font.drawLeft(s, line, 30, kPortTop + kPortRow * int(i), 63, 63, 63, 255);
             else font.drawLeft(s, line, 30, kPortTop + kPortRow * int(i), 40, 40, 44, 251);
@@ -2017,13 +2051,252 @@ struct Walk : Mode {
                                     : "Up/Down, Enter or click: switch. F1 or Esc: back.";
         font.drawLeft(s, foot, (kW - font.widthOf(foot)) / 2, kPortFoot, 32, 32, 36, 249);
     }
+    bool ownPage() const { return portMenu || autoPage || mapOpen; }   // one of the port's own pages is up
+    static bool isSpecial(int location) { return location == 41 || location == 121 || location == 123; }   // the maps, the Spell Book
+    void pageStart(Screen& s, const std::string& title) const {
+        s.pal = Palette();
+        s.pal.put(0, 0, 0, 0);
+        s.pal.put(253, 4, 5, 9);
+        std::fill(s.px.begin(), s.px.end(), uint8_t(253));
+        font.drawLeft(s, title, (kW - font.widthOf(title)) / 2, 4, 63, 52, 20, 252);
+    }
+    void pageFoot(Screen& s, const std::string& text) const {
+        font.drawLeft(s, text, (kW - font.widthOf(text)) / 2, kPortFoot, 32, 32, 36, 249);
+    }
+
+    // ---- Autosave (enhanced): on entering a location, once you can act there. DRAGON.AUT and the one
+    // before it, DRAGON.AU2 (should you have come in with no chance to live), are saves as any
+    // other: renamed to DRAGON.S1 the original loads them.
+    int autoLoc = 0;             // the location last entered, the maps and the Spell Book aside
+    bool autoPending = false;
+    std::string autoFile(int i) const { return saveDir + (i ? "/DRAGON.AU2" : "/DRAGON.AUT"); }
+    void autosave() {
+        autoPending = false;
+        const std::string made = saveDir + "/DRAGON.TMP";   // written whole before the others are touched
+        if (!saveGameTo(made, true)) { std::remove(made.c_str()); return; }
+        for (const char* ext : {"", ".MAP"}) {
+            std::remove((autoFile(1) + ext).c_str());
+            std::rename((autoFile(0) + ext).c_str(), (autoFile(1) + ext).c_str());
+            std::rename((made + ext).c_str(), (autoFile(0) + ext).c_str());
+        }
+    }
+    struct AutoRow { std::string file, name, when; };
+    std::vector<AutoRow> autoRows;
+    bool autoPage = false, autoDied = false;
+    bool deathOffer = false;     // the film of the game's end is playing: then offer the autosaves
+    int autoSel = 0;
+    int autoWait = 0;            // steps to go before it listens: the clicks of a lost fight aren't meant for it
+    void openAutosaves(bool died) {
+        autoRows.clear();
+        for (int i = 0; i < 2; i++) {
+            std::ifstream in(autoFile(i), std::ios::binary);
+            if (!in) continue;
+            Bytes b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            try {
+                AutoRow row{autoFile(i), automap::placeName(world.kfgName(SaveGame::parse(b).location())), ""};
+                struct stat st;
+                if (stat(row.file.c_str(), &st) == 0)
+                    if (const std::tm* t = std::localtime(&st.st_mtime)) {
+                        char text[40];
+                        std::strftime(text, sizeof text, "%Y-%m-%d  %H:%M", t);
+                        row.when = text;
+                    }
+                autoRows.push_back(row);
+            } catch (std::exception&) {}   // not a save: not offered
+        }
+        if (died && autoRows.empty()) return;
+        autoDied = died;
+        autoWait = died ? 100 : 0;
+        autoSel = 0;
+        autoPage = true;
+    }
+    static constexpr int kAutoTop = 62, kAutoRow = 26;
+    int autoRowAt(int y) const {
+        int r = (y - kAutoTop + 6) / kAutoRow;
+        return y >= kAutoTop - 6 && r <= int(autoRows.size()) ? r : -1;
+    }
+    void autoChoose(int i) {
+        if (i < 0 || autoWait > 0) return;
+        if (i >= int(autoRows.size())) { autoPage = false; return; }
+        if (!loadGameFrom(autoRows[size_t(i)].file)) return;
+        // it may have been asked for in the middle of a film or a conversation
+        anim.reset();
+        talk.reset();
+        animQueue.clear();
+        films.clear();
+        filmGroup = 0;
+        stopFilmSounds();
+        quitAfterFilms = deathOffer = arrivedEarly = scriptMoved = false;
+        menuAfterAnim = menuPage = menuPrev = 0;
+        openBag = 0;
+        zoomDepths.clear();
+        zoomAt = 0;
+        autoPage = false;
+    }
+    void autoKey(SDL_Keycode k) {
+        int n = int(autoRows.size()) + 1;
+        if (autoWait > 0) return;
+        if (k == SDLK_ESCAPE || k == SDLK_F1) autoPage = false;
+        else if (k == SDLK_UP) autoSel = (autoSel + n - 1) % n;
+        else if (k == SDLK_DOWN) autoSel = (autoSel + 1) % n;
+        else if (k == SDLK_RETURN || k == SDLK_SPACE) autoChoose(autoSel);
+    }
+    void drawAutosaves(Screen& s) const {
+        pageStart(s, autoDied ? "CARRY ON FROM AN AUTOSAVE?" : "LOAD AN AUTOSAVE");
+        if (autoRows.empty()) {
+            const std::string none = optAuto ? "There is none yet: the next is made when you enter a location."
+                                             : "There is none: switch on Autosave first.";
+            int y = 32;
+            for (const auto& row : font.wrap(none)) { font.drawLeft(s, row, (kW - font.widthOf(row)) / 2, y, 50, 50, 54, 250); y += 10; }
+        }
+        for (int i = 0; i <= int(autoRows.size()); i++) {
+            bool last = i == int(autoRows.size()), sel = i == autoSel;
+            int y = kAutoTop + kAutoRow * i;
+            std::string line = last ? (autoDied ? "Main menu" : "Back") : autoRows[size_t(i)].name;
+            if (sel) { font.drawLeft(s, line, 60, y, 63, 63, 63, 255); font.drawLeft(s, ">", 48, y, 63, 52, 20, 252); }
+            else font.drawLeft(s, line, 60, y, 40, 40, 44, 251);
+            if (!last) font.drawLeft(s, autoRows[size_t(i)].when, 60, y + 10, 36, 36, 40, 248);
+        }
+        pageFoot(s, optTouch ? "Tap one to choose it." : "Up/Down, Enter or click: choose. Esc: back.");
+    }
+
+    // ---- The automatic map (enhanced; M, or touch: a hold on the top left corner). The navigation table has
+    // where every view stands and which way it faces, and its hotspots the steps between them: the map
+    // shows those of the views seen so far, and the ways out of the location they show.
+    automap::Seen seen;
+    bool mapOpen = false;
+    void openMap() { if (optMap && inScene() && !world.specialPlace && !isSpecial(locNumber)) mapOpen = true; }
+    void drawMap(Screen& s) const {
+        pageStart(s, automap::placeName(locFile));
+        const auto& nav = loc->navigation();
+        using Spot = std::pair<int, int>;
+        auto spotOf = [&](size_t n) { return Spot(nav[n].x, nav[n].z); };
+        struct Way { int to; Spot at; int dir; bool closed; };
+        std::vector<Way> ways;
+        std::set<std::pair<Spot, Spot>> steps, ahead;   // between spots stood on; to one not yet
+        std::set<Spot> all, been;
+        for (size_t i = 0; i < nav.size(); i++)
+            if (seen.view(locNumber, int(i) + 1)) been.insert(spotOf(i));
+        for (size_t i = 0; i < nav.size(); i++)
+            for (const auto& h : nav[i].hotspots) {
+                int to = 0, view = 0;
+                bool closed = false;
+                Door d;
+                if (h.kind() == Hotspot::kMove) { to = h.moveLocation(); view = h.moveView(); }
+                else if (h.kind() == Hotspot::kDoor && world.door(locNumber, h.door(), d)) { to = d.location; view = d.view; closed = d.state != 0; }
+                else continue;
+                if (to == 0 || to == locNumber) {
+                    if (view < 1 || size_t(view) > nav.size() || spotOf(size_t(view - 1)) == spotOf(i)) continue;
+                    Spot a = spotOf(i), b = spotOf(size_t(view - 1));
+                    all.insert(a);
+                    all.insert(b);   // (all of them: so the map keeps its scale as it fills)
+                    if (seen.view(locNumber, int(i) + 1)) (been.count(b) ? steps : ahead).insert({a, b});
+                } else if (seen.view(locNumber, int(i) + 1) && !isSpecial(to))
+                    ways.push_back({to, spotOf(i), (nav[i].facing + (h.cursor == kBack ? 4 : 0)) & 7, closed});
+            }
+        for (const auto& [l, v, to] : seen.ways)   // and those a script led through
+            if (l == locNumber && v >= 1 && size_t(v) <= nav.size() &&
+                std::none_of(ways.begin(), ways.end(), [&, to = to](const Way& w) { return w.to == to; }))
+                ways.push_back({to, spotOf(size_t(v - 1)), nav[size_t(v - 1)].facing & 7, false});
+        const NavNode* me = navNode();
+        if (me) all.insert({me->x, me->z});
+        for (const auto& w : ways) all.insert(w.at);
+        // Some locations (the stair towers, under water) have no positions or facings: only the list there.
+        const bool placed = std::any_of(nav.begin(), nav.end(), [&](const NavNode& v) {
+            return v.x != nav[0].x || v.z != nav[0].z || v.facing != nav[0].facing; });
+        if (all.empty()) { pageFoot(s, "There is nothing to draw here."); return; }
+
+        constexpr int kLeft = 20, kRight = 176, kTop = 30, kBottom = 172, kList = 200;
+        int x0 = all.begin()->first, x1 = x0, z0 = all.begin()->second, z1 = z0;
+        for (const auto& p : all) {
+            x0 = std::min(x0, p.first); x1 = std::max(x1, p.first);
+            z0 = std::min(z0, p.second); z1 = std::max(z1, p.second);
+        }
+        const double kWide = 1.2;   // the picture's pixels are taller than wide
+        double k = std::min((kRight - kLeft) / kWide / std::max(x1 - x0, 1), double(kBottom - kTop) / std::max(z1 - z0, 1));
+        auto at = [&](Spot p) {
+            return std::pair<double, double>((kLeft + kRight) / 2.0 + (p.first - (x0 + x1) / 2.0) * k * kWide,
+                                             (kTop + kBottom) / 2.0 - (p.second - (z0 + z1) / 2.0) * k);
+        };
+        auto disc = [&](double x, double y, double rad, uint8_t c) {
+            for (int j = int(y - rad - 1); j <= int(y + rad + 1); j++)
+                for (int i = int(x - rad * kWide - 1); i <= int(x + rad * kWide + 1); i++)
+                    if (i >= 0 && i < kW && j >= 0 && j < kH && std::hypot((i - x) / kWide, j - y) <= rad) s.px[size_t(j * kW + i)] = c;
+        };
+        auto line = [&](Spot a, Spot b, double rad, uint8_t c) {
+            auto [ax, ay] = at(a);
+            auto [bx, by] = at(b);
+            int n = std::max(1, int(std::hypot(bx - ax, by - ay)));
+            for (int i = 0; i <= n; i++) disc(ax + (bx - ax) * i / n, ay + (by - ay) * i / n, rad, c);
+        };
+        s.pal.put(240, 13, 14, 20);   // steps not taken yet
+        s.pal.put(241, 26, 20, 13);   // ground walked
+        s.pal.put(242, 45, 37, 25);   // spots stood on
+        s.pal.put(243, 63, 52, 20);   // you
+        s.pal.put(244, 20, 40, 52);   // ways out
+        for (const auto& [a, b] : ahead) line(a, b, 1.5, 240);
+        for (const auto& [a, b] : ahead) { auto [x, y] = at(b); disc(x, y, 2.5, 240); }
+        for (const auto& [a, b] : steps) line(a, b, 4, 241);
+        for (const auto& p : been) if (all.count(p)) { auto [x, y] = at(p); disc(x, y, 4, 241); }   // (not where only films look from)
+        for (const auto& p : been) if (all.count(p)) { auto [x, y] = at(p); disc(x, y, 1.5, 242); }
+
+        // The ways out: a letter each place they lead to, where they are and in the list.
+        std::vector<int> places;
+        for (const auto& w : ways)
+            if (std::find(places.begin(), places.end(), w.to) == places.end()) places.push_back(w.to);
+        std::set<std::tuple<int, int, int>> drawn;
+        for (const auto& w : ways) {
+            if (!placed) break;
+            int n = int(std::find(places.begin(), places.end(), w.to) - places.begin());
+            auto [x, y] = at(w.at);
+            double a = w.dir * 3.14159265358979 / 4;
+            x = std::clamp(x + std::sin(a) * 13 * kWide, 7.0, 188.0);
+            y = std::clamp(y - std::cos(a) * 13, 22.0, 180.0);
+            if (!drawn.insert({n, int(x) / 8, int(y) / 8}).second) continue;
+            disc(x, y, 5.5, 244);
+            const std::string letter(1, char('A' + n % 26));
+            font.drawLeft(s, letter, int(std::lround(x - font.widthOf(letter) / 2.0)), int(y) - 4, 63, 63, 63, 255);
+        }
+        int y = 24;
+        for (size_t n = 0; n < places.size() && y < kPortFoot - 12; n++) {
+            bool closed = true;
+            for (const auto& w : ways) if (w.to == places[n] && !w.closed) closed = false;
+            std::string name = seen.visited(places[n]) ? automap::placeName(world.kfgName(places[n])) : "Not visited yet";
+            if (closed) name += " (closed)";
+            font.drawLeft(s, std::string(1, char('A' + n % 26)), kList, y, 32, 52, 63, 247);
+            std::string row, word;
+            std::istringstream words(name);
+            auto put = [&]() { font.drawLeft(s, row, kList + 12, y, 50, 50, 54, 250); y += 10; };
+            while (words >> word) {
+                std::string longer = row.empty() ? word : row + " " + word;
+                if (!row.empty() && font.widthOf(longer) > kW - 4 - (kList + 12)) { put(); row = word; }
+                else row = longer;
+            }
+            put();
+            y += 3;
+        }
+        if (me && !placed) { auto [x, yy] = at({me->x, me->z}); disc(x, yy, 5, 243); }
+        else if (me) {   // you: an arrow the way you face
+            auto [x, yy] = at({me->x, me->z});
+            double a = me->facing * 3.14159265358979 / 4;
+            for (int j = -9; j <= 9; j++)
+                for (int i = -11; i <= 11; i++) {
+                    double u = i / kWide, along = u * std::sin(a) - j * std::cos(a), side = std::abs(u * std::cos(a) + j * std::sin(a));
+                    int px = int(std::lround(x)) + i, py = int(std::lround(yy)) + j;
+                    if (px < 0 || px >= kW || py < 0 || py >= kH) continue;
+                    bool in = along <= 8 && along >= -5 && side <= (8 - along) * .5 && along >= -5 + (5 - side) * .5;
+                    if (in) s.px[size_t(py * kW + px)] = 243;
+                }
+        }
+        pageFoot(s, optTouch ? "Tap: back." : "Any key or click: back.");
+    }
     bool fades() const override { return optFade; }
     std::vector<uint8_t> overlayMask;   // wide view: the frame's pixels that aren't the view itself
     Bytes bareShot;                     // the view itself, as last drawn
     void postProcess(uint32_t* px, double dt) override {
         overlayMask.clear();
         bool turning = turner.active();
-        if (turning && (anim || talk || menuPage || portMenu || showInventory || zooming() || plainShot.size() != size_t(kW * kH))) {
+        if (turning && (anim || talk || menuPage || ownPage() || showInventory || zooming() || plainShot.size() != size_t(kW * kH))) {
             turner.stop();
             turning = false;
         }
@@ -2106,7 +2379,7 @@ struct Walk : Mode {
         return wallPic.empty() ? nullptr : wallPic.data();
     }
     bool pointerShown(int& x, int& y) const override {
-        if (optTouch && fingerInput && !(handShown() && !portMenu)) return false;
+        if (optTouch && fingerInput && !(handShown() && !ownPage())) return false;
         if (sidePtrOn) return false;   // drawn on its own, over the sides
         x = mx; y = my;
         return true;
@@ -2254,7 +2527,7 @@ struct Walk : Mode {
     }
     bool wideSides(uint32_t* wide, int e) override {
         seamPics.clear();
-        if (optSides != 3 || !loc || anim || talk || menuPage || portMenu || showInventory || zooming() ||
+        if (optSides != 3 || !loc || anim || talk || menuPage || ownPage() || showInventory || zooming() ||
             world.specialPlace || playerDead)
             return false;
         if (widePics.size() > 32) { widePics.clear(); wideFits.clear(); }   // only between frames
@@ -2304,7 +2577,7 @@ struct Walk : Mode {
     }
     std::string sceneKey() const override {
         // Menus, the satchel and the port menu are not scenes: no fade into or out of them.
-        if (portMenu || menuPage || showInventory) return "";
+        if (ownPage() || menuPage || showInventory) return "";
         if (talk) return "talk";
         if (anim) return "anim " + std::to_string(reinterpret_cast<uintptr_t>(anim.get()));
         // With smooth turning a turn on the spot is not a new scene: the turn shows it.
@@ -2379,6 +2652,9 @@ struct Walk : Mode {
     void resetNewGame() {
         world = World::load(res);
         base = SaveGame::newGame(res);
+        seen.clear();
+        autoLoc = 0;
+        autoPending = false;
         actor.reset();
         swing = Swing();
         splash = Splash();
@@ -3210,7 +3486,8 @@ struct Walk : Mode {
     int cursorFrame = 0;
     int specialSeen = 0;   // the special place the last step was in
     void step() override {
-        if (portMenu) return;   // the game stands still behind the port menu
+        if (autoPage && autoWait > 0) autoWait--;
+        if (ownPage()) return;   // the game stands still behind the port's own pages
         world.noDamage = optNoDamage;
         tick++;
         if (specialSeen == 123 && !world.specialPlace) cast = SpellCast();   // the teleport is over, however it was left
@@ -3245,13 +3522,14 @@ struct Walk : Mode {
                 quitAfterFilms = true;
                 playFilms({{"ENDING.HNM", {"DRAGMUS2.VOC"}, 8, 4}, {"GREETING.HNM", {}, 8, 5}}, 1);
             }
-            else { menuAfterAnim = 1; travel(0, int(node) + 1, std::vector<int>{0xd6}); }   // DOLCUT.HNM (0x14eb9)
+            else { menuAfterAnim = 1; deathOffer = true; travel(0, int(node) + 1, std::vector<int>{0xd6}); }   // DOLCUT.HNM (0x14eb9)
             return;
         }
         if (playerDead && !talk && !anim) {   // main-loop mode 7 (0x1aa45): MORT01.HNM, then the main menu
             playerDead = false;
             say("you are dead");
             menuAfterAnim = 1;
+            deathOffer = true;
             travel(0, int(node) + 1, std::vector<int>{0xb1});
             return;
         }
@@ -3259,6 +3537,7 @@ struct Walk : Mode {
             if (menuHover >= 0 && menuGlow < 3 && tick % 8 == 0) menuGlow++;
             return;
         }
+        if (autoPending && optAuto && inScene() && !showInventory && !world.specialPlace && world.life > 0 && !swing.active() && !cast.active()) autosave();
         ambienceTicks = int(tick);
         if (hurtFlash > 0 && tick % 10 == 0) hurtFlash--;
         for (int pass = 0; pass < kPassesPerTick; pass++) mainLoopPass();
@@ -3282,7 +3561,7 @@ struct Walk : Mode {
     // 32 columns of it (a turn's hotspot doesn't always reach the very edge).
     int reachX(int x, int y) const {
         bool left = mxReach < 0, right = mxReach >= kW;
-        if (!(left || right) || portMenu || menuPage || talk || anim || showInventory) return x;
+        if (!(left || right) || ownPage() || menuPage || talk || anim || showInventory) return x;
         // on the character drawn out there: on its part in the picture, if it has one in this row
         int W = kW + 2 * sideActorE, X = mxReach + sideActorE;
         if (sideActorMask.size() == size_t(W * kH) && X >= 0 && X < W && y >= 0 && y < kH && sideActorMask[size_t(y * W + X)])
@@ -3300,6 +3579,8 @@ struct Walk : Mode {
         x = reachX(x, y);
         mx = x; my = y;
         if (portMenu) { if (int r = portRowAt(x, y); r >= 0) portSel = r; return; }
+        if (autoPage) { if (int r = autoRowAt(y); r >= 0) autoSel = r; return; }
+        if (mapOpen) return;
         if (menuPage) {
             int h = menuButtonAt(x, y);
             if (h != menuHover) { menuHover = h; menuGlow = 0; }
@@ -3309,6 +3590,8 @@ struct Walk : Mode {
     void click(int x, int y) override {
         x = reachX(x, y);
         mx = x; my = y;
+        if (mapOpen) { mapOpen = false; return; }
+        if (autoPage) { autoChoose(autoRowAt(y)); return; }
         if (portMenu) {
             if (y >= kPortFoot - 2) portMenu = false;   // the footer: back
             else if (int r = portRowAt(x, y); r >= 0) { portSel = r; portToggle(r); }
@@ -3339,6 +3622,8 @@ struct Walk : Mode {
         if (const Hotspot* h = hotspotAt(x, y)) follow(*h);
     }
     void key(SDL_Keycode k) override {
+        if (mapOpen) { mapOpen = false; return; }
+        if (autoPage) { autoKey(k); return; }
         if (portMenu) { portKey(k); return; }
         if (k == SDLK_F1) { portMenu = true; return; }   // enhanced: the Enhancement Options menu
         if (talk) {
@@ -3368,6 +3653,7 @@ struct Walk : Mode {
         if (want >= 0) {
             if (auto h = moveWithCursor(want)) follow(*h);
         }
+        if (k == SDLK_m) { openMap(); return; }   // enhanced: the automatic map
         if (k == SDLK_h) showHotspots = !showHotspots;
         if (k == SDLK_i) { if (showInventory) showInventory = searching = false; else openSatchel(false); }
         if (k == SDLK_e && world.held) message = world.equipHeld();
@@ -3407,6 +3693,8 @@ struct Walk : Mode {
     void render(Screen& s) override {
         sidePtrOn = false;
         if (portMenu) { drawPortMenu(s); drawArrow(s); return; }
+        if (autoPage) { drawAutosaves(s); drawArrow(s); return; }
+        if (mapOpen) { drawMap(s); return; }
         if (talk) { talk->render(s); return; }
         if (anim) { anim->render(s); return; }
         if (menuPage) { drawMenu(s); drawCursor(s, kDefault); return; }
@@ -3873,7 +4161,8 @@ struct Walk : Mode {
     void rightClick(int x, int y) override {
         x = reachX(x, y);
         mx = x; my = y;
-        if (portMenu || talk || anim || playerDead || menuPage) return;
+        if (mapOpen) { mapOpen = false; return; }
+        if (ownPage() || talk || anim || playerDead || menuPage) return;
         if (statsScreen || satchelText >= 0) { statsScreen = false; satchelText = -1; return; }   // any button
         if (showInventory) {   // 0x195d6: mode 3/5 -> 4/6
             if (openBag) { openBag = 0; return; }   // 0x1963a: first the open bag closes
@@ -3920,7 +4209,7 @@ struct Walk : Mode {
     static constexpr uint32_t kHoldMs = 400, kDoubleTapMs = 400, kSwipeMs = 700;
     bool gestures() const override { return optTouch; }
     void touchInput(bool f) override { fingerInput = f; }
-    bool inScene() const { return !portMenu && !menuPage && !talk && !anim && !playerDead && !zooming(); }
+    bool inScene() const { return !ownPage() && !menuPage && !talk && !anim && !playerDead && !zooming(); }
     static bool topLeft(int x, int y) { return x < 0x30 && y < 0x20; }
     static bool topRight(int x, int y) { return x >= kW - 0x30 && y < 0x20; }
     // What a hold may start carrying: an object lying here, or anything in the satchel.
@@ -3980,7 +4269,8 @@ struct Walk : Mode {
         }
         if (p.holding) {
             if (p.moved) return;
-            if (topRight(p.x0, p.y0) && !portMenu) { portMenu = true; return; }
+            if (topRight(p.x0, p.y0) && !ownPage()) { portMenu = true; return; }
+            if (topLeft(p.x0, p.y0) && optMap && inScene() && !showInventory) { openMap(); if (mapOpen) return; }
             rightClick(p.x0, p.y0);
             return;
         }
@@ -4186,7 +4476,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     std::string saveTo, saveDir;
     bool startMenu = false;
     bool barsOption = false;
-    bool steadyOption = false, noDamageOption = false, fadeOption = false, touchOption = false, outlinesOption = false, turnOption = false;
+    bool steadyOption = false, noDamageOption = false, fadeOption = false, touchOption = false, outlinesOption = false, turnOption = false, autoOption = false, mapOption = false;
     int sidesOption = -1;
     int scaleOption = 0;
     bool smoothOption = true;
@@ -4220,6 +4510,8 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             else if (a == "--fade") fadeOption = true;
             else if (a == "--touch") touchOption = true;
             else if (a == "--clean-outlines") outlinesOption = true;
+            else if (a == "--autosave") autoOption = true;
+            else if (a == "--map") mapOption = true;
             else if (a == "--smooth-turning") turnOption = true;
             else if (a == "--wide-screen") {
                 std::string v = value();
@@ -4569,6 +4861,8 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             if (fadeOption) w->optFade = true;
             if (touchOption) w->optTouch = true;
             if (outlinesOption) w->optOutlines = true;
+            if (autoOption) w->optAuto = true;
+            if (mapOption) w->optMap = true;
             if (turnOption) w->optTurn = true;
             if (sidesOption >= 0) w->optSides = sidesOption;
             if (scaleOption) w->optScaling = scaleOption;
@@ -4612,6 +4906,8 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             if (fadeOption) w->optFade = true;
             if (touchOption) w->optTouch = true;
             if (outlinesOption) w->optOutlines = true;
+            if (autoOption) w->optAuto = true;
+            if (mapOption) w->optMap = true;
             if (turnOption) w->optTurn = true;
             if (sidesOption >= 0) w->optSides = sidesOption;
             if (scaleOption) w->optScaling = scaleOption;
