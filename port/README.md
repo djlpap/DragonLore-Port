@@ -72,7 +72,7 @@ showed as a black hole; the stone itself is intact, and the port draws it.
 
 F1 opens the Enhancement Options menu (with a plain arrow pointer): changes that are not in the original, all off by default, each
 with a line saying what it does (the picture options, fades, smooth turning and scaling,
-come last; the menu's title carries the credit, "Port by Djlpap 2016"). Up/Down and Enter, or the mouse, switch them; F1 or Esc goes
+come last; the menu's title carries the credit, "Port by Djlpap 2027"). Up/Down and Enter, or the mouse, switch them; F1 or Esc goes
 back to the game, which stands still meanwhile. They are kept in `DLPORT.CFG` next to the saves
 (the saves themselves stay the game's own format):
 - **Life and mana bars** (`--bars`): your life (and mana with the Spell Book) and the life of the

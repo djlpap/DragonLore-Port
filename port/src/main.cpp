@@ -1997,7 +1997,7 @@ struct Walk : Mode {
         s.pal.put(253, 4, 5, 9);
         std::fill(s.px.begin(), s.px.end(), uint8_t(253));
         font.drawLeft(s, "ENHANCEMENT OPTIONS", (kW - font.widthOf("ENHANCEMENT OPTIONS")) / 2, 4, 63, 52, 20, 252);
-        const std::string credit = "Port by Djlpap 2016";
+        const std::string credit = "Port by Djlpap 2027";
         font.drawLeft(s, credit, (kW - font.widthOf(credit)) / 2, 15, 36, 36, 40, 248);
         const auto& o = portOptions();
         for (size_t i = 0; i < o.size(); i++) {
