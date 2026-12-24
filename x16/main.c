@@ -41,6 +41,7 @@
  * Colours: 0-15 the counter's, 16-63 the farmer's, 64-255 the picture's. */
 
 #include <cbm.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -3643,6 +3644,54 @@ static void Strike(void)
 /* (This is only needed once: it is where OVER goes after it.) */
 #pragma code-name(push, "BOOT")
 #pragma rodata-name(push, "BOOT")
+/* A file there is no game without, with its name on the screen: the last one there is where it stops, if it does. `size`: how long it
+ * has to be, 0 if it isn't known here. What cannot be read is said, as the program would only hang later. */
+/* (Arrays, as they are in BOOT then: what stands in quotes elsewhere stays in memory.) */
+static const char NAME_IT[] = "%s ";
+static const char CANT_READ[] = "\n\ncan't read this one, or it is not this version's.\nconvert again, and copy all of it to the card.\n";
+static const char OLD_VERA[] = "this needs vera firmware 0.3.1 or later\n";
+static const char NEEDS_RAM[] = "this needs 2 mb of ram: this machine has %u kb\n";
+static const char SCENE_BIN[] = "scene.bin";
+static const char OPTIONS_BIN[] = "options.bin";
+static const char NO_SCENE[] = "scene.bin is missing or not this version's: run convert.py\n";
+static const char LOADING[] = "\nloading...\n";
+static const char TITLE_BIN[] = "system/title.bin";
+static const char OLD_BIN[] = "system/old.bin";
+static const char OVER_BIN[] = "system/over.bin";
+static const char HERE_BIN[] = "system/here.bin";
+static const char SOUND_BIN[] = "system/sound.bin";
+static const char HEAD001_BIN[] = "people/head001.bin";
+static const char OBJECTS_BIN[] = "system/objects.bin";
+static const char CURSORS_BIN[] = "system/cursors.bin";
+static const char FIGHT_BIN[] = "system/fight.bin";
+static const char RULES_BIN[] = "system/rules.bin";
+static const char COND_BIN[] = "system/cond.bin";
+static const char SEEN_BIN[] = "system/seen.bin";
+static const char VIEWS[] = "places\n";
+static const char NO_VIEW[] = "can't read the files\n";
+static const char FONT_BIN[] = "font.bin";
+static const char WAIT_BIN[] = "wait.bin";
+static const char PAL_BIN[] = "pal.bin";
+static uint8_t bad;
+static void Need(const char *name, uint16_t to, uint16_t size)
+{
+    uint16_t end;
+
+    if(bad)
+        return;
+    printf(NAME_IT, name);
+    _oserror = 0;
+    cbm_k_setlfs(1, 8, 2);
+    cbm_k_setnam(name);
+    end = cbm_k_load(0, to);
+    if(_oserror || end == to || (size && end != to + size)) {
+        printf(CANT_READ);
+        bad = 1;
+    }
+}
+extern uint8_t _FIGHT_SIZE__[], _RULES_SIZE__[], _SEEN_SIZE__[], _OVER_SIZE__[], _OLD_SIZE__[], _TITLE_SIZE__[];     /* (the linker's) */
+#define SIZE(what) ((uint16_t)_##what##_SIZE__)
+
 static uint8_t SetUp(void)
 {
     uint8_t v[4];
@@ -3653,47 +3702,54 @@ static uint8_t SetUp(void)
         v[i] = PEEK(0x9F29 + i);
     POKE(VERA_CTRL, 0);
     if(v[0] != 0x56 || (v[1] == 0 && (v[2] < 3 || (v[2] == 3 && v[3] < 1)))) {
-        printf("this needs vera firmware 0.3.1 or later\n");
+        printf(OLD_VERA);
         return 0;
     }
     i = (uint8_t)RamBanks();     /* 0: 256 */
     if(i) {
-        printf("this needs 2 mb of ram: this machine has %u kb\n", i * 8);
+        printf(NEEDS_RAM, i * 8);
         return 0;
     }
-    LoadOur("scene.bin", 0, (uint16_t)&scene);
-    Load("options.bin", 0, (uint16_t)&options);
+    LoadOur(SCENE_BIN, 0, (uint16_t)&scene);
+    Load(OPTIONS_BIN, 0, (uint16_t)&options);
     if(scene.magic[0] != 0x44 || scene.magic[1] != 0x4C || scene.version != VERSION) {
-        printf("scene.bin is missing or not this version's: run convert.py\n");
+        printf(NO_SCENE);
         return 0;
     }
+    printf(LOADING);
+    POKE(BANK_REG, scene.filmBank);          /* (only to see that they are there) */
+    Need(TITLE_BIN, 0xA000, SIZE(TITLE));
+    Need(OLD_BIN, 0xA000, SIZE(OLD));
     POKE(BANK_REG, scene.filmBank);          /* for OverIn() */
-    LoadOur("over.bin", 0, OVER_AT);
+    Need(OVER_BIN, OVER_AT, SIZE(OVER));
     POKE(BANK_REG, scene.codeBank + 3);
-    LoadOur("here.bin", 0, HERE_AT);
-    printf("\nloading...\n");
+    Need(HERE_BIN, HERE_AT, 659);
     POKE(BANK_REG, scene.soundBank);
-    LoadOur("sound.bin", 0, 0xA000);
+    Need(SOUND_BIN, 0xA000, 0);
+    if(bad)
+        return 0;
     guest = talker = TALKER(FARM);
     if(guest) {
         POKE(BANK_REG, scene.headBank);
-        Load("people/head001.bin", 0, 0xA000);
+        Need(HEAD001_BIN, 0xA000, 0);
     }
     if(scene.objects) {
         POKE(BANK_REG, scene.objectBank);
-        LoadOur("objects.bin", 0, 0xA000);
+        Need(OBJECTS_BIN, 0xA000, 0);
     }
     POKE(BANK_REG, scene.cursorBank);
-    LoadOur("cursors.bin", 0, 0xA000);
+    Need(CURSORS_BIN, 0xA000, 0);
     POKE(BANK_REG, scene.codeBank);
-    POKE(0xA000, 0);
-    LoadOur("fight.bin", 0, 0xA000);
+    Need(FIGHT_BIN, 0xA000, SIZE(FIGHT));
     POKE(BANK_REG, RULES_BANK);
-    LoadOur("rules.bin", 0, 0xA000);
+    Need(RULES_BIN, 0xA000, SIZE(RULES));
     POKE(BANK_REG, SCRIPT_BANK);
-    LoadOur("cond.bin", 0, 0xA000);
+    Need(COND_BIN, 0xA000, 0);
     POKE(BANK_REG, scene.codeBank + 3);
-    LoadOur("seen.bin", 0, 0xA000);
+    Need(SEEN_BIN, 0xA000, SIZE(SEEN));
+    if(bad)
+        return 0;
+    printf(VIEWS);
     StampTables();
     tableBank = scene.soundBank;
     loopBank = scene.loopBank;
@@ -3701,7 +3757,7 @@ static uint8_t SetUp(void)
     while(loading)
         LoadMore();
     if(PEEK(BANK_REG) == 0 || SlotOf(START_VIEW) == 0xFF) {
-        printf("can't read the files\n");
+        printf(NO_VIEW);
         return 0;
     }
 
@@ -3721,9 +3777,9 @@ static uint8_t SetUp(void)
             POKE(VERA_DATA0, 0);
         LastRow(i);
     }
-    LoadOur("font.bin", 3, FONT);
-    LoadOur("wait.bin", 3, WAIT_AT);
-    LoadOur("pal.bin", 3, 0xFA00);
+    LoadOur(FONT_BIN, 3, FONT);
+    LoadOur(WAIT_BIN, 3, WAIT_AT);
+    LoadOur(PAL_BIN, 3, 0xFA00);
     guestBanks = 255;
     POKE(VERA_CTRL, 0);
     POKE(DC_HSCALE, 64);

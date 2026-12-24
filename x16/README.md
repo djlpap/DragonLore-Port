@@ -182,6 +182,7 @@ x16emu -ram 2048 -fsroot . -prg LORE.PRG -run
 ```
 
 From an SD card it takes some seconds to load. Then a click, or space, skips each of the logos and the intro.
+While it loads it names each file; if it stops with `can't read this one`, that file is missing on the card, cut short or of another version: copy everything again.
 
 | Mouse | |
 |---|---|
