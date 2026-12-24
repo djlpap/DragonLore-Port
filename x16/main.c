@@ -91,8 +91,8 @@
 #define LOST_FILM   214          /* the trial's, */
 #define END_FILM    6            /* and the end's: convert.py has them too */
 #define LAST_FILM   211
-#define FIRST_LOGO  251          /* what there is before the menu: this, the next, */
-#define INTRO_FILM  253
+#define FIRST_LOGO  39           /* what there is before the menu: this, the next, (numbers that the game has no film for) */
+#define INTRO_FILM  144          /* this, */
 #define TITLE_VIEW  1            /* the menu's picture, as if there were a place 0 */
 #define START_FILM  111          /* and a new game's */
 
@@ -3046,8 +3046,13 @@ static void Intro(uint8_t from)
     Clear();
     shown = TITLE_VIEW;
     SoundOff();                  /* (till its first picture is there) */
-    for(filmsIn = 0; from <= INTRO_FILM; from++)
-        films[filmsIn++] = from;
+    filmsIn = 0;
+    if(from == FIRST_LOGO) {
+        films[0] = FIRST_LOGO;
+        films[1] = FIRST_LOGO + 1;
+        filmsIn = 2;
+    }
+    films[filmsIn++] = INTRO_FILM;
     Film();
     NoLoop();
     if(sound)

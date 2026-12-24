@@ -34,7 +34,7 @@ FILM043.BIN...  the films between views and places, by the game's number, 160x96
            sector with VERA's 12 palettes and at 384 the number of frames, then FRAME bytes for each: 240 tiles
            and two of them to a byte their palettes. FILM043.SND is what is heard in it,
            the first 8.9 seconds, and .SN2 the rest.
-           FILM253 is the intro, 12 pictures a second, with its scenes' palettes and what is heard between the pictures (intro_film() below).
+           FILM144 is the intro, 12 pictures a second, with its scenes' palettes and what is heard between the pictures (intro_film() below).
 OBJECTS.BIN  for the RAM banks before the head: each object that can be taken, packed; 64x32 pixels of 8 bits
            as it looks in the satchel, and from a new bank their names, 128x16 at 4 bits. FIGURE.BIN is yours: 6 sprites
            of 64x64 at 8 bits. WORN000.BIN up are what you can wear, by the object's number there (the one after the last is
@@ -194,8 +194,8 @@ FOE_FRAMES, FOE_CUES, FOE_HEADER, FOE_BOX = 160, 24, 2 * BANK, 424      # (a fra
 DEATH_FILM = 177
 # The trial: which film is of its loss, and those of the end. (The game has no number for the first of them.) main.c has them too.
 LOST_FILM, END_FILM, LAST_FILM = 214, 6, 211
-# What comes first: the two logos, the title with the intro, and as a new game begins the one with this number in the game. (The others have none.)
-LOGOS, INTRO_FILM, START_FILM = {251: 'CRYO', 252: 'MIND'}, 253, 111
+# What comes first: the two logos, the title with the intro, and as a new game begins the one with this number in the game. (The others have numbers that the game has no film for.)
+LOGOS, INTRO_FILM, START_FILM = {39: 'CRYO', 40: 'MIND'}, 144, 111
 INTRO_MUSIC = 'SD\\DRAG01.VOC'
 INTRO_RATE = 25e6 / (800 * 525) / 5       # pictures a second: each is there for 5 of VERA's frames, a fifth less than in other films to have time for its sound
 TITLES = ('INTENG', 'INTROE'), ('INTFRA', 'INTROF'), ('INTGER', 'INTROG')        # the title and what is said over it, in the CD's language
@@ -2448,6 +2448,7 @@ def main():
     jobs = {}
     films = sorted({*films} | shown | {START_FILM}) + [DEATH_FILM] * bool(foes and arms_banks)
     pages = page_films(game, kfgs, doors) if BOOK in objects else {}
+    assert not {*LOGOS, INTRO_FILM} & {*films}
     for n, name in LOGOS.items():
         logo = game.read(f'A4\\{name}.HNM')
         if logo:
