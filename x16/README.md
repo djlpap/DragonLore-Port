@@ -74,15 +74,20 @@ On the mountain road a tree lies in the way, and someone at the standing stones 
 has an axe for you, for the dead tree by the ditch. In the wood wait two thieves, who can't agree who is to kill you, and at the lake two Dragon Knights who can't agree on anything.
 There the castle's gate is.
 
-The castle is on the game's second CD, and its first part is here: the lava cave under the gate, the drawbridge, the great hall and the rooms around it. What lies in the lava cave is guarded, and you can't have it yet.
+The castle is on the game's second CD, and its first two parts are here: the lava cave under the gate, the drawbridge, the great hall and the rooms around it, and behind the sealed door the guardroom, the forge, the kitchen and the rooms there. What lies in the lava cave is guarded, and you can't have it yet.
 A dragon keeps the drawbridge: it knows a certain ring, or you fight it, and it is the hardest fight so far. In the hall a dead man walks, and the throne remembers something. Three pieces of a seal are hidden
 in the rooms: one behind a shield that lacks a sword, one in a chest whose key hangs from the ceiling, one in the chapel's table, which wants its candles back. Click one on another in the satchel and they are joined.
-The library has a book worth reading. The door that the whole seal opens leads to the courtyard, which isn't here yet, and the stairs up are blocked till you have what is to come from there.
+The library has a book worth reading. The stairs up are blocked till you have what is to come from the dungeon.
+
+The door that the whole seal opens leads to the guardroom (`GARD`). From it you get to the wine store and the guard's bedroom above it (`CHGA`, `CHAG`), and to the pillared hall (`SAPR`),
+with two dormitories (`LITS`, `LIT2`), a corridor (`COUL`) to the kitchen (`CUIS`) and the dining hall (`SAMA`), and the forge with its coal store (`FORG`, `ENTR`).
+The forge mends the broken key: put coal in the hearth, light it, work the bellows, heat the key, hammer it on the anvil, and cool it with a ladle of water.
+What the mended key opens is the dungeon, which isn't here yet: you keep the key till then.
 
 And you can fight. Put a sword on your right hand and it is there before you: the right button strikes, or A. The farmer, both dogs, the
 skeleton, the giant and all whom you meet after that fight back, by the PC game's rules, and who dies stays where he fell. Click him when `TAKE` shows, and you search him as in the PC game: he lies at the top left, beneath him is what he had, and to the right your satchel. Take what you want, or leave him something. You can die too: then there is the menu, with the games you saved.
 
-That is as far as it goes yet: 68 places. There is no putting things down. It has been
+That is as far as it goes yet: 79 places. There is no putting things down. It has been
 run on a real machine (before it had sound) as well as in the emulator, x16emu; the figures below are the
 emulator's, and the real one's loading and speed agreed with them.
 
@@ -115,11 +120,11 @@ Without the second CD all is made but the castle, whose gate then stays shut.
 It takes a CD's drive or folder, an image of it (`.iso` or `.bin`), the file `DRAGON1` or `DRAGON2` that is on it, or a folder
 of files you took out of those. A second argument says where the result goes, `build` if there is none.
 
-`build` then has all of it, about 370 MB:
+`build` then has all of it, about 400 MB:
 
 | | |
 |---|---|
-| `FARM.PRG` | the program: what you start |
+| `LORE.PRG` | the program: what you start |
 | `SAVE1.BIN` to `SAVE4.BIN` | the games you save, once there are any |
 | `SYSTEM` | the rest of the program (`FIGHT.BIN`, `RULES.BIN`, `SEEN.BIN`, `OVER.BIN`, `OLD.BIN`), and what there is one of |
 | `PLACES` | a folder for each place, by the game's number, with a file for each view and its name for the menu |
@@ -129,7 +134,7 @@ of files you took out of those. A second argument says where the result goes, `b
 
 An earlier version had all its files side by side. Start with an empty folder, and copy only your `SAVE` files over: they are still good.
 
-`FARM.PRG` and the five in `SYSTEM` have nothing of the game in them and can be passed on, as can the rest of this repository. **The other files are made of
+`LORE.PRG` and the five in `SYSTEM` have nothing of the game in them and can be passed on, as can the rest of this repository. **The other files are made of
 the game's pictures, sounds and words: keep them to yourself.** Whoever wants them can make them from their own CD.
 
 Five pictures are damaged on the CD. One lacks its first bytes, a stone by the mountain road, and shows a black hole. In the others 16 bytes are, and they have a stripe: one behind the door that a spell opens, two in the tree house and one on the way to the castle.
@@ -146,7 +151,7 @@ To change the program you also need [cc65](https://github.com/cc65/cc65): `make`
 Copy what is in `build` to a directory of the SD card, or start it there in the emulator:
 
 ```bash
-x16emu -ram 2048 -fsroot . -prg FARM.PRG -run
+x16emu -ram 2048 -fsroot . -prg LORE.PRG -run
 ```
 
 From an SD card it takes about 11 seconds to load.
@@ -294,7 +299,7 @@ So in a place that `convert.py` has in `DARK`, and in films as dark, the pixels 
 
 ## Saved games
 
-The menu has four, `SAVE1.BIN` to `SAVE4.BIN`, next to `FARM.PRG`: 1.1 KB each with where you are, what you have and
+The menu has four, `SAVE1.BIN` to `SAVE4.BIN`, next to `LORE.PRG`: 1.1 KB each with where you are, what you have and
 wear, how you are, and the state of the whole game's world. They go by the game's own numbers, so they stay good when places are added. Those of
 earlier versions (54 and 82 bytes) can still be loaded: `OLD.BIN` turns them into this. They are not the PC game's. After
 saving the file is read again, and if it isn't right the menu says `Not saved`. `convert.py` leaves them alone.
@@ -389,7 +394,7 @@ played, through 64 KB of RAM: it can be 5.9 seconds ahead.
 | A view, with its masks (the largest) | 96 KB | 64 KB |
 | Sound: his, and what is ahead of the card | none | 216 KB |
 | The head of him who talks | none | 184 KB |
-| The objects | none | 56 KB, packed |
+| The objects | none | 61 KB, packed |
 | The cursors, and the mask of the cow led along | none | 96 KB |
 | The dog | none | 362 KB, in the head's place and 3 views' |
 | Fighting: the weapon, and who you fight | none | 184 KB, and up to 312 KB (the Dragon Knight: and 3 views') |

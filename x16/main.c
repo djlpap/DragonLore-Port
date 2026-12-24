@@ -69,7 +69,7 @@
 #define L0_TILE    0x9F2F
 
 /* ---- What convert.py's SCENE.BIN says of all the other files. scene() there has the same. */
-#define VERSION     18
+#define VERSION     19
 #define MAX_FRAMES  90
 #define MAX_HEADS   45
 #define MAX_SLOTS   24
@@ -79,7 +79,7 @@
 #define MAX_OBJECTS 128
 #define MAX_POINTS  10           /* of someone's round */
 #define MAX_PATCHES 6            /* of the obstacles there */
-#define MAX_SPOTS   10           /* ways out of a view, and what has a script */
+#define MAX_SPOTS   11           /* ways out of a view, and what has a script */
 #define CURSORS     8
 #define LOOP_BANKS  12           /* 8.9 seconds of the place's sounds, */
 #define VOICE_BANKS 8            /* and in FILM_BANKS a film's, or 5.9 of what he says */

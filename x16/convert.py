@@ -6,7 +6,7 @@
 GAME is the game's first CD: its drive or folder, an image of it (.iso or .bin), its file DRAGON1, or a
 folder with files that came out of that. GAME2 is the second, the same way: the castle is on it. It isn't
 needed if GAME is a folder with what is on both (DRAGON1 and DRAGON2, say), and without it the castle stays shut. OUTDIR (build, if left out) then has all that the test needs:
-FARM.PRG, and the games you save beside it; in SYSTEM the rest of the program (FIGHT.BIN, RULES.BIN, SEEN.BIN, OVER.BIN and OLD.BIN, which hold none
+LORE.PRG, and the games you save beside it; in SYSTEM the rest of the program (FIGHT.BIN, RULES.BIN, SEEN.BIN, OVER.BIN and OLD.BIN, which hold none
 of the game either) and what there is one of; in FILMS, PEOPLE, PLACES, SOUNDS, SPEECH and THINGS what there are many of (FOLDERS below). All those are
 made of the game: they are yours, not to be shared.
 Without CAB1.KFG, FARM0001.HNM, TMP.GAM, VARIABLE.* or COND*.* there is no test; of the rest, what is missing is left out.
@@ -91,7 +91,7 @@ DOG_HEADER = 1024
 MAX_PATCHES = 6              # of the obstacles in a view
 MAX_THINGS = 5               # objects lying in a view
 MAX_OBJECTS, MAX_POINTS = 128, 10
-VERSION = 18                 # of SCENE.BIN: main.c has it too
+VERSION = 19                 # of SCENE.BIN: main.c has it too
 MAX_FRAMES, MAX_HEADS = 90, 45
 HEAD_TILES = 1001            # most tiles of a head, with an empty one: fx.s's LIST_SIZE
 HEAD_BANKS = 23              # and most RAM for all of one
@@ -103,7 +103,8 @@ PLACES = {54: 'CAB1', 55: 'CAB2', 66: 'NICH', 65: 'RDOG', 51: 'PAT1', 47: 'DOL1'
           69: 'CARN', 56: 'CHAM', 70: 'CROI', 73: 'FEXT', 75: 'FEG1', 76: 'FEG2', 71: 'FEE2', 72: 'FEE1', 82: 'REVE',
           78: 'LABY', 84: 'LYB1', 85: 'LYB2', 86: 'LYB3', 87: 'LYB4', 88: 'LYB7', 90: 'LYB5', 91: 'LYB6', 92: 'LYB8', 81: 'BAL1', 89: 'BAL2',
           108: 'CHEM', 77: 'BROC', 98: 'BRUC', 83: 'BRAC', 93: 'CHUT', 94: 'GROT', 95: 'HELE', 99: 'HEL2', 101: 'FALI', 103: 'FAI2', 102: 'FAA2', 97: 'LACK',
-          1: 'BASR', 2: 'LAVE', 3: 'PONT', 4: 'GRAN', 13: 'PTIT', 15: '3CHA', 14: '2CHA', 7: 'CHAP', 8: 'BISH', 9: 'BIBL', 5: 'ESC1', 6: 'ESC2', 31: 'ESC3', 121: 'BOOK'}
+          1: 'BASR', 2: 'LAVE', 3: 'PONT', 4: 'GRAN', 13: 'PTIT', 15: '3CHA', 14: '2CHA', 7: 'CHAP', 8: 'BISH', 9: 'BIBL', 5: 'ESC1', 6: 'ESC2', 31: 'ESC3',
+          10: 'GARD', 16: 'SAPR', 12: 'CHGA', 11: 'CHAG', 17: 'FORG', 23: 'ENTR', 19: 'LITS', 18: 'LIT2', 20: 'COUL', 22: 'CUIS', 21: 'SAMA', 121: 'BOOK'}
 # Where a way leads on to that goes to a place that isn't here. (TUN2 is the tunnel once it is open; without it you are past it at once.)
 BRIDGES = {116: (106, 7), (116, 18): (104, 98)}
 FARM, KENNEL, ROAD = 54, 66, 65
@@ -145,7 +146,8 @@ PLACE_NAMES = ('The farm', 'The cabin', 'The kennel', 'The farm road', 'The past
                'The red rocks', 'The river cave', 'Inside the pike', 'Under water', 'The waterfall', 'The crystal cave', 'The mountain road', 'The high stones',
                'The dead tree', 'The fallen tree', 'The thieves\' wood', 'The castle\'s lake',
                'The castle gate', 'The lava cave', 'The drawbridge', 'The great hall', 'The small room', 'The third room', 'The second room', 'The chapel', 'The bishop\'s room', 'The library',
-               'The stairs', 'The lower stairs', 'The upper stairs', 'The Spell Book')
+               'The stairs', 'The lower stairs', 'The upper stairs',
+               'The guardroom', 'The pillared hall', 'The wine store', 'The guard\'s bedroom', 'The forge', 'The coal store', 'The dormitory', 'The second dormitory', 'The corridor', 'The kitchen', 'The dining hall', 'The Spell Book')
 # Fighting. Who can be hit in which of the places, by his type; his animations: which are kept, one frame of so many
 # (2-4 he strikes, 5 taunts, 6 dies, 7 lies there, 8 is hurt, 13 parries, 1 walks; the dog walks, taunts and stands with DOG.BIN's).
 FOES = {FARM: TYPE, KENNEL: 12, ROAD: 12, CATACOMB: 1, TAVERN: 14, BEYOND: 16, HIVE: 21, FERRY: 25, BRIDGE: 6, VALLEY: 13, MUSHROOMS: 26, CROSS: 18,
@@ -184,8 +186,8 @@ PACE = 4                     # so many frames of his walk are enough: a step to 
 PACE_X, PACE_Z = (440, 800), (220, 800)      # and how far from you that may bring him: main.c's Idle has it too
 CURSORS = ('BASE', 'PARLER', 'PREND', 'TDROIT', 'GAUCHE', 'BACK', 'SACOCHE', 'USE')     # main.c has them in this order
 USE, RIGHT, TALK = 7, 8, 1   # RIGHT is GAUCHE, mirrored
-SPOTS = {3: 3, 4: RIGHT, 5: 4, 6: USE, 7: 5}  # a hotspot's cursor in the game: in main.c
-MAX_SPOTS = 10
+SPOTS = {1: TALK, 3: 3, 4: RIGHT, 5: 4, 6: USE, 7: 5}  # a hotspot's cursor in the game: in main.c
+MAX_SPOTS = 11
 FRAME = 7808                 # bytes of a film's frame
 FARMER, LINES = 1, 10        # his number in the dialogue, and how many of his lines a script has him say
 DOG = 12                     # the kennel's guard, and the one on the road
@@ -2350,20 +2352,22 @@ def main():
         cursor_first=cursor_first, cursor_count=cursor_count, steps=len(steps),
         step_frame=[t[0] for t in steps], step_banks=[t[1] for t in steps], step_pages=[t[2] for t in steps],
         step_size=[t[3] for t in steps], sets=sets, table=[(b + 1 if b + 1 < foe_banks else b + 1 + first - object_bank, page) + f[:4] for (b, page), f in zip(at, frames)]))
-    program = [os.path.join(HERE, n) for n in ('FARM.PRG', 'FIGHT.BIN', 'RULES.BIN', 'SEEN.BIN', 'OVER.BIN', 'OLD.BIN')]
+    program = [os.path.join(HERE, n) for n in ('LORE.PRG', 'FIGHT.BIN', 'RULES.BIN', 'SEEN.BIN', 'OVER.BIN', 'OLD.BIN')]
     if all(map(os.path.exists, program)):
         if os.path.abspath(out) != HERE:
             shutil.copy(program[0], out)
         for name in program[1:]:
             shutil.copy(name, os.path.join(out, 'SYSTEM'))
     else:
-        print('There is no FARM.PRG here: make it with cc65 ("make"), and put it with the rest.')
+        print('There is no LORE.PRG here: make it with cc65 ("make"), and put it with the rest.')
+    if os.path.exists(os.path.join(out, 'FARM.PRG')):
+        print('The program is LORE.PRG now: the FARM.PRG there is of an earlier version, and no longer works.')
     if HALL not in kfgs:
         print('The castle is on the second CD: with --cd2 and where that is, it is made too.')
     if game.missing:
         print('Not there, so left out:', ', '.join(game.missing))
     if os.path.exists(os.path.join(out, 'SCENE.BIN')):
-        print('This folder also has the files of an earlier version, which had no folders: only FARM.PRG and SAVE1.BIN to SAVE4.BIN '
+        print('This folder also has the files of an earlier version, which had no folders: only LORE.PRG and SAVE1.BIN to SAVE4.BIN '
               'are still needed of what is outside the folders ' + ', '.join(sorted({*FOLDERS.values(), 'SYSTEM', 'PLACES'})) + '.')
     print(f'Done: {len(kfgs)} places, {len(views)} views, {slots} of them in memory at a time. It is all in {os.path.abspath(out)}')
 
