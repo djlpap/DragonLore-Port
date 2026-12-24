@@ -12,7 +12,7 @@ You hear him, louder the nearer he is, over each place's own animals, background
 It begins as the PC game does: the logos of Cryo and Mindscape, the title and the intro with its music and what is said over it, and then the game's own menu.
 There you can see the intro again, start (with the film the PC has before a new game), load one of four saved games, set the options, and quit.
 The menu in the game has go on, load, save, options, restart and quit. The options are sound, music, speech and subtitles, and are remembered.
-As in the PC port there are enhancement options too, which the original does not have: F1, or the first line of the options. The X16 has one, no damage: nothing lowers your life, so you can play through without dying.
+As in the PC port there are enhancement options too, which the original does not have: F1, in the game or in the menu. The X16 has one, no damage: nothing lowers your life, so you can play through without dying.
 
 It is played with the mouse, as the PC game is, or with keys. The cursor is the game's little dragon, and shows what a
 click would do: turn, go on, step back, take, talk, open the satchel.

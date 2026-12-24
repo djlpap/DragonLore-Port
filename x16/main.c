@@ -3105,7 +3105,7 @@ static uint8_t WriteGame(uint8_t i)          /* 0: it isn't there when read agai
 static uint8_t Menu(uint8_t from)
 {
     static const uint8_t pages[6][ROWS] = {{0, 1, 5, 9, 13, 17}, {0, 41, 45, 49, 53, 37}, {0, 41, 45, 49, 53, 37},
-                                           {57, 61, 65, 69, 73, 17}, {125, 77, 81, 85, 89, 37}, {CREDIT, 129, ABOUT, 0, 0, 37}};
+                                           {57, 61, 65, 69, 73, 17}, {0, 77, 81, 85, 89, 37}, {CREDIT, 129, ABOUT, 0, 0, 37}};
     static char name[] = "menu/btn000.bin";
     static uint8_t places[4];
     uint8_t home = from == IN_GAME || from == BY_F1 ? GAME_PAGE : MAIN_PAGE;
@@ -3197,7 +3197,7 @@ back:
                 break;
             if(page == MAIN_PAGE)
                 continue;
-            page = page == EXTRA_PAGE ? OPTIONS_PAGE : home;
+            page = home;
             goto same;
         }
         i = at;
@@ -3225,8 +3225,6 @@ back:
         i = buttons[at];
         if(i == 37) {
             goto back;
-        } else if(i == 125) {
-            page = EXTRA_PAGE;
         } else if(i == 13 || i == 69) {
             page = OPTIONS_PAGE;
         } else if(i == 9 || i == 61) {

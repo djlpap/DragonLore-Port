@@ -156,7 +156,6 @@ BUTTON_ROWS = 44, 69, 93, 118, 142, 166
 MORE_BUTTONS = {
     117: (('Nothing lowers your life, for', 'playing through without dying.'), False),
     121: (('ENHANCEMENT OPTIONS', 'Port by Djlpap 2027'), False),
-    125: (('Enhancement options',), True),
     129: (('[ ] No damage',), True),
     145: (('[x] No damage',), True),
 }
