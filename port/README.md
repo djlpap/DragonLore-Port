@@ -58,7 +58,7 @@ CD. Otherwise:
 ```
 dragonlore [--archive PATH/DRAGON1] [--archive PATH/DRAGON2] [--data DIR] [--save-dir DIR]
            [--scale N] [--fullscreen] [--bars] [--better-enemies] [--no-damage] [--fade] [--smooth-scaling | --sharp-scaling | --ai-scaling]
-           [--touch] [--autosave] [--map] [--clean-outlines] [--smooth-turning] [--goto LOC[:VIEW]]
+           [--touch] [--autosave] [--map | --mini-map] [--clean-outlines] [--smooth-turning] [--goto LOC[:VIEW]]
 ```
 Saves are `DRAGON.S1`..`DRAGON.S4` in the current folder (or `--save-dir`), in the game's own
 format, so they work with the original too. Esc opens the game menu, F11 or Alt+Enter switches
@@ -161,6 +161,10 @@ the right button) goes back a page, F1 to the game. They are kept in `DLPORT.CFG
   names are the port's: the game has none. The stair towers and some places under water have no positions in the
   game's data, so there only the list shows. What you have seen is kept beside each save while the option is on (`DRAGON.S1.MAP`),
   as the saves stay the game's own format; a save without it begins with an empty map.
+  Its third setting, **M key and mini-map** (`--mini-map`), also shows what is around you in a small see-through panel, north
+  up: ground walked, steps not taken yet, blue dots for ways out, and an arrow for you. It is at the picture's bottom right, or on a
+  16:9 or wider screen beside the picture (with the wide view: in the screen's corner). It isn't there in films, conversations,
+  menus and the satchel, nor where the game has no positions, and clicks go through it.
 - **Clean body outlines** (`--clean-outlines`): some characters' bodies, shown when you search
   them, were drawn against blue and keep a fringe of bluish pixels along their edges (in the
   original too). With this on, a bluish pixel on the edge goes unless blue lies inside the

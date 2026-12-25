@@ -39,6 +39,7 @@
 //   --touch       (walk, game) touch controls (the left button too)
 //   --autosave    (walk, game) save by itself on entering a location (DRAGON.AUT, .AU2)
 //   --map         (walk, game) the automatic map (M)
+//   --mini-map    (walk, game) the same, and a small one in the corner
 //   --clean-outlines (walk, game) bodies in the satchel without their blue fringe
 //   --smooth-turning (walk, game) turning on the spot rotates the view
 //   --wide-screen black|blurred|decorative|wide (walk, game) beside the picture on a wide screen
@@ -629,6 +630,8 @@ struct Mode {
     // Enhanced: what fills a wide screen beside the 4:3 picture (WideSides): 0 black, 1 blurred,
     // 2 decorative, 3 wide view (wideSides() fills them from the neighbouring views, if it can).
     virtual int sides() const { return 0; }
+    virtual bool sidesKept() const { return sides() != 0; }   // the sides are part of the frame (black ones too, for the mini-map)
+    virtual void miniMap(uint32_t*, int, int) const {}        // over the frame, W wide with the picture at e
     virtual bool wideSides(uint32_t*, int) { return false; }
     virtual void wideSeams(uint32_t*) {}                            // wide view: blend the picture's edges
     virtual void wideActors(uint32_t*, int) {}                       // wide view: characters past the edge
@@ -670,13 +673,14 @@ inline void pointer(const Mode& m, uint32_t* buf, int W, int e) {
 }
 // The sides filled, the picture put in the middle, and the whole faded together.
 inline void present(Mode& m, Fader& f, uint32_t* argb, std::vector<uint32_t>& wide, int e, bool on, double dt) {
-    if (e <= 0) { f.frame(argb, m.sceneKey(), on, dt); pointer(m, argb, kW, 0); return; }
+    if (e <= 0) { f.frame(argb, m.sceneKey(), on, dt); m.miniMap(argb, kW, 0); pointer(m, argb, kW, 0); return; }
     int W = kW + 2 * e;
     wide.assign(size_t(W * kH), 0xFF000000u);
     fill(m, argb, wide.data(), e);
     if (m.sides() == 3) m.wideSeams(argb);
     for (int y = 0; y < kH; y++) std::memcpy(&wide[size_t(y * W + e)], &argb[size_t(y * kW)], kW * 4);
     f.frame(wide.data(), m.sceneKey(), on, dt, wide.size());
+    m.miniMap(wide.data(), W, e);
     pointer(m, wide.data(), W, e);   // over the picture and the sides, not cut at the edge
     for (int y = 0; y < kH; y++) std::memcpy(&argb[size_t(y * kW)], &wide[size_t(y * W + e)], kW * 4);
 }
@@ -1949,7 +1953,7 @@ struct Walk : Mode {
     bool optFullscreen = false;   // the window fills the screen (F11, Alt+Enter, --fullscreen)
     bool optRestart = false;      // after the ending, start again from the logos (the original quits)
     bool optAuto = false;         // the game saves by itself on entering a location (--autosave)
-    bool optMap = false;          // the automatic map (--map)
+    int optMap = 0;               // the automatic map: 1 on M (--map), 2 and a mini-map (--mini-map)
     int fullscreenWanted() const override { return optFullscreen ? 1 : 0; }
     void fullscreenNow(bool on) override {
         if (on == optFullscreen) return;
@@ -1988,9 +1992,10 @@ struct Walk : Mode {
             {"Autosave",
              "The game saves by itself when you enter a location, beside your own four saves. If "
              "you die you can carry on from there.", &Walk::optAuto, nullptr, {}},
-            {"Automatic map",
-             "M shows a map of where you are, drawn as you explore. Touch: hold the top left "
-             "corner.", &Walk::optMap, nullptr, {}},
+            {"Automatic map", "", nullptr, &Walk::optMap, {"off", "M key", "M key and mini-map"},
+             {"A map of where you are, drawn as you explore.",
+              "M shows a map of where you are, drawn as you explore. Touch: hold the top left corner.",
+              "The map on M (touch: hold the top left corner), and a small one of what is around you at the bottom right."}},
             {"Clean body outlines",
              "Searching a body, its picture loses the blue fringe some have along their edges "
              "(drawn against blue in the original), keeping blue that belongs to them.",
@@ -2333,15 +2338,19 @@ struct Walk : Mode {
     automap::Seen seen;
     bool mapOpen = false;
     void openMap() { if (optMap && inScene() && !world.specialPlace && !isSpecial(locNumber)) mapOpen = true; }
-    void drawMap(Screen& s) const {
-        pageStart(s, automap::placeName(locFile));
-        const auto& nav = loc->navigation();
-        using Spot = std::pair<int, int>;
-        auto spotOf = [&](size_t n) { return Spot(nav[n].x, nav[n].z); };
-        struct Way { int to; Spot at; int dir; bool closed; };
+    using Spot = std::pair<int, int>;
+    struct Way { int to; Spot at; int dir; bool closed; };
+    struct MapData {
         std::vector<Way> ways;
         std::set<std::pair<Spot, Spot>> steps, ahead;   // between spots stood on; to one not yet
         std::set<Spot> all, been;
+        bool placed = false;
+    };
+    MapData mapData() const {
+        const auto& nav = loc->navigation();
+        auto spotOf = [&](size_t n) { return Spot(nav[n].x, nav[n].z); };
+        MapData m;
+        auto& [ways, steps, ahead, all, been, placed] = m;
         for (size_t i = 0; i < nav.size(); i++)
             if (seen.view(locNumber, int(i) + 1)) been.insert(spotOf(i));
         for (size_t i = 0; i < nav.size(); i++)
@@ -2369,8 +2378,14 @@ struct Walk : Mode {
         if (me) all.insert({me->x, me->z});
         for (const auto& w : ways) all.insert(w.at);
         // Some locations (the stair towers, under water) have no positions or facings: only the list there.
-        const bool placed = std::any_of(nav.begin(), nav.end(), [&](const NavNode& v) {
+        placed = std::any_of(nav.begin(), nav.end(), [&](const NavNode& v) {
             return v.x != nav[0].x || v.z != nav[0].z || v.facing != nav[0].facing; });
+        return m;
+    }
+    void drawMap(Screen& s) const {
+        pageStart(s, automap::placeName(locFile));
+        const auto [ways, steps, ahead, all, been, placed] = mapData();
+        const NavNode* me = navNode();
         if (all.empty()) { pageFoot(s, "There is nothing to draw here."); return; }
 
         constexpr int kLeft = 20, kRight = 176, kTop = 30, kBottom = 172, kList = 200;
@@ -2456,6 +2471,108 @@ struct Walk : Mode {
                 }
         }
         pageFoot(s, optTouch ? "Tap: back." : "Any key or click: back.");
+    }
+    // The mini-map: the same around you, north up, over the scene's bottom right corner; on a wide screen
+    // beside the picture where there is room, and with the wide view in the screen's corner. Drawn in colour, over
+    // the finished frame W wide with the picture at e.
+    static constexpr int kMiniW = 48, kMiniH = 40;
+    // The panel as drawn: each pixel keeps `keep` of what is under it and adds a colour. Drawn again when
+    // you move or turn, and now and then (a script may have opened a way).
+    struct MiniPixel { double keep = 1, r = 0, g = 0, b = 0; };
+    mutable std::vector<MiniPixel> mini;
+    mutable bool miniShown = false;
+    mutable std::tuple<int, size_t, double> miniKey;
+    mutable int miniAge = 0;
+    void miniMap(uint32_t* px, int W, int e) const override {
+        if (optMap != 2 || !inScene() || showInventory || world.specialPlace || isSpecial(locNumber)) return;
+        const NavNode* me = navNode();
+        if (!me) return;
+        double facing = me->facing * 45.0;
+        if (bigTurn.on) {   // smooth turning: the arrow turns along
+            double a = std::min(1.0, bigTurn.t / Turner::kSeconds);
+            a = a * a * (3 - 2 * a);
+            facing -= bigTurn.dir * bigTurn.step * (1 - a);
+        }
+        const std::tuple<int, size_t, double> key(locGen, node, facing);
+        if (mini.empty() || key != miniKey || ++miniAge > 30) {
+            miniKey = key;
+            miniAge = 0;
+            const MapData m = mapData();
+            miniShown = m.placed;
+            if (miniShown) drawMini(m, *me, facing);
+        }
+        if (!miniShown) return;
+        const int x0 = e >= kMiniW + 4 && optSides != 3 ? e + kW + (e - kMiniW) / 2 : (optSides == 3 ? W : e + kW) - kMiniW - 4;
+        const int y0 = kH - kMiniH - 4;
+        for (int j = 0; j < kMiniH; j++)
+            for (int i = 0; i < kMiniW; i++) {
+                if (x0 + i < 0 || x0 + i >= W) continue;
+                uint32_t& p = px[size_t((y0 + j) * W + x0 + i)];
+                const MiniPixel& q = mini[size_t(j * kMiniW + i)];
+                auto on = [&](int shift, double add) { return uint32_t(std::lround((p >> shift & 255) * q.keep + add)) << shift; };
+                p = 0xFF000000u | on(16, q.r) | on(8, q.g) | on(0, q.b);
+            }
+    }
+    void drawMini(const MapData& m, const NavNode& you, double facing) const {
+        const NavNode* me = &you;
+        const double kWide = 1.2, cx = kMiniW / 2.0, cy = kMiniH / 2.0;
+        // The scale: the location's usual step is 9 pixels.
+        std::vector<double> lengths;
+        for (const auto* set : {&m.steps, &m.ahead})
+            for (const auto& [a, b] : *set) lengths.push_back(std::hypot(a.first - b.first, a.second - b.second));
+        double k = 1;
+        if (!lengths.empty()) {
+            std::nth_element(lengths.begin(), lengths.begin() + long(lengths.size() / 2), lengths.end());
+            k = 9 / std::max(lengths[lengths.size() / 2], 1.0);
+        }
+        // In pixels as high as the picture's, from you.
+        struct Shape { double ax, ay, bx, by; };
+        auto at = [&](Spot p) { return std::pair<double, double>((p.first - me->x) * k, (me->z - p.second) * k); };
+        std::vector<Shape> ahead, walked, spots, outs;
+        auto add = [&](std::vector<Shape>& to, std::pair<double, double> a, std::pair<double, double> b) {
+            const double r = 32;   // (further away than the panel shows)
+            if (std::max(a.first, b.first) > -r && std::min(a.first, b.first) < r && std::max(a.second, b.second) > -r && std::min(a.second, b.second) < r)
+                to.push_back({a.first, a.second, b.first, b.second});
+        };
+        for (const auto& [a, b] : m.ahead) add(ahead, at(a), at(b));
+        for (const auto& [a, b] : m.steps) add(walked, at(a), at(b));
+        for (const auto& p : m.been) if (m.all.count(p)) add(spots, at(p), at(p));
+        for (const auto& w : m.ways) {
+            double a = w.dir * 3.14159265358979 / 4;
+            auto [x, y] = at(w.at);
+            add(outs, {x + std::sin(a) * 7, y - std::cos(a) * 7}, {x + std::sin(a) * 7, y - std::cos(a) * 7});
+        }
+        auto cover = [](const std::vector<Shape>& of, double x, double y, double rad) {   // 0..1, soft at the edge
+            double best = 1e9;
+            for (const auto& l : of) {
+                double dx = l.bx - l.ax, dy = l.by - l.ay, n = dx * dx + dy * dy;
+                double t = n > 0 ? std::clamp(((x - l.ax) * dx + (y - l.ay) * dy) / n, 0.0, 1.0) : 0;
+                best = std::min(best, std::hypot(x - l.ax - dx * t, y - l.ay - dy * t));
+            }
+            return std::clamp(rad + .5 - best, 0.0, 1.0);
+        };
+        const double sn = std::sin(facing * 3.14159265358979 / 180), cs = std::cos(facing * 3.14159265358979 / 180);
+        mini.assign(size_t(kMiniW * kMiniH), {});
+        for (int j = 0; j < kMiniH; j++)
+            for (int i = 0; i < kMiniW; i++) {
+                MiniPixel& p = mini[size_t(j * kMiniW + i)];
+                auto mix = [&](double a, double r, double g, double b) {
+                    p = {p.keep * (1 - a), p.r + (r - p.r) * a, p.g + (g - p.g) * a, p.b + (b - p.b) * a};
+                };
+                const bool edge = i == 0 || j == 0 || i == kMiniW - 1 || j == kMiniH - 1;
+                if (edge) mix(.8, 120, 96, 48);
+                else {
+                    const double x = (i + .5 - cx) / kWide, y = j + .5 - cy;
+                    mix(.62, 8, 8, 14);
+                    mix(cover(ahead, x, y, .7), 90, 90, 112);
+                    mix(cover(walked, x, y, 1.9), 124, 94, 58);
+                    mix(cover(spots, x, y, 1.9), 124, 94, 58);
+                    mix(cover(spots, x, y, .8), 196, 160, 106);
+                    mix(cover(outs, x, y, 2), 80, 180, 230);
+                    const double along = x * sn - y * cs, side = std::abs(x * cs + y * sn);
+                    mix(std::clamp(std::min((7.5 - along) * .36 - side, along + 4.5 - (4.2 - side) * .7) + .5, 0.0, 1.0), 255, 214, 60);
+                }
+            }
     }
     bool fades() const override { return optFade; }
     std::vector<uint8_t> overlayMask;   // wide view: the frame's pixels that aren't the view itself
@@ -2632,6 +2749,7 @@ struct Walk : Mode {
     }
     int scaling() const override { return optScaling; }
     int sides() const override { return optSides; }
+    bool sidesKept() const override { return optSides != 0 || optMap == 2; }
     std::vector<uint32_t> wallPic;
     bool wallTried = false;
     const uint32_t* sideWall() override {
@@ -3942,7 +4060,7 @@ struct Walk : Mode {
     bool sidePtrOn = false;
     int sidePtrDx = 0;
     void pointerReach(int x) override { mxReach = x; }
-    bool pointerOut() const { return optSides != 0; }
+    bool pointerOut() const { return sidesKept(); }   // (and so over the mini-map)
     const std::vector<uint32_t>* sidePointer(int& dx) const override {
         dx = sidePtrDx;
         return sidePtrOn ? &sidePtr : nullptr;
@@ -4754,7 +4872,8 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     std::string saveTo, saveDir;
     bool startMenu = false;
     bool barsOption = false;
-    bool steadyOption = false, noDamageOption = false, fadeOption = false, touchOption = false, outlinesOption = false, turnOption = false, autoOption = false, mapOption = false;
+    bool steadyOption = false, noDamageOption = false, fadeOption = false, touchOption = false, outlinesOption = false, turnOption = false, autoOption = false;
+    int mapOption = 0;
     int sidesOption = -1;
     int scaleOption = 0;
     bool smoothOption = true;
@@ -4789,7 +4908,8 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             else if (a == "--touch") touchOption = true;
             else if (a == "--clean-outlines") outlinesOption = true;
             else if (a == "--autosave") autoOption = true;
-            else if (a == "--map") mapOption = true;
+            else if (a == "--map") mapOption = std::max(mapOption, 1);
+            else if (a == "--mini-map") mapOption = 2;
             else if (a == "--smooth-turning") turnOption = true;
             else if (a == "--wide-screen") {
                 std::string v = value();
@@ -5141,7 +5261,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             if (touchOption) w->optTouch = true;
             if (outlinesOption) w->optOutlines = true;
             if (autoOption) w->optAuto = true;
-            if (mapOption) w->optMap = true;
+            if (mapOption) w->optMap = mapOption;
             if (turnOption) w->optTurn = true;
             if (sidesOption >= 0) w->optSides = sidesOption;
             if (scaleOption) w->optScaling = scaleOption;
@@ -5186,7 +5306,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             if (touchOption) w->optTouch = true;
             if (outlinesOption) w->optOutlines = true;
             if (autoOption) w->optAuto = true;
-            if (mapOption) w->optMap = true;
+            if (mapOption) w->optMap = mapOption;
             if (turnOption) w->optTurn = true;
             if (sidesOption >= 0) w->optSides = sidesOption;
             if (scaleOption) w->optScaling = scaleOption;
@@ -5221,7 +5341,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
     if (headless) {
         int shotE = 0;   // test: DLVIEW_ASPECT=16:9 shoots as wide as that screen would show
         std::vector<uint32_t> shotWide;
-        if (const char* asp = std::getenv("DLVIEW_ASPECT"); asp && mode->sides()) {
+        if (const char* asp = std::getenv("DLVIEW_ASPECT"); asp && mode->sidesKept()) {
             int aw = 16, ah = 9;
             std::sscanf(asp, "%d:%d", &aw, &ah);
             shotE = std::max(0, (int(std::lround(double(kH * 6 / 5) * aw / ah)) - kW) / 2);
@@ -5317,6 +5437,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
             return rc == 0 ? 0 : 1;
         }
         if (fader.t >= 0) fader.frame(argb.data(), mode->sceneKey(), mode->fades(), 0);
+        mode->miniMap(argb.data(), kW, 0);
         WideSides::pointer(*mode, argb.data(), kW, 0);
         std::unique_ptr<SmoothScaler> big;
         if (mode->scaling()) big = std::make_unique<SmoothScaler>();   // the shot as the window shows it
@@ -5436,7 +5557,7 @@ int dlviewMain(int argc, char** argv, bool gameMode, bool fullscreen) {
         {   // a wide screen: the logical width follows the window's shape, the picture centred
             int ow = 0, oh = 0, e = 0;
             SDL_GetRendererOutputSize(ren, &ow, &oh);
-            if (mode->sides() && oh > 0) {
+            if (mode->sidesKept() && oh > 0) {
                 int wl = int(std::lround(double(kH * 6 / 5) * ow / oh));
                 if (wl > kW) e = (wl - kW) / 2;
             }

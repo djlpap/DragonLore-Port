@@ -64,7 +64,7 @@ CD archives `DRAGON1` / `DRAGON2`, or loose files extracted from them.
   outlines (`--clean-outlines`) without the blue fringe some bodies have in the satchel, and
   smooth turning (`--smooth-turning`): turning on the spot rotates the view, and on a wide
   screen (`--wide-screen`) the sides black, blurred, a stone border, or carried on from the
-  neighbouring views, autosave (`--autosave`), on entering each location, and an automatic map (`--map`, M)
+  neighbouring views, autosave (`--autosave`), on entering each location, and an automatic map (`--map`, M), also as a mini-map (`--mini-map`)
   drawn as you explore.
 - `dragonlore`, the game itself: it starts like the original (intro, main menu) and finds the
   CD archives on its own.
