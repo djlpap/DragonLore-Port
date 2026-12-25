@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <thread>
@@ -32,16 +33,46 @@ inline uint32_t mix(uint32_t p, uint32_t q, int w) {   // w of q, 0..256
 }
 }  // namespace
 
-std::string fileOf(const std::string& folder, const std::string& location, size_t node) {
+Place inFolder(const std::string& folder, const std::string& location, size_t node) {
     char name[16];
     std::snprintf(name, sizeof name, "%03u.jpg", unsigned(node + 1));
-    return folder + "/" + location.substr(0, location.find('.')) + "/" + name;
+    return {folder + "/" + location.substr(0, location.find('.')) + "/" + name, 0, 0};
 }
 
-std::vector<uint32_t> load(const std::string& file, const std::vector<uint32_t>& small) {
-    std::ifstream in(file, std::ios::binary);
+void Pack::read(const std::string& path) {
+    file = path;
+    pictures.clear();
+    std::ifstream in(path, std::ios::binary);
+    constexpr size_t kHead = 16, kEntries = 16384, kEntry = 24;
+    std::vector<uint8_t> d(kHead + kEntries * kEntry);
+    if (!in.read(reinterpret_cast<char*>(d.data()), std::streamsize(d.size())) || std::memcmp(d.data(), "DLUPSCALED 1\0\0\0", kHead)) return;
+    auto number = [&](size_t p, int bytes) {
+        uint64_t v = 0;
+        for (int i = bytes; i-- > 0;) v = v << 8 | d[p + size_t(i)];
+        return v;
+    };
+    for (size_t p = kHead; p < d.size() && d[p]; p += kEntry) {
+        std::string name;
+        for (size_t i = 0; i < 8 && d[p + i]; i++) name += char(d[p + i]);
+        pictures[{name, int(number(p + 8, 2))}] = {path, number(p + 16, 8), uint32_t(number(p + 12, 4))};
+    }
+}
+
+Place Pack::find(const std::string& location, size_t node) const {
+    auto it = pictures.find({location.substr(0, location.find('.')), int(node) + 1});
+    return it == pictures.end() ? Place() : it->second;
+}
+
+std::vector<uint32_t> load(const Place& place, const std::vector<uint32_t>& small) {
+    std::ifstream in(place.file, std::ios::binary);
     if (!in || small.size() != size_t(kW * kH)) return {};
-    std::vector<uint8_t> d((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::vector<uint8_t> d;
+    if (place.size) {
+        if (place.size > 16u << 20) return {};
+        d.resize(place.size);
+        in.seekg(std::streamoff(place.at));
+        if (!in.read(reinterpret_cast<char*>(d.data()), std::streamsize(d.size()))) return {};
+    } else d.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     int w = 0, h = 0, n = 0;
     std::unique_ptr<stbi_uc, void (*)(void*)> px(stbi_load_from_memory(d.data(), int(d.size()), &w, &h, &n, 3), stbi_image_free);
     if (!px || w != kFileW || h != kFileH) return {};

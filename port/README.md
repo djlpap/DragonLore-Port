@@ -101,7 +101,7 @@ the right button) goes back a page, F1 to the game. They are kept in `DLPORT.CFG
   a frame on one core) and need nothing prepared in advance.
   **AI upscaled** (`--ai-scaling`), the fourth, shows the views as a small AI model enlarged them beforehand, 4 times as wide and
   high: `../tools/upscale.py` makes them on your computer from your copy of the game (see the main README), and the port
-  looks for their folder `UPSCALED` beside the game's files, the saves and in the current folder. They are shown wherever the
+  looks for their file `UPSCALED.DAT` beside the game's files, the saves and in the current folder. They are shown wherever the
   frame is the bare view, also while turning, in fades and at the sides of a wide screen; characters, objects, the weapon,
   films and conversations are smooth and sharp. A view without a picture, or whose picture isn't of that view, is too.
 - **Touch controls** (`--touch`): for a touch screen (fingers reach the game as the left

@@ -2065,7 +2065,7 @@ struct Walk : Mode {
     const std::vector<PortRow>& portRows() const { return portPages()[size_t(portPage)].rows; }
     std::vector<uint8_t> pageBack;   // how light the picture behind the menu is, 0..31
     void openPortMenu(int page = 0, int row = 0) {
-        if (bigFolderPath.empty()) bigFolderTried = false;   // made meanwhile?
+        if (!bigThere()) bigThere(true);   // made meanwhile?
         // The game's picture as it stands, without the pointer.
         int x = mx, y = my;
         mx = my = -1000;
@@ -2203,7 +2203,7 @@ struct Walk : Mode {
         int y = kPortHelp;
         const PortOption& chosen = portOptions()[size_t(optionNamed(row.name))];
         const char* says = row.kind == PortRow::option ? chosen.says(portValue(chosen)) : row.text;
-        if (row.kind == PortRow::option && chosen.choice == &Walk::optScaling && optScaling == 3 && bigFolder().empty())
+        if (row.kind == PortRow::option && chosen.choice == &Walk::optScaling && optScaling == 3 && !bigThere())
             says = "No enlarged scenes found: upscale.py makes them (see the README). Until then as smooth and sharp.";
         for (const auto& t : font.wrap(says, 276)) {
             font.drawLeft(s, t, 22, y, 50, 50, 54, 250);
@@ -2460,15 +2460,18 @@ struct Walk : Mode {
     bool fades() const override { return optFade; }
     std::vector<uint8_t> overlayMask;   // wide view: the frame's pixels that aren't the view itself
     Bytes bareShot;                     // the view itself, as last drawn
-    // Scaling "AI upscaled": the views' large pictures, from the folder tools/upscale.py made.
-    bool bigFolderTried = false;
+    // Scaling "AI upscaled": the views' large pictures, in the file tools/upscale.py made (or the
+    // folder, as its first version did). Looked for again in each location: it may still be growing.
+    int bigLooked = -1;
+    bigview::Pack bigPack;
     std::string bigFolderPath;
-    const std::string& bigFolder() {
-        if (!bigFolderTried) {
-            bigFolderTried = true;
-            bigFolderPath = res.findFolder(bigview::kFolder, {saveDir, "."});
+    bool bigThere(bool again = false) {
+        if (again || bigLooked != locGen) {
+            bigLooked = locGen;
+            bigPack.read(res.findBeside(bigview::kPack, false, {saveDir, "."}));
+            bigFolderPath = res.findBeside(bigview::kFolder, true, {saveDir, "."});
         }
-        return bigFolderPath;
+        return !bigPack.pictures.empty() || !bigFolderPath.empty();
     }
     using BigPicture = std::shared_future<std::shared_ptr<const bigview::Picture>>;
     std::map<size_t, BigPicture> bigPictures;   // of this location, each read on a thread of its own
@@ -2487,9 +2490,13 @@ struct Walk : Mode {
             p->small.resize(size_t(kW * kH));
             if (v.px.size() == size_t(kW * kH)) v.toArgb(p->small.data());
             // (a picture that decodes short shows part of the view before it: as the game has it)
-            std::string file = view.decoded < size_t(kW * kH) || bigFolder().empty() ? "" : bigview::fileOf(bigFolder(), locFile, n);
-            it = bigPictures.emplace(n, std::async(std::launch::async, [p, file]() -> std::shared_ptr<const bigview::Picture> {
-                if (!file.empty()) p->big = bigview::load(file, p->small);
+            bigview::Place place;
+            if (view.decoded == size_t(kW * kH) && bigThere()) {
+                place = bigPack.find(locFile, n);
+                if (place.file.empty() && !bigFolderPath.empty()) place = bigview::inFolder(bigFolderPath, locFile, n);
+            }
+            it = bigPictures.emplace(n, std::async(std::launch::async, [p, place]() -> std::shared_ptr<const bigview::Picture> {
+                if (!place.file.empty()) p->big = bigview::load(place, p->small);
                 return p;
             }).share()).first;
         }
@@ -2500,7 +2507,7 @@ struct Walk : Mode {
     bigview::Layer bigNow;
     std::string bigKey;   // what bigNow was made from
     const bigview::Layer* bigLayer(int e) override {
-        if (optScaling != 3 || !bareView || !loc || node >= loc->nodeCount() || bigFolder().empty()) return nullptr;
+        if (optScaling != 3 || !bareView || !loc || node >= loc->nodeCount() || !bigThere()) return nullptr;
         const bool turning = bigTurn.on && turnFrom < loc->nodeCount();
         const bool sides = e > 0 && optSides == 3 && !seamPics.empty();
         const bool seams = sides && !locationFocal().edgeToEdge && overlayMask.size() == size_t(kW * kH);

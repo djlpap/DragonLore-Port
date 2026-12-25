@@ -6,9 +6,10 @@ Scaling: AI upscaled.
     python3 tools/upscale.py [FOLDER...] [--out FOLDER] [--only NAME...]
 
 FOLDER is where DRAGON1 and DRAGON2 are, or the *.KFG files taken out of them; without one, the current folder, this
-file's folder and (on Windows) the CD drives are searched. The pictures go to a folder UPSCALED in the first of them (or in
---out), where the port finds them beside the game's files. --only does some locations, e.g. --only CAB1 PONT.
-It can be stopped at any time (Ctrl+C) and carries on from there when started again.
+file's folder and (on Windows) the CD drives are searched. The pictures go to one file, UPSCALED.DAT, in the first of them
+(or in --out), where the port finds it beside the game's files. --only does some locations, e.g. --only CAB1 PONT.
+It can be stopped at any time (Ctrl+C) and carries on from there when started again. Pictures in a folder UPSCALED, as the
+first version of this program made them, are moved into the file.
 
 The model is Real-ESRGAN's realesr-general-wdn-x4v3 (Xintao Wang, BSD 3-Clause), 5 MB, fetched from its GitHub page the
 first time and kept in the folder .cache/dragonlore of your home folder. It runs on the processor; no graphics card is
@@ -20,8 +21,10 @@ import argparse
 import collections
 import concurrent.futures
 import hashlib
+import io
 import os
 import pickle
+import re
 import shutil
 import struct
 import sys
@@ -46,8 +49,109 @@ except ImportError as e:
     sys.exit(f'This needs {e.name}: python3 -m pip install numpy pillow ncnn   (on Windows: py -m pip install ...)')
 
 
-def target(out, name, n):
-    return os.path.join(out, name, f'{n + 1:03d}.jpg')
+class Pack:
+    """UPSCALED.DAT (see port/src/bigview.h): 16 bytes "DLUPSCALED 1", room for 16384 entries of 24 bytes {location[8], u16
+    view from 1, u16 0, u32 size, u64 offset}, then the pictures. An entry is written after its picture, so
+    that a stop at any moment leaves a whole file."""
+    MAGIC, ENTRY, ROOM = b'DLUPSCALED 1'.ljust(16, b'\0'), struct.Struct('<8sHHIQ'), 16384
+
+    def __init__(self, path):
+        self.path = path
+        self.f = os.fdopen(os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, 'O_BINARY', 0), 0o666), 'r+b', buffering=0)
+        self.lock()
+        head, table = len(self.MAGIC), self.ENTRY.size * self.ROOM
+        self.end, self.entries = head + table, {}
+        old = self.f.read(head)
+        if not old:
+            self.write(0, self.MAGIC + bytes(table))
+        elif old != self.MAGIC:
+            sys.exit(f'{path} is another kind of file. Move it away first.')
+        else:
+            d = self.f.read(table)
+            if len(d) < table:      # stopped while it was being begun
+                self.write(0, self.MAGIC + bytes(table))
+                d = bytes(table)
+            for name, view, _, size, at in self.ENTRY.iter_unpack(d):
+                if not name[0]:
+                    break
+                self.entries[name.rstrip(b'\0').decode('ascii'), view - 1] = at, size
+                self.end = max(self.end, at + size)
+
+    def lock(self):
+        """Two of these programs at once would spoil the file. (A byte far past its end stands for it.)"""
+        try:
+            if os.name == 'nt':
+                import msvcrt
+                self.f.seek(1 << 40)
+                msvcrt.locking(self.f.fileno(), msvcrt.LK_NBLCK, 1)
+                self.f.seek(0)
+            else:
+                import fcntl
+                fcntl.flock(self.f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            sys.exit('This program is already running for that folder.')
+
+    def write(self, at, data):
+        self.f.seek(at)
+        data = memoryview(data)
+        while data:
+            data = data[self.f.write(data):]
+
+    def add(self, name, n, data):
+        if (name, n) in self.entries:
+            return
+        if len(self.entries) >= self.ROOM:
+            sys.exit(f'{self.path} is full.')
+        self.write(self.end, data)
+        self.write(len(self.MAGIC) + self.ENTRY.size * len(self.entries), self.ENTRY.pack(name.encode('ascii'), n + 1, 0, len(data), self.end))
+        self.entries[name, n] = self.end, len(data)
+        self.end += len(data)
+
+    def read(self, name, n):
+        at, size = self.entries[name, n]
+        self.f.seek(at)
+        return self.f.read(size)
+
+
+def take_in(pack, folder):
+    """Moves the pictures of a folder UPSCALED into the file: each location's are deleted once they are in it and read back."""
+    found = []
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        if re.fullmatch(r'[A-Z0-9_]{1,8}', name) and os.path.isdir(os.path.join(folder, name)):
+            files = [f for f in sorted(os.listdir(os.path.join(folder, name))) if re.fullmatch(r'\d{3}\.jpg', f)]
+            found.append((name, files))
+    count, done = sum(len(files) for _, files in found), 0
+    if count:
+        print(f'Moving the {count} pictures of the folder {FOLDER} into {os.path.basename(pack.path)}...', flush=True)
+    for name, files in found:
+        there = os.path.join(folder, name)
+        moved = []
+        for f in files:
+            with open(os.path.join(there, f), 'rb') as p:
+                data = p.read()
+            n = int(f[:3]) - 1
+            if data[:2] == b'\xff\xd8' and data[-2:] == b'\xff\xd9':     # (else half a picture: it is made again)
+                before = (name, n) in pack.entries
+                pack.add(name, n, data)
+                if pack.read(name, n) != data:
+                    if before:              # another one is in the file already: this one stays where it is
+                        continue
+                    sys.exit(f'{name} view {n + 1} could not be read back from {pack.path}. Nothing of {name} was deleted.')
+            moved.append(f)
+            done += 1
+            print(f'\r{done} of {count}', end='', flush=True)
+        os.fsync(pack.f.fileno())
+        for f in moved:
+            os.remove(os.path.join(there, f))
+        for f in os.listdir(there):
+            if re.fullmatch(r'\d{3}\.jpg\.part', f):
+                os.remove(os.path.join(there, f))
+        if not os.listdir(there):
+            os.rmdir(there)
+    if count:
+        print()
+    if found and not os.listdir(folder):
+        os.rmdir(folder)
 
 
 def weights(path):
@@ -134,11 +238,11 @@ def enlarged(net, small):
     return np.array(run.extract('output')[1]).transpose(1, 2, 0)[e:-e, e:-e] * 255
 
 
-def finish(small, big, path):
-    """The picture as it is kept: written whole under another name first, so that a stop leaves no half ones."""
-    a = kept(small, big).clip(0, 255).round().astype('u1')
-    Image.fromarray(a).save(path + '.part', 'JPEG', quality=QUALITY)
-    os.replace(path + '.part', path)
+def finish(small, big):
+    """The picture as it is kept."""
+    f = io.BytesIO()
+    Image.fromarray(kept(small, big).clip(0, 255).round().astype('u1')).save(f, 'JPEG', quality=QUALITY)
+    return f.getvalue()
 
 
 def picture(kfg, n):
@@ -190,12 +294,19 @@ def clock(seconds):
     return f'{m // 60} h {m % 60:02d} min' if m >= 60 else f'{max(m, 1)} min'
 
 
-def writable(folder):
+def opened(folder):
+    """The file in that folder, begun if it isn't there; None if one can't write there (a CD)."""
     try:
-        os.makedirs(os.path.join(folder, FOLDER), exist_ok=True)
-        return True
+        os.makedirs(folder, exist_ok=True)
+        return Pack(os.path.join(folder, FOLDER + '.DAT'))
     except OSError:
-        return False
+        return None
+
+
+def store(pack, waiting):
+    name, n, made = waiting[0]
+    pack.add(name, n, made.result())
+    waiting.popleft()
 
 
 def main():
@@ -214,10 +325,13 @@ def main():
     if not found:
         sys.exit("The game wasn't found. Put this program beside DRAGON1 and DRAGON2, or name their folder:\n"
                  '    python3 upscale.py FOLDER')
-    out = o.out or next((f for f in folders + [os.getcwd()] if writable(f)), None)
-    if not out or not writable(out):
+    pack = None
+    for f in [o.out] if o.out else folders + [os.getcwd()]:
+        pack = pack or opened(f)
+    if not pack:
         sys.exit("Can't write there: choose a folder with --out FOLDER")
-    out = os.path.join(out, FOLDER)
+    out = os.path.dirname(os.path.abspath(pack.path))
+    take_in(pack, os.path.join(out, FOLDER))
 
     todo, views = [], 0
     for name in sorted(only or found):
@@ -227,12 +341,12 @@ def main():
             print(f'{name}: not readable, left out ({e})')
             continue
         views += len(kfg.nodes)
-        missing = [n for n in range(len(kfg.nodes)) if not os.path.exists(target(out, name, n))]
+        missing = [n for n in range(len(kfg.nodes)) if (name, n) not in pack.entries]
         if missing:
             todo.append((name, missing))
     count = sum(len(m) for _, m in todo)
     print(f'{len(only or found)} locations, {views} views; {views - count} done before, {count} to do.')
-    print('The pictures go to', os.path.abspath(out))
+    print('The pictures go to', os.path.abspath(pack.path))
     if not count:
         return
     need, free = count * 200_000, shutil.disk_usage(out).free
@@ -247,24 +361,23 @@ def main():
     try:
         for name, missing in todo:
             kfg = cryo.Kfg(found[name]())
-            os.makedirs(os.path.join(out, name), exist_ok=True)
             for n in missing:
                 small = picture(kfg, n)
                 if small is None:
                     skipped += 1
                 else:
-                    waiting.append(workers.submit(finish, small, enlarged(net, small), target(out, name, n)))
+                    waiting.append((name, n, workers.submit(finish, small, enlarged(net, small))))
                     if len(waiting) > 3:
-                        waiting.popleft().result()
+                        store(pack, waiting)
                 done += 1
                 left = (time.time() - began) / done * (count - done)
                 print(f'\r{name:<5} {done} of {count} ({done * 100 // count}%), about {clock(left)} left     ', end='', flush=True)
         while waiting:
-            waiting.popleft().result()
+            store(pack, waiting)
     except KeyboardInterrupt:
         print('\nStopping...')
-        for w in waiting:
-            w.result()
+        while waiting:
+            store(pack, waiting)
         print('Start it again to carry on from here.')
         return
     finally:

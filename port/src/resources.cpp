@@ -109,13 +109,13 @@ Bytes Resources::load(const std::string& name) const {
     throw std::runtime_error("file not found: " + name);
 }
 
-std::string Resources::findFolder(const std::string& name, const std::vector<std::string>& more) const {
+std::string Resources::findBeside(const std::string& name, bool folder, const std::vector<std::string>& more) const {
     std::vector<fs::path> where(dirs_.begin(), dirs_.end());
     for (auto& a : archives_) where.push_back(fs::path(a->path()).parent_path());
     where.insert(where.end(), more.begin(), more.end());
     for (auto& w : where) {
         std::error_code ec;
-        if (fs::is_directory(w / name, ec)) return (w / name).string();
+        if (folder ? fs::is_directory(w / name, ec) : fs::is_regular_file(w / name, ec)) return (w / name).string();
     }
     return "";
 }

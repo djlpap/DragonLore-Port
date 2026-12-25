@@ -169,7 +169,8 @@ python3 upscale.py
 ```
 
 It needs no graphics card. On a processor with 4 cores it took 0.6 seconds a view, so about an hour and a half for all, and the pictures
-take about 1.4 GB, in a folder `UPSCALED`. Ctrl+C stops it; started again it carries on, and what is done can be used already.
+take about 1.4 GB, all in one file, `UPSCALED.DAT`. Ctrl+C stops it; started again it carries on, and what is done can be used already.
+The first version made a folder `UPSCALED` with a file for each view: its pictures are moved into the file, not made again.
 To try a few places first (the farm and the tavern):
 ```bash
 python3 upscale.py --only CAB1 OBRG
