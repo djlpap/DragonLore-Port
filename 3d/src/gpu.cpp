@@ -47,7 +47,8 @@ struct Gpu::Parts {
     int w = 0, h = 0;                                 // the pictures between
     SDL_GPUTexture *color = nullptr, *depth = nullptr, *flat = nullptr, *glow[GLOWS] = {}, *mirror = nullptr, *mirrorDepth = nullptr;
     // The farmer: his points are sent anew for each picture.
-    const Farmer* man = nullptr;
+    const std::vector<Farmer::Place>* man = nullptr;
+    Uint32 manFaces = 0;                              // (their corners)
     SDL_GPUBuffer *manPoints = nullptr, *manCorners = nullptr;
     SDL_GPUTransferBuffer* manUp = nullptr;
     SDL_GPUTexture *manPaint = nullptr, *manLit = nullptr;
@@ -352,7 +353,7 @@ struct Gpu::Parts {
         SDL_BindGPUGraphicsPipeline(on, shadow);
         SDL_PushGPUVertexUniformData(cmd, 0, view.m, sizeof view.m);
         bindMan(on);
-        SDL_DrawGPUIndexedPrimitives(on, Uint32(man->tri.size()), 1, 0, 0, 0);
+        SDL_DrawGPUIndexedPrimitives(on, manFaces, 1, 0, 0, 0);
         SDL_EndGPURenderPass(on);
         return true;
     }
@@ -366,7 +367,7 @@ struct Gpu::Parts {
         bindMan(on);
         const SDL_GPUTextureSamplerBinding s[6] = {{manPaint, fine}, {sunlit, nearer}, {sunlit, point}, {manLit, nearer}, {manLit, point}, mirror_};
         SDL_BindGPUFragmentSamplers(on, 0, s, 6);
-        SDL_DrawGPUIndexedPrimitives(on, Uint32(man->tri.size()), 1, 0, 0, 0);
+        SDL_DrawGPUIndexedPrimitives(on, manFaces, 1, 0, 0, 0);
     }
     // One picture of how far off things are. Only what is near enough, and within a cube's side if `reach` is given.
     void cast(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* to, Uint32 layer, const M4& view, V3 from, V3 r, V3 u, V3 f, float reach) {
@@ -590,30 +591,30 @@ Gpu::Gpu(SDL_Window* window, const Room& room, const Atlas& atlas) : p_(new Part
 
 Gpu::~Gpu() = default;
 
-void Gpu::figure(const Farmer& f) {
+void Gpu::figure(const std::vector<Farmer::Place>& places, const std::vector<uint32_t>& tri, const Atlas& atlas) {
     Parts& p = *p_;
     if (!p.outdoors) return;
-    p.man = &f;
-    p.manCorners = p.buffer(f.tri.data(), f.tri.size() * 4, SDL_GPU_BUFFERUSAGE_INDEX);
+    p.man = &places, p.manFaces = Uint32(tri.size());
+    p.manCorners = p.buffer(tri.data(), tri.size() * 4, SDL_GPU_BUFFERUSAGE_INDEX);
     SDL_GPUBufferCreateInfo i{};
-    i.usage = SDL_GPU_BUFFERUSAGE_VERTEX, i.size = Uint32(f.places.size() * sizeof(Point));
+    i.usage = SDL_GPU_BUFFERUSAGE_VERTEX, i.size = Uint32(places.size() * sizeof(Point));
     p.manPoints = SDL_CreateGPUBuffer(p.dev, &i);
     SDL_GPUTransferBufferCreateInfo t{};
     t.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, t.size = i.size;
     p.manUp = SDL_CreateGPUTransferBuffer(p.dev, &t);
     if (!p.manPoints || !p.manUp) fail("A buffer");
-    p.manPaint = p.texture(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB, SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, f.atlas.size, f.atlas.size, 4);
-    p.send(f.atlas.px.data(), Uint32(f.atlas.px.size() * 4), nullptr, p.manPaint, f.atlas.size, f.atlas.size, true);
+    p.manPaint = p.texture(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB, SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, atlas.size, atlas.size, 4);
+    p.send(atlas.px.data(), Uint32(atlas.px.size() * 4), nullptr, p.manPaint, atlas.size, atlas.size, true);
 }
 
 void Gpu::stand(const std::vector<Farmer::Point>& points, V3 at) {
     Parts& p = *p_;
-    if (!p.man || (!points.empty() && points.size() != p.man->places.size())) return;
+    if (!p.man || (!points.empty() && points.size() != p.man->size())) return;
     p.manAt = at;
     p.manNow.resize(points.size());
     for (size_t i = 0; i < points.size(); i++) {
         const Farmer::Point& q = points[i];
-        p.manNow[i] = {{q.p.x, q.p.y, q.p.z}, {q.n.x, q.n.y, q.n.z}, {p.man->places[i].u, p.man->places[i].v, float(kBody)}};
+        p.manNow[i] = {{q.p.x, q.p.y, q.p.z}, {q.n.x, q.n.y, q.n.z}, {(*p.man)[i].u, (*p.man)[i].v, float(kBody)}};
     }
 }
 

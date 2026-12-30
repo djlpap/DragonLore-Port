@@ -1,5 +1,5 @@
 #include "farmer.h"
-#include "bigview.h"
+#include "sheet.h"
 #include "cache.h"
 #include "hnm.h"
 #include <algorithm>
@@ -53,16 +53,6 @@ constexpr int FRAMES = 17, SIDES = 8;       // the pictures of him walking: 17 o
 // The camera of the pictures: its distance, focal length, middle, and the height it looks at.
 constexpr float AWAY = 335.26f, FOCAL = 350.55f, MID_X = 159.97f, MID_Y = 95.35f, HIGH = 87.33f;
 
-struct Turn { V3 x, y, z; };                // a rotation's columns
-V3 operator*(const Turn& t, V3 v) { return t.x * v.x + t.y * v.y + t.z * v.z; }
-Turn operator*(const Turn& a, const Turn& b) { return {a * b.x, a * b.y, a * b.z}; }
-Turn turned(V3 w) {
-    const float a = length(w);
-    if (a < 1e-6f) return {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
-    const V3 k = w * (1 / a);
-    const float c = std::cos(a), s = std::sin(a), d = 1 - c;
-    return {{c + d * k.x * k.x, s * k.z + d * k.x * k.y, -s * k.y + d * k.x * k.z}, {-s * k.z + d * k.x * k.y, c + d * k.y * k.y, s * k.x + d * k.y * k.z}, {s * k.y + d * k.x * k.z, -s * k.x + d * k.y * k.z, c + d * k.z * k.z}};
-}
 struct Bones { Turn turn[BONES]; V3 at[BONES]; };
 Bones set(const Stance& s) {
     Bones b;
@@ -79,7 +69,6 @@ V3 resting(int bone) {   // its joint when nothing is turned
     return p;
 }
 
-struct Seen { float x, y, z; };
 struct Eye {                                // the pictures' camera, on one of the eight sides of him
     float c, s;
     explicit Eye(int side) : c(std::cos(float(side) * PI / 4)), s(-std::sin(float(side) * PI / 4)) {}
@@ -90,143 +79,13 @@ struct Eye {                                // the pictures' camera, on one of t
     V3 at() const { return {s * AWAY, HIGH, c * AWAY}; }
 };
 
-template <class F> void spread(size_t n, F f) {
-    std::atomic<size_t> next{0};
-    std::vector<std::thread> t;
-    for (int i = std::clamp(int(std::min(size_t(std::thread::hardware_concurrency()), n)), 1, 16); i > 0; i--)
-        t.emplace_back([&] { for (size_t k; (k = next++) < n;) f(k); });
-    for (auto& x : t) x.join();
-}
 }  // namespace
 
 // ---------------------------------------------------------------- the pictures
 
-struct Sheet {               // one, 4 times as large; its colours go on beyond the outline
-    int x = 0, y = 0, w = 0, h = 0;                // where it is on the screen (320 x 200)
-    std::vector<uint8_t> px;                       // R G B, and 255 where he is
-    std::vector<float> off;                        // of each of the screen's pixels: how far outside him (inside: less than 0)
-    // Its colour at a place of the screen, and how much of him is there.
-    float at(float sx, float sy, V3& c) const {
-        const float fx = (sx - float(x)) * 4 - 0.5f, fy = (sy - float(y)) * 4 - 0.5f;
-        const int W = w * 4, H = h * 4, ix = int(std::floor(fx)), iy = int(std::floor(fy));
-        if (ix < 0 || iy < 0 || ix + 1 >= W || iy + 1 >= H) return 0;
-        const float a = fx - float(ix), b = fy - float(iy), k[4] = {(1 - a) * (1 - b), a * (1 - b), (1 - a) * b, a * b};
-        const uint8_t* p = &px[(size_t(iy) * size_t(W) + size_t(ix)) * 4];
-        const uint8_t* q[4] = {p, p + 4, p + W * 4, p + W * 4 + 4};
-        float o[4] = {};
-        for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) o[j] += k[i] * float(q[i][j]);
-        c = {o[0], o[1], o[2]};
-        return o[3] / 255;
-    }
-};
 struct Film { std::vector<Sheet> walk; Sheet face; int large = 0; };
 
 namespace {
-// How far each pixel is from the nearest one that is `in`: first along the columns, then the rows.
-std::vector<float> distance(const std::vector<uint8_t>& in, int w, int h) {
-    std::vector<float> d(in.size(), 1e6f), o(in.size());
-    for (int x = 0; x < w; x++) {
-        float last = 1e3f;
-        for (int y = 0; y < h; y++) last = in[size_t(y * w + x)] ? 0 : last + 1, d[size_t(y * w + x)] = last;
-        last = 1e3f;
-        for (int y = h; y-- > 0;) last = in[size_t(y * w + x)] ? 0 : last + 1, d[size_t(y * w + x)] = std::min(d[size_t(y * w + x)], last);
-    }
-    for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++) {
-            float best = 1e9f;
-            for (int k = 0; k < w && float(k * k) < best; k++)
-                for (int i : {x - k, x + k})
-                    if (i >= 0 && i < w) { const float v = d[size_t(y * w + i)]; best = std::min(best, v * v + float(k * k)); }
-            o[size_t(y * w + x)] = std::sqrt(best);
-        }
-    return o;
-}
-
-Sheet sheet(const dl::Hnm& film, size_t n, const std::string& name, const bigview::Pack (&packs)[2], int& large) {
-    const dl::Image f = film.frame(n);
-    Sheet s;
-    s.w = f.w, s.h = f.h;
-    s.x = int16_t(f.x), s.y = int16_t(f.y);
-    if (!f.w) return s;
-    const size_t W = size_t(s.w) * 4, H = size_t(s.h) * 4;
-    s.px.resize(W * H * 4);
-    std::vector<uint8_t> in(320 * 200);
-    for (int y = 0; y < s.h; y++)
-        for (int x = 0; x < s.w; x++)
-            if (const int sx = x + s.x, sy = y + s.y; f.pixels[size_t(y * s.w + x)] && sx >= 0 && sx < 320 && sy >= 0 && sy < 200) in[size_t(sy * 320 + sx)] = 1;
-    s.off = distance(in, 320, 200);
-    for (uint8_t& v : in) v = !v;
-    const std::vector<float> other = distance(in, 320, 200);
-    for (size_t i = 0; i < s.off.size(); i++) s.off[i] -= other[i] - (other[i] > 0 ? 1.f : 0.f);
-
-    for (const bigview::Pack& p : packs) {
-        const bigview::Place at = p.find(name, n);
-        if (at.file.empty()) continue;
-        int w = 0, h = 0;
-        const std::vector<uint8_t> d = bigview::read(at, w, h);
-        if (size_t(w) != W || size_t(h) != H * 2) continue;
-        // Of this picture? Another release's may differ.
-        double differ = 0, many = 0;
-        for (size_t i = 0; i < f.pixels.size(); i++)
-            if (f.pixels[i]) {
-                const size_t k = ((i / size_t(s.w) * 4 + 2) * W + i % size_t(s.w) * 4 + 2) * 3;
-                for (size_t c = 0; c < 3; c++) differ += std::abs(int(d[k + c]) - int(film.palette().rgb[f.pixels[i] * 3u + c]));
-                many += 3;
-            }
-        if (many == 0 || differ > 30 * many) continue;
-        for (size_t i = 0; i < W * H; i++) {
-            for (size_t c = 0; c < 3; c++) s.px[i * 4 + c] = d[i * 3 + c];
-            s.px[i * 4 + 3] = d[(W * H + i) * 3];
-        }
-        large++;
-        return s;
-    }
-    // As it is: the colours carried on beyond the outline, then made larger smoothly.
-    const int w = s.w, h = s.h;
-    std::vector<V3> c(f.pixels.size());
-    std::vector<uint8_t> is(f.pixels.size());
-    for (size_t i = 0; i < c.size(); i++)
-        if (f.pixels[i]) {
-            const uint8_t* q = &film.palette().rgb[f.pixels[i] * 3u];
-            c[i] = {float(q[0]), float(q[1]), float(q[2])}, is[i] = 1;
-        }
-    std::vector<float> a(is.begin(), is.end());
-    for (int again = 0; again < 6; again++) {
-        std::vector<uint8_t> now = is;
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++) {
-                if (is[size_t(y * w + x)]) continue;
-                V3 sum;
-                float n_ = 0;
-                for (int j = std::max(0, y - 1); j <= std::min(h - 1, y + 1); j++)
-                    for (int i = std::max(0, x - 1); i <= std::min(w - 1, x + 1); i++)
-                        if (is[size_t(j * w + i)]) sum = sum + c[size_t(j * w + i)], n_++;
-                if (n_ > 0) c[size_t(y * w + x)] = sum * (1 / n_), now[size_t(y * w + x)] = 1;
-            }
-        is = now;
-    }
-    auto cubic = [](float t, float k[4]) {
-        k[0] = -0.5f * t + t * t - 0.5f * t * t * t, k[1] = 1 - 2.5f * t * t + 1.5f * t * t * t, k[2] = 0.5f * t + 2 * t * t - 1.5f * t * t * t, k[3] = -0.5f * t * t + 0.5f * t * t * t;
-    };
-    for (size_t y = 0; y < H; y++)
-        for (size_t x = 0; x < W; x++) {
-            const float fx = (float(x) + 0.5f) / 4 - 0.5f, fy = (float(y) + 0.5f) / 4 - 0.5f;
-            const int ix = int(std::floor(fx)), iy = int(std::floor(fy));
-            float kx[4], ky[4], in_ = 0;
-            cubic(fx - float(ix), kx), cubic(fy - float(iy), ky);
-            V3 sum;
-            for (int j = 0; j < 4; j++)
-                for (int i = 0; i < 4; i++) {
-                    const size_t k = size_t(std::clamp(iy + j - 1, 0, h - 1) * w + std::clamp(ix + i - 1, 0, w - 1));
-                    sum = sum + c[k] * (kx[i] * ky[j]), in_ += a[k] * kx[i] * ky[j];
-                }
-            uint8_t* o = &s.px[(y * W + x) * 4];
-            const float v[4] = {sum.x, sum.y, sum.z, in_ * 255};
-            for (int i = 0; i < 4; i++) o[i] = uint8_t(std::clamp(v[i], 0.f, 255.f));
-        }
-    return s;
-}
-
 // The picture of his face is from right before him: where a point is on it (from the head's joint).
 constexpr struct { float x = 159.3f, y = 150, k = 5.5f, away = 300; } FACING;
 Seen onFace(V3 p) {
@@ -242,11 +101,11 @@ Film readFilm(const dl::Hnm& walk, const dl::Hnm* face, const bigview::Pack (&pa
     std::atomic<int> large{0};
     spread(f.walk.size(), [&](size_t i) {
         int n = 0;
-        f.walk[i] = sheet(walk, i, WALKS, packs, n);
+        f.walk[i] = readSheet(walk, i, WALKS, packs, n);
         large += n;
     });
     f.large = large;
-    if (face) f.face = sheet(*face, 0, FACE, packs, f.large);
+    if (face) f.face = readSheet(*face, 0, FACE, packs, f.large);
     return f;
 }
 
@@ -685,24 +544,6 @@ void Farmer::fuse() {
 // ---------------------------------------------------------------- his skin
 
 namespace {
-// Triangles on a picture w x h whose pixels are `scale` to one of the screen's: put(pixel, z, the shares of the three corners).
-template <class F> void lay(const std::vector<Seen>& p, const std::vector<uint32_t>& tri, size_t from, size_t to, float scale, int w, int h, F put) {
-    for (size_t t = from; t < to; t += 3) {
-        const Seen &a = p[tri[t]], &b = p[tri[t + 1]], &c = p[tri[t + 2]];
-        const float ax = a.x * scale, ay = a.y * scale, bx = b.x * scale, by = b.y * scale, cx = c.x * scale, cy = c.y * scale;
-        const float area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
-        if (std::fabs(area) < 1e-6f) continue;
-        const int x0 = std::max(0, int(std::floor(std::min({ax, bx, cx}) - 0.5f))), x1 = std::min(w - 1, int(std::ceil(std::max({ax, bx, cx}))));
-        const int y0 = std::max(0, int(std::floor(std::min({ay, by, cy}) - 0.5f))), y1 = std::min(h - 1, int(std::ceil(std::max({ay, by, cy}))));
-        for (int y = y0; y <= y1; y++)
-            for (int x = x0; x <= x1; x++) {
-                const float px = float(x) + 0.5f, py = float(y) + 0.5f;
-                const float kb = ((px - ax) * (cy - ay) - (cx - ax) * (py - ay)) / area, kc = ((bx - ax) * (py - ay) - (px - ax) * (by - ay)) / area, ka = 1 - kb - kc;
-                if (ka < -1e-4f || kb < -1e-4f || kc < -1e-4f) continue;
-                put(size_t(y) * size_t(w) + size_t(x), ka * a.z + kb * b.z + kc * c.z, ka, kb, kc);
-            }
-    }
-}
 constexpr int SIZE = 2048, BORDER = 6, BEST = 4;
 }  // namespace
 

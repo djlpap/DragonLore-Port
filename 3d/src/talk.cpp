@@ -3,6 +3,55 @@
 #include <cmath>
 #include <cstdio>
 
+Growls::Growls(const dl::Resources& res, const dl::World& world, int type) {
+    if (type < 1 || size_t(type) > world.typeSounds.size() || size_t(type) > world.monsterTypes.size()) return;
+    const std::string name = world.monsterTypes[size_t(type - 1)].substr(0, 4) + ".SND";
+    auto b = res.tryLoad("SD\\" + name);
+    if (!b) b = res.tryLoad(name);
+    if (!b) return;
+    try {
+        for (const dl::Bytes& v : dl::readSoundBank(*b)) {
+            sounds_.emplace_back();
+            try { sounds_.back() = dl::decodeVoc(v); } catch (const std::exception&) {}
+        }
+    } catch (const std::exception&) { sounds_.clear(); }
+    for (const auto& anim : world.typeSounds[size_t(type - 1)].anims) {
+        cues_.emplace_back();
+        for (const auto& c : anim) if (!c.sounds.empty()) cues_.back().push_back({c.frame, c.sounds[0]});
+    }
+}
+Growls::~Growls() { if (voice_) SDL_DestroyAudioStream(voice_); }
+void Growls::step(double seconds, int anim, float gain) {
+    constexpr int FRAMES = 40;                    // of each animation of his, 25 a second
+    if (anim != anim_) anim_ = anim, clock_ = 0, frame_ = -1;
+    clock_ += seconds, at_ += seconds;
+    const int frame = int(clock_ * 25) % FRAMES;
+    if (anim >= 1 && size_t(anim) <= cues_.size())
+        for (int guard = 0; frame_ != frame && guard < FRAMES; guard++) {
+            frame_ = (frame_ + 1) % FRAMES;
+            for (const auto& [at, sound] : cues_[size_t(anim - 1)]) {
+                if (at != frame_ || sound < 1 || size_t(sound) > sounds_.size() || sounds_[size_t(sound - 1)].samples.empty()) continue;
+                const dl::Pcm& p = sounds_[size_t(sound - 1)];
+                now_ = sound, at_ = 0;
+                if (voice_) SDL_DestroyAudioStream(voice_), voice_ = nullptr;
+                const SDL_AudioSpec as{SDL_AUDIO_U8, 1, p.rate};
+                if (SDL_WasInit(SDL_INIT_AUDIO) && (voice_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &as, nullptr, nullptr))) {
+                    SDL_SetAudioStreamGain(voice_, gain);
+                    SDL_PutAudioStreamData(voice_, p.samples.data(), int(p.samples.size())), SDL_FlushAudioStream(voice_), SDL_ResumeAudioStreamDevice(voice_);
+                }
+            }
+        }
+    if (voice_) SDL_SetAudioStreamGain(voice_, gain);
+    float sum = 0;
+    if (now_) {
+        const dl::Pcm& p = sounds_[size_t(now_ - 1)];
+        const size_t from = size_t(at_ * p.rate), n = size_t(p.rate / 30);
+        for (size_t i = from; i < from + n && i < p.samples.size(); i++) sum += float((p.samples[i] - 128) * (p.samples[i] - 128));
+        sum = n ? std::sqrt(sum / float(n)) / 60 : 0;
+    }
+    loud_ = std::min(1.f, sum);
+}
+
 Story::Story(const dl::Resources& res) : res_(res) {
     try { world_ = dl::World::load(res); } catch (const std::exception& e) { std::fprintf(stderr, "Nobody will talk: %s\n", e.what()), world_ = dl::World(); }
     if (const auto b = res.tryLoad("FONT.SPR"))
@@ -38,6 +87,10 @@ SDL_Surface* Story::icon(int n) const {
             }
         return out;
     } catch (const std::exception&) { return nullptr; }
+}
+
+std::unique_ptr<Growls> Story::growls(int location) const {
+    return std::make_unique<Growls>(res_, world_, location >= 1 && size_t(location) <= world_.monsters.size() ? world_.monsterType(location) : 0);
 }
 
 void Story::begin(int location) {

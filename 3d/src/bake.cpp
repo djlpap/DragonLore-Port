@@ -163,13 +163,13 @@ void fill(std::vector<Texel>& t, int w, int h) {
 struct Kind { float along, across; V3 dark; };
 constexpr Kind KIND[STUFFS] = {{0, 0, {}}, {24, 20, {16, 6.5f, 4}}, {16, 11, {16, 6.5f, 4}}, {44, 13, {15, 9, 5}}, {30, 13, {15, 7, 4}}, {24, 24, {16, 13.5f, 9}},
                                {34, 34, {15, 12, 7.5f}}, {40, 40, {14, 12, 8}}, {0, 0, {}}, {0, 0, {}},
-                               {60, 44, {9, 7, 4}}, {60, 60, {9, 8, 4}}, {90, 90, {1, 1, 1}}, {60, 44, {9, 7, 4}}, {34, 34, {8, 7.5f, 5.5f}}, {20, 20, {9, 8, 4}}, {0, 0, {}}};   // (none of clay, iron and cloth: they are smooth)
+                               {60, 44, {9, 7, 4}}, {60, 60, {9, 8, 4}}, {90, 90, {1, 1, 1}}, {60, 44, {9, 7, 4}}, {34, 34, {8, 7.5f, 5.5f}}, {20, 20, {9, 8, 4}}, {0, 0, {}}, {50, 44, {8, 9, 7.5f}}, {0, 0, {}}, {50, 50, {10, 7, 4}}};   // (none of clay, iron, cloth and whitened wood: they are smooth)
 
 // Whether a view's colour can be this stuff's own (0 to 255).
 bool own(Stuff s, V3 c) {
     const float r = std::max(c.x, 1.f), g = c.y / r, b = c.z / std::max(c.y, 1.f);
     if (s == kGrass && r < 26 && c.y < 30) return false;            // (it has no black: shadows before it)
-    if (r < 14 && c.y < 14) return s != kClay;                      // too dark to say
+    if (r < 14 && c.y < 14) return s != kClay && s != kLime && s != kLimeWood;       // too dark to say
     const bool green = c.y > c.x * 1.03f;
     switch (s) {
     case kPlaster: return !green && g > 0.68f && b < 0.92f;
@@ -179,6 +179,8 @@ bool own(Stuff s, V3 c) {
     case kClay: return !green && r > 60 && g > 0.70f && b < 0.86f;
     case kStone: return r < 48 ? !(g > 1.08f && b < 0.6f) : c.y <= c.x * 1.05f && g > 0.68f && b < 0.96f && b > 0.44f && r < 165;   // (its joints are of any dark colour)
     case kThatch: case kReed: return b < (r > 60 ? 0.62f : 0.80f) && g > 0.72f && r < 200;
+    case kLime: case kLimeWood: return g > 1.035f && g < 1.30f && b > 0.62f && b < 0.98f;           // (white wash in a green light; its holes are dark)
+    case kStraw: return g < 0.92f && g > 0.55f && b > 0.40f && r < 200;
     case kDryStone: return g > (r < 40 ? 0.70f : 0.72f) && b < (r < 45 ? 1.05f : 0.90f);
     case kCloth: return !green && g < 0.74f;
     case kEarth: return g > 0.82f && b > 0.52f;
@@ -446,26 +448,46 @@ std::vector<Texel> backdrop(const Room& room, const Patch& p, const std::vector<
     const V3 a = p.v.front().p, b = p.v.back().p;   // the seam at its top, and at its foot
     const V3 mid = p.plain;
     const float from = std::atan2(a.x - mid.x, a.z - mid.z), R = std::sqrt((a.x - mid.x) * (a.x - mid.x) + (a.z - mid.z) * (a.z - mid.z));
+    const bool behind = room.mountains && p.name == "hills";   // behind near mountains: only what is seen over them
     std::vector<std::vector<Texel>> spot;
     std::vector<size_t> first;   // each spot's first view
     for (size_t s = 0; s < shots.size(); s++)
         if (!s || length(shots[s].camera.eye - shots[s - 1].camera.eye) > 1) first.push_back(s), spot.emplace_back(size_t(w) * h);
     spread(first.size(), [&](size_t f) {
+    // How high near mountains stand from here in each direction, and how far off.
+    constexpr int ROUND = 1440;
+    std::vector<std::array<float, 2>> over(behind ? size_t(ROUND) : 0, {-1.f, 1e9f});
+    const V3 here = shots[first[f]].camera.eye;
+    auto direction = [](float x, float z) { return size_t(std::atan2(x, z) / 6.2831853f * ROUND + ROUND * 2) % ROUND; };
+    for (int k = 0; k < ROUND * 8 && behind; k++) {
+        const float A = 6.2831853f * float(k) / (ROUND * 8), up = room.skyline(A) + 30, far = room.mountains(A, up), x = mid.x + far * std::sin(A) - here.x, z = mid.z + far * std::cos(A) - here.z, d = std::sqrt(x * x + z * z);
+        auto& o = over[direction(x, z)];
+        o = {std::max(o[0], up / d), std::min(o[1], d)};
+    }
     for (size_t s = first[f]; s < (f + 1 < first.size() ? first[f + 1] : shots.size()); s++) {
         std::vector<Texel>& t = spot[f];
         for (int i = 0; i < w; i++) {
             const float A = from + 6.2831853f * float(i) / float(w - 1);
             for (int j = 0; j < h; j++) {
                 float x, y, z;
-                const float up = a.y + (b.y - a.y) * float(j) / float(h - 1), far = room.mountains ? room.mountains(A, up) : R;
-                if (!shots[s].camera.see({mid.x + far * std::sin(A), up, mid.z + far * std::cos(A)}, x, y, z)) continue;
+                const float up = a.y + (b.y - a.y) * float(j) / float(h - 1), far = room.mountains && !behind ? room.mountains(A, up) : R;
+                const V3 there{mid.x + far * std::sin(A), up, mid.z + far * std::cos(A)};
+                if (!shots[s].camera.see(there, x, y, z)) continue;
+                float least = room.mountains ? z * 0.97f - 40 : z * 0.5f;
+                if (behind) {
+                    const V3 d = there - here;
+                    const float L = std::sqrt(d.x * d.x + d.z * d.z);
+                    const auto& o = over[direction(d.x, d.z)];
+                    if (up / L < o[0]) continue;
+                    least = z / L * o[1] * 0.9f - 60;
+                }
                 float rim = std::min({x, 320 - x, y, 200 - y});
                 if (rim >= 1 && !treed.empty() && treed[s][size_t(y * float(VH) / 200) * size_t(VW) + size_t(x * float(VW) / 320)] < z) rim = std::max(1.f, rim * 0.01f);   // (a tree is there: only if nothing else shows it)
                 Texel& q = t[size_t(j) * w + i];
                 if (rim < 1 || rim <= q.w) continue;
-                if (nearest[s][size_t(std::min(DH - 1, int(y * float(DH) / 200))) * DW + size_t(std::min(DW - 1, int(x * float(DW) / 320)))] < (room.mountains ? z * 0.97f - 40 : z * 0.5f)) continue;
+                if (nearest[s][size_t(std::min(DH - 1, int(y * float(DH) / 200))) * DW + size_t(std::min(DW - 1, int(x * float(DW) / 320)))] < least) continue;
                 const V3 c = sample(shots[s].picture, x, y);
-                if (c.z < 0.74f * c.y && c.x < 120) continue;   // (a branch, or leaves)
+                if ((c.z < 0.74f * c.y && c.x < 120) || (room.mountains && c.y < 0.84f * c.x)) continue;   // (a branch, or leaves, or a fence)
                 q = {c.x, c.y, c.z, rim};
             }
         }
@@ -542,6 +564,61 @@ std::vector<Texel> backdrop(const Room& room, const Patch& p, const std::vector<
         }
     }
     for (Texel& o : out) if (o.w > 0) o.r /= o.w, o.g /= o.w, o.b /= o.w, o.w = 1;
+    if (behind) {     // specks much darker than all round them are what stood before the sky there
+        std::vector<Texel> round(out.size());
+        for (size_t i = 0; i < out.size(); i++) if (out[i].w > 0) round[i] = {out[i].r + out[i].g + out[i].b, 0, 0, 1};
+        round = blur(round, w, h, 30, 12);
+        std::vector<Texel> bad(out.size());
+        for (size_t i = 0; i < out.size(); i++) bad[i].w = out[i].w > 0 && (out[i].r + out[i].g + out[i].b) * round[i].w < 0.80f * round[i].r;
+        bad = blur(bad, w, h, 3, 3);
+        for (size_t i = 0; i < out.size(); i++) if (bad[i].w > 0.02f) out[i] = {};
+    }
+    return out;
+}
+// Where near mountains end and what is behind them begins, for each column of their ring: the sharpest edge near the
+// height the place gives for it, going on from column to column. As the alpha: 255 on them, 0 over them.
+std::vector<uint8_t> crest(const Room& room, const Patch& p, std::vector<Texel>& t) {
+    const int w = p.pw, h = p.ph;
+    const V3 a = p.v.front().p, b = p.v.back().p;
+    const float from = std::atan2(a.x - p.plain.x, a.z - p.plain.z), each = (a.y - b.y) / float(h - 1);
+    const int half = int(120 / each), rows = 2 * half + 1, steep = 9;
+    auto top = [&](int i) { return int((a.y - room.skyline(from + 6.2831853f * float(i) / float(w - 1)) + 15) / each) - half; };
+    std::vector<std::vector<int8_t>> came(static_cast<size_t>(w), std::vector<int8_t>(static_cast<size_t>(rows)));
+    std::vector<float> cost(static_cast<size_t>(rows), 0.f), next(cost);
+    int was = top(0);
+    std::vector<int> first(static_cast<size_t>(w));
+    for (int i = 0; i < w; i++) {
+        const int y0 = first[size_t(i)] = top(i);
+        for (int k = 0; k < rows; k++) {
+            V3 up, low;
+            float wrong = 0;     // rock over it, or what is no rock under it: that is greenish, the hills and the sky aren't
+            auto rock = [](const Texel& c) { return c.b < 0.93f * c.g && c.g > 0.95f * c.r && c.g < 150; };
+            for (int n = 2; n <= 26; n += 4) wrong += float(rock(t[size_t(std::clamp(y0 + k - n, 0, h - 1)) * w + i])) + float(!rock(t[size_t(std::clamp(y0 + k + n, 0, h - 1)) * w + i]));
+            for (int n = 1; n <= 5; n++) {
+                const Texel &q = t[size_t(std::clamp(y0 + k - n, 0, h - 1)) * w + i], &o = t[size_t(std::clamp(y0 + k + n - 1, 0, h - 1)) * w + i];
+                up = up + V3{q.r, q.g, q.b} * 0.2f, low = low + V3{o.r, o.g, o.b} * 0.2f;
+            }
+            const float own_ = 24 - std::min(40.f, length(up - low)) + 9 * wrong + 14 * std::fabs(float(k - half)) / float(half);
+            float least = 1e18f;
+            int by = 0;
+            for (int d = -steep; d <= steep; d++) {
+                const int q = k + y0 + d - was;
+                if (q < 0 || q >= rows) continue;
+                if (const float c = cost[size_t(q)] + 2.2f * float(std::abs(d)); c < least) least = c, by = d;
+            }
+            if (least > 1e17f) least = *std::min_element(cost.begin(), cost.end()) + 60, by = 0;
+            next[size_t(k)] = least + own_, came[size_t(i)][size_t(k)] = int8_t(by);
+        }
+        cost.swap(next), was = y0;
+    }
+    std::vector<uint8_t> out(t.size(), 255);
+    int y = first.back() + int(std::min_element(cost.begin(), cost.end()) - cost.begin());
+    for (int i = w - 1; i >= 0; i--) {
+        const int k = std::clamp(y - first[size_t(i)], 0, rows - 1), edge = std::clamp(first[size_t(i)] + k + 1, 0, h - 1);
+        const Texel under = t[size_t(std::min(h - 1, edge + 1)) * w + i];
+        for (int j = 0; j < edge; j++) out[size_t(j) * w + i] = uint8_t(j == edge - 1 ? 90 : 0), t[size_t(j) * w + i] = under;   // (no rim of the sky's colour)
+        y = first[size_t(i)] + k + came[size_t(i)][size_t(k)];
+    }
     return out;
 }
 }  // namespace
@@ -726,7 +803,7 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, const std::vector<S
                         if (c.x < 70 && p.material == kGround && (behind || far > 700) && !grassy(p, i, j)) continue;   // (leaves or rails before the path)
                         if (p.strict && (!own(p.stuff, c) || (small < 1 && p.material == kGround && ((c.y < c.x * 0.86f && c.x > 16) || (far > 600 && c.x < 64 && c.y < c.x * 1.02f))))) { refused += w; continue; }
                         // (a view's pixel drawn out over many units shows nothing any more)
-                        const float clear = std::clamp((shots[s].camera.lens.fx / far * slant - 0.07f * finer) / (0.08f * finer), 0.f, 1.f) * (p.robust && p.solid ? std::clamp((slant - (p.stuff == kStone ? 0.32f : 0.2f)) / 0.2f, 0.f, 1.f) : 1.f);   // (nor one from far aside)
+                        const float clear = std::clamp((shots[s].camera.lens.fx / far * slant - 0.07f * finer) / (0.08f * finer), 0.f, 1.f) * (p.robust && p.solid ? std::clamp((slant - (p.stuff == kStone || p.stuff == kLime || p.stuff == kLimeWood ? 0.32f : 0.2f)) / 0.2f, 0.f, 1.f) : 1.f);   // (nor one from far aside)
                         if (p.robust) { votes.push_back({c, w, behind ? 0 : clear}); continue; }
                         sharp = std::max(sharp, clear);
                         o.r += c.x * w, o.g += c.y * w, o.b += c.z * w, o.w += w;
@@ -845,6 +922,8 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, const std::vector<S
         } else {
             weave(t, was, p, from[p.stuff], small);
         }
+        std::vector<uint8_t> cut;
+        if (p.material == kFar && room.skyline && p.name == "mountains") cut = crest(room, p, t);
         // Out of doors: where grass grows.
         auto green = [&](int x, int y) {
             const Texel& q = t[size_t(y) * p.pw + x];
@@ -884,7 +963,7 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, const std::vector<S
                 if (X < 0 || Y < 0 || X >= size || Y >= size) continue;
                 size_t n = size_t(std::clamp(j, 0, p.ph - 1)) * p.pw + size_t(std::clamp(i, 0, p.pw - 1));
                 const Texel& q = t[n];
-                out.px[size_t(Y) * size + X] = byte(p.material == kGround ? green(std::clamp(i, 0, p.pw - 1), std::clamp(j, 0, p.ph - 1)) : about(std::clamp(i, 0, p.pw - 1), std::clamp(j, 0, p.ph - 1))) << 24 | byte(q.b) << 16 | byte(q.g) << 8 | byte(q.r);
+                out.px[size_t(Y) * size + X] = byte(!cut.empty() ? float(cut[n]) : p.material == kGround ? green(std::clamp(i, 0, p.pw - 1), std::clamp(j, 0, p.ph - 1)) : about(std::clamp(i, 0, p.pw - 1), std::clamp(j, 0, p.ph - 1))) << 24 | byte(q.b) << 16 | byte(q.g) << 8 | byte(q.r);
             }
         done += area(order[k]);
         if (progress) {

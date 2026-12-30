@@ -31,18 +31,7 @@ constexpr float FAR[30][5] = {
     {4900, 4900, 4900, 4900, 4900}, {2932, 3007, 3209, 3437, 4060}, {2195, 2271, 3475, 3785, 3950}, {2348, 3326, 3536, 3765, 3950}, {2378, 2586, 3053, 3254, 3446}, {2448, 2854, 3429, 3577, 3750},
     {2722, 2882, 3346, 3476, 4026}, {2678, 2736, 3396, 3543, 3645}, {3159, 3212, 3422, 3530, 3701}, {3211, 3326, 3590, 3953, 3993}, {3182, 3256, 3425, 3569, 3772}, {3313, 3407, 3656, 3857, 4000},
     {4000, 4040, 4076, 4185, 4314}};
-float mountains(float angle, float y) {
-    float a = std::fmod(angle / (2 * PI) * 30 + 60, 30.f);
-    const int i = int(a) % 30;
-    a -= std::floor(a);
-    int k = 0;
-    while (k < 3 && y > UP[k + 1]) k++;
-    const float t = std::clamp((y - UP[k]) / (UP[k + 1] - UP[k]), 0.f, 1.2f);
-    auto at = [&](int n) { return FAR[n % 30][k] + (FAR[n % 30][k + 1] - FAR[n % 30][k]) * t; };
-    // (a smooth line through the four round about)
-    const float p0 = at(i + 29), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
-    return std::clamp(p1 + 0.5f * a * (p2 - p0 + a * (2 * p0 - 5 * p1 + 4 * p2 - p3 + a * (3 * (p1 - p2) + p3 - p0))), std::min(p1, p2) - 60, std::max(p1, p2) + 60);
-}
+float mountains(float angle, float y) { return offAt(UP, FAR, angle, y); }
 
 // How high they are, every 3 degrees.
 constexpr float HIGH[120] = {
@@ -50,12 +39,7 @@ constexpr float HIGH[120] = {
     400, 600, 800, 850, 850, 850, 850, 800, 850, 1200, 1516, 1441, 1272, 800, 784, 765, 822, 935, 1028, 1159, 1028, 859, 840, 800, 784, 784, 784, 652, 596, 578,
     604, 600, 700, 850, 850, 850, 850, 800, 700, 650, 634, 717, 702, 822, 985, 803, 878, 890, 953, 916, 830, 777, 788, 882, 1013, 983, 900, 830, 863, 863,
     912, 912, 1025, 1050, 1126, 1088, 1040, 1060, 1030, 1163, 1182, 1150, 1163, 1182, 1088, 830, 800, 1013, 1171, 1110, 919, 807, 770, 713, 638, 695, 882, 1130, 1150, 1085};
-float skyline(float angle) {
-    float a = std::fmod(angle / (2 * PI) * 120 + 240, 120.f);
-    const int i = int(a) % 120;
-    a -= std::floor(a);
-    return HIGH[i] + (HIGH[(i + 1) % 120] - HIGH[i]) * a + 15;
-}
+float skyline(float angle) { return highAt(HIGH, angle); }
 
 float fromRoad(float x, float z) {
     float least = 1e18f;
@@ -223,7 +207,7 @@ Room kennel() {
     r.mountains = mountains, r.skyline = skyline;
     r.grows = [shore = m.lay.shore](float x, float z) { return fromRoad(x, z) > 128 && inside(shore, x, z) < -22; };
     r.start = {-930, 0, -4500}, r.startYaw = -4, r.startPitch = 2;
-    r.doors = {{-2000, -5230, 400, -5120, {0, 0, -1}, "farm", 300, 110, 181}, {3200, -3480, 3303, -3203, {1, 0, 0}, "", 0, 0, 0, "The pasture beyond this gate isn't built yet."}};
+    r.doors = {{-2000, -5230, 400, -5120, {0, 0, -1}, "farm", 300, 110, 181}, {3200, -3480, 3303, -3203, {1, 0, 0}, "pasture", -1810, -1290, 58}};
     r.round = {{-930, 0, -4500}, {-1040, 0, -3400}, {-600, 0, -3230}, {141, 0, -3150}, {141, 0, -2800}, {-900, 0, -2300}, {-500, 0, -1600}, {330, 0, -1290}, {-250, 0, -1150}, {1000, 0, -1800}, {1000, 0, -2650}, {141, 0, -2800},
                {141, 0, -3150}, {1900, 0, -3270}, {3150, 0, -3350}, {2300, 0, -3000}, {1900, 0, -2000}, {800, 0, -700}, {-500, 0, -300}, {-1700, 0, -1500}, {-1900, 0, -2300}};
 

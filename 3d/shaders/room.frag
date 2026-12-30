@@ -4,9 +4,9 @@
 #define SHADOWS
 #include "scene.glsl"
 layout(set = 2, binding = 0) uniform sampler2D paint;   // the views' pictures; a: how light it is painted round about
-layout(location = 0) in vec3 at;
-layout(location = 1) in vec3 normal;
-layout(location = 2) in vec2 uv;
+layout(location = 0) centroid in vec3 at;
+layout(location = 1) centroid in vec3 normal;
+layout(location = 2) centroid in vec2 uv;
 layout(location = 3) in flat int material;
 layout(location = 0) out vec4 colour;
 

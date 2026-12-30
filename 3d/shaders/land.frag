@@ -5,11 +5,11 @@
 layout(set = 2, binding = 0) uniform sampler2D paint;
 #include "sunlight.glsl"
 layout(set = 2, binding = 5) uniform sampler2D mirror;   // the scene as the pond shows it
-layout(location = 0) in vec3 at;
-layout(location = 1) in vec3 normal;
-layout(location = 2) in vec2 uv;
+layout(location = 0) centroid in vec3 at;
+layout(location = 1) centroid in vec3 normal;
+layout(location = 2) centroid in vec2 uv;
 layout(location = 3) in flat int material;
-layout(location = 4) in float sway;
+layout(location = 4) centroid in float sway;
 layout(location = 0) out vec4 colour;
 
 vec2 Slope(vec2 p, float k) {   // of a noise, for bumps
@@ -26,8 +26,10 @@ void main() {
     float shade = length(normal);                                                                            // (its length: how dark the thing is)
     if (material == 11) { colour = vec4(Sky(at - eye.xyz), 1.0); return; }                                   // the sky
     if (material == 10) {                                                                                     // the mountains
-        vec3 c = texture(paint, uv).rgb;
-        float up_ = max(smoothstep(light[3].z, light[3].w, at.y), smoothstep(0.0, 0.98, sway));
+        vec4 p = texture(paint, uv);
+        if (sway > 0.98 && p.a < 0.5) discard;                                                                // (over near ones: what is behind them)
+        vec3 c = p.rgb;
+        float up_ = sway > 0.98 ? 0.0 : max(smoothstep(light[3].z, light[3].w, at.y), smoothstep(0.0, 0.98, sway));
         colour = vec4(mix(c * (1.0 + 0.12 * fresh), Sky(at - eye.xyz), up_), 1.0);
         return;
     }

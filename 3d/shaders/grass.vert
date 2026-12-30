@@ -4,10 +4,10 @@
 #include "land.glsl"
 // Grass about the camera: blades of the ground's own colour at their place, made here; there is no model of them.
 layout(set = 0, binding = 0) uniform sampler2D paint;
-layout(location = 0) out vec3 at;
-layout(location = 1) out vec3 normal;
-layout(location = 2) out vec3 tint;
-layout(location = 3) out float up_;
+layout(location = 0) centroid out vec3 at;
+layout(location = 1) centroid out vec3 normal;
+layout(location = 2) centroid out vec3 tint;
+layout(location = 3) centroid out float up_;
 const int SIDE = 176, BLADES = 4;        // as in gpu.cpp
 const float CELL = 8.5;
 const int CORNER[15] = int[15](0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6);   // seven points, two on a level but the tip

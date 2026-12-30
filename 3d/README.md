@@ -1,11 +1,11 @@
-# The farm, the cabin, the kennel and the tavern in 3D
+# The farm, the cabin, the kennel, the pasture and the tavern in 3D
 
-A trial: places of Dragon Lore to walk about in freely: the farm where the game begins, the cabin on it, the kennel down the road, and the tavern. It is a
+A trial: places of Dragon Lore to walk about in freely: the farm where the game begins, the cabin on it, the kennel down the road, the pasture beside that, and the tavern. It is a
 program of its own, beside the port, and changes nothing in it.
 
-The game shows a place as pictures from fixed spots, eight ways to look from each: 24 of the tavern, 176 of the farm, 16 of the cabin, 160 of the kennel.
+The game shows a place as pictures from fixed spots, eight ways to look from each: 24 of the tavern, 176 of the farm, 16 of the cabin, 160 of the kennel, 184 of the pasture.
 They were rendered with one exact camera, so a place's shape can be measured from them. `src/farm.cpp`,
-`src/cabin.cpp`, `src/kennel.cpp` and `src/tavern.cpp` are those shapes. The pictures are laid back on to them when the program starts, from **your own
+`src/cabin.cpp`, `src/kennel.cpp`, `src/pasture.cpp` and `src/tavern.cpp` are those shapes. The pictures are laid back on to them when the program starts, from **your own
 game's files**; there are none in here.
 
 ## Running it
@@ -17,8 +17,8 @@ folder:
 ./lore3d /path/to/game
 ```
 
-On Windows it also looks at the CD drives. A folder with just `CAB1.KFG` (the farm and the cabin), `NICH.KFG` (the kennel) or `OBRG.KFG` (the tavern) is enough. If `UPSCALED2.DAT` or
-`UPSCALED.DAT` is there too ([AI upscaled views](../README.md#ai-upscaled-views)), it takes those sharper pictures. It begins at the farm; `--place tavern`, `--place cabin` or `--place kennel` begins there.
+On Windows it also looks at the CD drives. A folder with just `CAB1.KFG` (the farm and the cabin), `NICH.KFG` (the kennel), `PAT1.KFG` (the pasture) or `OBRG.KFG` (the tavern) is enough. If `UPSCALED2.DAT` or
+`UPSCALED.DAT` is there too ([AI upscaled views](../README.md#ai-upscaled-views)), it takes those sharper pictures. It begins at the farm; `--place tavern`, `cabin`, `kennel` or `pasture` begins there.
 The farmer stands in front of his house if `MO\FARM0001.HNM` is there (and `LP\FARM0001.LIP`, for his face); without them the farm is empty.
 `UPPEOPLE.DAT`, his pictures upscaled, makes his skin sharper: `python3 upscale.py --only FARM0001`, some minutes.
 
@@ -27,29 +27,34 @@ Walk up to him and press E to hear what he has to say, in the game's words and a
 mouth moves with it. Without the voices there are only the words.
 Walk into the cabin's door to go in, and into it again to come out. The farm's gate, behind you when you start, leads to the kennel, and its road back.
 
-### The bowl
+### The bone, the dog and the bowl
 
-The farmer wants a bowl, and his cabin is locked until he has it. It lies by the kennel's shed: go up to it, press E, and
-you carry it (the game's picture of it is shown at the bottom right if `CURSOR.BIN` is there). Give it to him the same way as you talk to him. The game's own script
-decides what he says and unlocks the door; then he wants his cow, which isn't here yet. If `NICH.KFG` or the files for talking are missing, the cabin is open from the start.
-What you have done is not saved: it begins anew with the program. Keys 1 to 4 go anywhere, locked or not.
+The farmer wants a bowl, and his cabin is locked until he has it. It lies by the kennel's shed, and a dog stands in the gate to that. He
+growls, and lets nobody by. In the pasture, through the kennel's other gate, a bone lies in the white shelter: go up to it, press E, and you carry it
+(the game's picture of it is shown at the bottom right if `CURSOR.BIN` is there). Give it to the dog with E, and he walks off to the shed;
+stay out of his way, he waits for you to move. Then take the bowl, and give it to the farmer the same way as you talk to him. The game's own script
+decides what happens; then the farmer wants his cow, which isn't here yet.
+
+The dog is there if `MO\DOGI0001.HNM` is, and growls with `SD\DOGI.SND`. If `PAT1.KFG` or the files for talking are missing, he lets you by; if `NICH.KFG` or
+those are, the cabin is open from the start.
+What you have done is not saved: it begins anew with the program. Keys 1 to 5 go anywhere, locked or not.
 
 | | |
 |---|---|
 | Mouse (click to catch it, Esc lets it go) | look |
 | W A S D or the arrows | walk; with Shift, run |
 | Wheel | zoom |
-| E, Space or a click; a tap; a controller's X | near the farmer: talk to him, or give him the bowl. Again: his next words, or no more. Near the bowl: take it |
+| E, Space or a click; a tap; a controller's X | near the farmer: talk to him, or give him the bowl. Again: his next words, or no more. Near the bone or the bowl: take it. Near the dog: give him the bone |
 | Tab, held | the game's own picture from the nearest spot, to compare |
 | L | new light, or as the game painted it |
-| 1, 2, 3, 4 | to the farm, to the tavern, to the cabin, to the kennel |
+| 1, 2, 3, 4, 5 | to the farm, to the tavern, to the cabin, to the kennel, to the pasture |
 | F | the hearth's fire, in the tavern and the cabin |
 | X | shadows on or off (off is quicker on a slow graphics card) |
 | F11, H, Esc | full screen, help, quit |
 
 The first time, a place is painted from your pictures: some seconds, for the farm perhaps half a minute. The painting
-is then kept beside the program, in `farm.painted`, `cabin.painted`, `kennel.painted` and `tavern.painted` (about 40 MB each), and from then on
-it opens in about a second. The farmer is kept too, in `farmer.painted` (about 12 MB). Nothing is written anywhere else. If the program's folder can't be written to, it paints each time.
+is then kept beside the program, in `farm.painted`, `cabin.painted`, `kennel.painted`, `pasture.painted` and `tavern.painted` (40 to 70 MB each), and from then on
+it opens in about a second. The farmer is kept too, in `farmer.painted` (about 12 MB), and the dog in `dog.painted` (about 38 MB). Nothing is written anywhere else. If the program's folder can't be written to, it paints each time.
 
 It is painted again by itself if the pictures change (say, once you have upscaled them), if a newer version of the program
 paints differently, or if the file is damaged; and with `--again`. The files can be deleted at any time. They are made of the
@@ -80,7 +85,8 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
   990,000 triangles.
 - `kennel.cpp`: the shed, board by board, the fences, the two gates, the road, the pond, and how far off and how high the mountains
   are all round (about 590,000 triangles).
-- `outdoor.h`: what the farm and the kennel share: ground, trees, plants, water and mountains.
+- `pasture.cpp`: the white shelter with its roof of straw, the bed and the bone in it, the fences, trees and mountains (about 670,000 triangles).
+- `outdoor.h`: what the farm, the kennel and the pasture share: ground, trees, plants, water and mountains.
 - `cabin.cpp`: the same house inside, in the farm's own places, with what stands in it (about 290,000 triangles).
 - `tavern.cpp`: the room's walls, timbers, roof, tables and so on, in patches (about 500,000 triangles, far more than
   the original's); where the candles are, and what one bumps into.
@@ -89,6 +95,10 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
 - `farmer.cpp`: the farmer. The game has him as 136 pictures of walking, from eight sides, and one of his face close to. How his
   bones move and where the camera stood were measured from those, and are numbers in the program. On your computer his body is then
   cut out of all the outlines, his arms, neck and feet are run together into one skin (about 316,000 triangles), and it is painted from the pictures.
+- `dog.cpp`: the dog. The game has him as 320 pictures of walking, from eight sides; his bones and how they move were measured from those as the farmer's
+  were. His body is one skin, cut out of the outlines on your computer, with teeth, tongue, eyes and claws, and some 60,000
+  tufts of hair that take their colour from the pictures. Also how he guards the gate, and walks off.
+- `sheet.cpp`: a figure's pictures, sorted by side and step, for both of them.
 - `views.cpp`: the pictures, read with the port's own code, and the camera of each.
 - `bake.cpp`: finds which pictures see each spot of each patch, and takes the sharpest. What none sees well is
   made of pieces of the same stuff that a picture does show (table wood, timber, rubble, paving, plaster), following its
@@ -116,13 +126,14 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
 - The farm needs up to 3 GB of memory while it is being painted (2 GB without upscaled pictures), the kennel nearly 4 GB, and probably more with
   upscaled pictures. That is only the first time.
 - It takes about 200 MB of the graphics card's memory.
-- The farmer only stands and carves, strolls a few steps when nobody is near, looks at whoever comes, and talks. The bowl is the only thing to find and carry yet, and
+- The farmer only stands and carves, strolls a few steps when nobody is near, looks at whoever comes, and talks. The bone and the bowl are the only things to find and carry yet, and
   he doesn't walk off to put it away, as he does in the game: a line of words says so.
   His neck is longer than in the game's pictures, where his beard lies on his chest. The stick he carves, the top of his head and what his arms
   always cover are guesses.
-- The kennel's dog and bone aren't there yet, nor the pasture beyond its second gate. The place between the farm's gate and the kennel, with
+- In the game the dog also paces a step or two in the gate. His face is from pictures in which it is 40 dots wide, so close to he is a little blurred. He doesn't bite.
+- The place between the farm's gate and the kennel, with
   its fork in the road, is left out: one leads straight to the other. The bowl's far side is a guess.
 - Nobody else is in, and the tavern's door doesn't open.
 
 For tests: `--shot FILE.bmp [--size W,H] [--at X,Z,YAW,PITCH] [--view N] [--old]` draws one picture without a
-window, and `--walk` checks the way round the place. `--place farm|tavern|cabin|kennel` says which.
+window, and `--walk` checks the way round the place. `--place farm|tavern|cabin|kennel|pasture` says which.

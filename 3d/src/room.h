@@ -12,7 +12,7 @@
 #include <vector>
 
 // What a thing is made of: what no view shows of it is made of pieces of the same stuff.
-enum Stuff : uint8_t { kNone, kWood, kEdge, kTimber, kBoard, kPlaster, kRubble, kPaving, kClay, kIron, kStone, kThatch, kGrass, kDryStone, kEarth, kReed, kCloth, STUFFS };
+enum Stuff : uint8_t { kNone, kWood, kEdge, kTimber, kBoard, kPlaster, kRubble, kPaving, kClay, kIron, kStone, kThatch, kGrass, kDryStone, kEarth, kReed, kCloth, kLime, kLimeWood, kStraw, STUFFS };
 enum Material : uint8_t { kPainted, kGlass, kWax, kFlame, kSky,
     // out of doors:
     kGround, kWater, kBark, kBlade, kLeaf, kFar, kDome, kBody };
@@ -103,4 +103,5 @@ void relieve(Room& room, const struct Atlas& atlas);
 Room tavern();   // OBRG.KFG
 Room farm();     // CAB1.KFG
 Room cabin();    // the house on the farm, inside: CAB1.KFG too
-Room kennel();   // the shed south of the farm, and its pasture: NICH.KFG
+Room kennel();   // the shed south of the farm, with its bowl: NICH.KFG
+Room pasture();  // the meadow east of it, where the bone lies: PAT1.KFG

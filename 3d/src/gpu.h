@@ -22,8 +22,8 @@ public:
     // window may be null: then only shot() has the picture. Throws std::runtime_error with what is wrong.
     Gpu(SDL_Window* window, const Room& room, const Atlas& atlas);
     ~Gpu();
-    // Out of doors: the farmer, to be drawn wherever his points are now; none: he isn't there. f must stay.
-    void figure(const Farmer& f);
+    // Out of doors: the farmer or the dog, to be drawn wherever his points are now; none: he isn't there. places must stay.
+    void figure(const std::vector<Farmer::Place>& places, const std::vector<uint32_t>& tri, const Atlas& atlas);
     void stand(const std::vector<Farmer::Point>& points, V3 at);
     void mouth(const Farmer::Mouth& m, int n);             // the farmer's: the n-th
     void caption(const SDL_Surface* s);                    // drawn in the middle, at the bottom; null: none

@@ -7,7 +7,26 @@
 #include "world.h"
 #include <SDL3/SDL.h>
 #include <deque>
+#include <memory>
 #include <string>
+
+// What an animal is heard to do: the sounds that the game plays with what it does (SD\*.SND).
+class Growls {
+public:
+    Growls(const dl::Resources& res, const dl::World& world, int type);
+    ~Growls();
+    // anim: which of its animations it is in, 0: it is quiet; gain: how loud it is from here.
+    void step(double seconds, int anim, float gain);
+    float loud() const { return loud_; }          // now, 0 to 1
+
+private:
+    std::vector<dl::Pcm> sounds_;
+    std::vector<std::vector<std::pair<int, int>>> cues_;     // of each animation: the frame, the sound
+    double clock_ = 0, at_ = 0;                   // since its animation began, and since the sound did
+    int anim_ = 0, frame_ = -1, now_ = 0;
+    float loud_ = 0;
+    SDL_AudioStream* voice_ = nullptr;
+};
 
 // What has happened so far. It goes with the player from place to place.
 class Story {
@@ -25,6 +44,7 @@ public:
     int held() const { return world_.held; }          // what one carries; 0: nothing
     SDL_Surface* icon(int n) const;       // the game's small picture of it; null: there is none. The caller destroys it
     bool locked(int location, int door) const;
+    std::unique_ptr<Growls> growls(int location) const;       // of whoever is there
     bool talking() const { return !lines_.empty(); }
 
     void step(double seconds, float gain);    // gain: how loud he is from here

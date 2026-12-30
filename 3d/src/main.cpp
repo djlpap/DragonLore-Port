@@ -9,6 +9,7 @@
 //                                (--view -1: all of the game's views, FILE1.bmp and so on; the same with more than one --at)
 //   --walk                       walks round the place by itself, and says whether it got stuck
 #include "cache.h"
+#include "dog.h"
 #include "farmer.h"
 #include "talk.h"
 #include "gpu.h"
@@ -28,13 +29,18 @@ namespace {
 constexpr float PI = 3.14159265f;
 
 struct Place { const char *name, *title, *file; Room (*build)(); };
-constexpr Place PLACES[] = {{"farm", "the farm", "CAB1", farm}, {"tavern", "the tavern", "OBRG", tavern}, {"cabin", "the cabin", "CAB1", cabin}, {"kennel", "the kennel", "NICH", kennel}};
-constexpr int MANY = 4;
+constexpr Place PLACES[] = {{"farm", "the farm", "CAB1", farm}, {"tavern", "the tavern", "OBRG", tavern}, {"cabin", "the cabin", "CAB1", cabin}, {"kennel", "the kennel", "NICH", kennel}, {"pasture", "the pasture", "PAT1", pasture}};
+constexpr int MANY = 5, KENNEL = 3, PASTURE = 4;
 // Where the farmer stands, as the game has it, and where he goes now and then.
 constexpr V3 HIS_PLACE{-107, 0, -996}, HIS_OTHER{-268, 0, -905};
 constexpr float HE_LOOKS = PI / 4;
 constexpr int HIS_FARM = 54, HIS_DOOR = 2;       // the place's number in the game, and that of his cabin's door there
-constexpr int BOWL = 21;
+constexpr int BONE = 20, BOWL = 21;
+// The dog waits in the kennel's inner gate; when he has his bone he goes to the barn.
+constexpr V3 DOG_PLACE{147.8f, 0, -2943}, DOG_GOES{147.8f, 0, -1149};
+constexpr float DOG_LOOKS = PI;
+constexpr int KENNEL_IS = 66, INNER_GATE = 3;    // the place's number in the game, and that of the gate there
+constexpr int WALKS = 1, SNARLS = 15;            // the numbers of what he does, for the sounds with it
 
 struct Options {
     std::string shot;
@@ -43,8 +49,9 @@ struct Options {
     bool old = false, walk = false, flat = false, again = false;
     std::string keep;   // the folder for what is painted, the program's own; "": none
     double when = 3;
-    int line = 0;       // in tests: that the farmer says
+    int line = 0, have = 0;       // in tests: that the farmer says; the thing that one carries
     std::string farmer() const { return keep.empty() ? "" : keep + "farmer.painted"; }
+    std::string dog() const { return keep.empty() ? "" : keep + "dog.painted"; }
     std::string kept(int place) const { return keep.empty() ? "" : keep + PLACES[place].name + ".painted"; }
 };
 
@@ -165,6 +172,8 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     std::unique_ptr<Views> views;
     Atlas atlas;
     std::unique_ptr<Farmer> farmer;
+    std::unique_ptr<Dog> dog;
+    Watch watch(DOG_PLACE, DOG_LOOKS);
     Life life(HIS_PLACE, HE_LOOKS, HIS_OTHER);
     int large = 0;
     float detail = 0;
@@ -192,6 +201,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             }
             relieve(room, atlas);
             if (!which && !o.old) farmer = Farmer::make(res, o.farmer(), o.again);
+            if (which == KENNEL && !o.old) dog = Dog::make(res, o.dog(), o.again);
         } catch (const std::exception& e) { wrong = e.what(); }
         done = true;
     });
@@ -213,10 +223,12 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
 
     if (farmer) std::printf("the farmer: %zu triangles, %d of his 137 pictures AI upscaled%s\n", farmer->tri.size() / 3, farmer->large, farmer->kept ? "; painted before" : "");
 
+    if (dog) std::printf("the dog: %zu triangles, %d of his 320 pictures AI upscaled%s\n", dog->tri.size() / 3, dog->large, dog->kept ? "; painted before" : "");
+
     if (!shot.empty()) {
         Gpu gpu(nullptr, room, atlas);
         if (farmer) {
-            gpu.figure(*farmer);
+            gpu.figure(farmer->places, farmer->tri, farmer->atlas);
             const Farmer::Mouth mouth = o.line && story ? farmer->mouth() : Farmer::Mouth();
             if (o.line && story) story->say(1, o.line), life.talks = true;
             int face = -1;
@@ -234,6 +246,12 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             }
             const auto points = life.now(*farmer, room.ground);
             gpu.stand(points, life.at);
+        }
+        if (dog) {
+            gpu.figure(dog->places, dog->tri, dog->atlas);
+            if (o.line) watch.leave(DOG_GOES);       // (as if he had his bone)
+            for (double t = 0; t < o.when; t += 1 / 60.) watch.step(1 / 60.f, look.eye);
+            gpu.stand(watch.now(*dog, room.ground), watch.at);
         }
         look.seconds = o.when, look.fresh = o.old ? 0.f : 1.f;
         const size_t dot = shot.rfind('.');
@@ -270,7 +288,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     const bool talker = farmer && story && story->can(HIS_FARM);
     auto has = [&](int n) { return res.tryLoad(std::string(PLACES[n].file) + ".KFG").has_value(); };
     // His cabin is locked until he has his bowl, as the script has it; not if the bowl can't be fetched.
-    const bool lockable = talker && story->lies(BOWL) + (story->held() == BOWL) && has(MANY - 1);
+    const bool lockable = talker && story->lies(BOWL) + (story->held() == BOWL) && has(KENNEL);
     auto locked = [&] { return lockable && story->locked(HIS_FARM, HIS_DOOR); };
     auto carry = [&] {
         SDL_Surface* s = story && story->held() ? story->icon(story->held()) : nullptr;
@@ -291,8 +309,24 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         SDL_Surface* s = t.empty() ? nullptr : story->write(t, bright);
         gpu.caption(s), SDL_DestroySurface(s);
     };
-    if (farmer) gpu.figure(*farmer);
+    if (farmer) gpu.figure(farmer->places, farmer->tri, farmer->atlas);
     if (talker) mouth = farmer->mouth();
+    // The dog lets nobody through the inner gate until he has the bone; unless that can't be fetched.
+    if (dog) gpu.figure(dog->places, dog->tri, dog->atlas), dog->atlas = {};
+    const bool fetch = dog && story && story->can(KENNEL_IS) && (story->lies(BONE) || story->held() == BONE) && has(PASTURE);
+    auto guards = [&] { return fetch && story->locked(KENNEL_IS, INNER_GATE); };
+    if (dog && !guards()) watch.settle(DOG_GOES);
+    const std::unique_ptr<Growls> growls = dog && story ? story->growls(KENNEL_IS) : nullptr;
+    constexpr size_t PARTS = 3;
+    // (before all others, which so have the last word: he pushes nobody through a fence)
+    if (dog) room.blocks.insert(room.blocks.begin(), PARTS + 1, Block{1e7f, 1e7f, 1e7f + 1, 1e7f + 1, 0});
+    auto block = [&] {
+        static constexpr float ON[PARTS] = {62, 0, -66}, WIDE[PARTS] = {56, 52, 46};
+        for (size_t i = 0; i < PARTS; i++)
+            room.blocks[i] = {watch.at.x + std::sin(watch.yaw) * ON[i], watch.at.z + std::cos(watch.yaw) * ON[i], 0, 0, WIDE[i]};
+        room.blocks[PARTS] = watch.leaves() ? Block{1e7f, 1e7f, 1e7f + 1, 1e7f + 1, 0} : Block{10, DOG_PLACE.z - 115, 272, DOG_PLACE.z, 0};
+    };
+    if (dog) block();
     if (farmer) farmer->atlas = {};
     if (farmer) room.blocks.push_back({life.at.x, life.at.z, 0, 0, 62});
     SDL_SetWindowTitle(window.get(), ("Dragon Lore in 3D: " + std::string(place.title)).c_str());
@@ -300,8 +334,8 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     const std::vector<std::string> help = {
         "Mouse, or drag a finger on the right half: look   (click: catch the mouse, Esc: let it go)",
         "W A S D or arrows, or a finger on the left half: walk     Shift: run     Wheel: zoom",
-        std::string("Tab (hold): the game's own picture from the nearest spot") + (talker ? "     E, or a click or tap when near: talk to the farmer" : story && !room.things.empty() ? "     E, or a click or tap when near: take the bowl" : ""),
-        "1: the farm     2: the tavern     3: the cabin (or walk in at its door)     4: the kennel (or go through the farm's gate)",
+        std::string("Tab (hold): the game's own picture from the nearest spot") + (talker ? "     E, or a click or tap when near: talk to the farmer" : guards() ? "     E, or a click or tap when near: give the dog something" : story && !room.things.empty() ? "     E, or a click or tap when near: take it" : ""),
+        "1: the farm     2: the tavern     3: the cabin (or walk in at its door)     4: the kennel (or go through the farm's gate)     5: the pasture",
         std::string("L: new light, or as the game painted it") + (room.outdoors ? "" : "     F: fire") + "     X: shadows     F11: full screen     H: this help",
         std::to_string(large) + " of " + std::to_string(shots.size()) + " pictures AI upscaled" + (large ? "" : " (tools/upscale.py makes them sharper)") + "     " + gpu.card(),
     };
@@ -316,7 +350,8 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     float speedX = 0, speedZ = 0, tall = look.tall, step = 0, glide = 0;
     int nearest = 0;
     Look from = look;
-    bool near = false, before = false;       // to speak to him; the bowl lies before one
+    bool near = false, facing = false;       // to speak to him; the dog bars one's way
+    const Thing* before = nullptr;           // what lies before one
     bool opens = false;                      // he goes to unlock his cabin
     auto speakTo = [&] {
         if (story && story->talking()) story->skip();
@@ -325,7 +360,10 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             story->begin(HIS_FARM), greet = 1, words(showHelp = false);
             opens = was && !locked();
             if (gives) carry();
-        } else if (before) story->take(BOWL), carry(), before = false, words(showHelp = false), tell("You take the bowl.");
+        } else if (facing && story->held() == BONE) {
+            story->begin(KENNEL_IS), carry(), words(showHelp = false);
+            if (!guards()) watch.leave(DOG_GOES), tell("He takes the bone, and lets you through.");
+        } else if (before) story->take(before->number), carry(), words(showHelp = false), tell(std::string("You take the ") + before->name + "."), before = nullptr;
     };
     std::unique_ptr<SDL_Gamepad, void (*)(SDL_Gamepad*)> pad(nullptr, SDL_CloseGamepad);
     SDL_FingerID walking = 0, looking = 0;
@@ -382,6 +420,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
                 case SDLK_2:
                 case SDLK_3:
                 case SDLK_4:
+                case SDLK_5:
                     if (const int to = int(e.key.key - SDLK_1); to != which && has(to)) next = to, going = false;
                     break;
                 case SDLK_E:
@@ -504,14 +543,23 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             const auto points = life.now(*farmer, room.ground);
             gpu.stand(points, life.at);
         }
+        if (dog) {
+            const V3 to{watch.at.x - look.eye.x, 0, watch.at.z - look.eye.z};
+            const float far = length(to);
+            facing = guards() && !watch.leaves() && !comparing && far < 380 && std::fabs(turnTo(look.yaw, std::atan2(to.x, to.z))) < 0.6f;
+            if (growls) growls->step(passed, watch.anger() > 0.4f ? SNARLS : watch.walks() ? WALKS : 0, std::clamp(1.1f - far / 900, 0.f, 1.f)), watch.growl = watch.anger() > 0.4f ? growls->loud() : 0;
+            watch.step(dt, look.eye), block();
+            if (!comparing) keepOut(room, look.eye);     // (he may turn towards one)
+            gpu.stand(watch.now(*dog, room.ground), watch.at);
+        }
         if (story) {
-            before = false;
+            before = nullptr;
             for (const Thing& t : room.things) {
                 const float x = t.at.x - look.eye.x, z = t.at.z - look.eye.z;
-                before = before || (story->can(HIS_FARM) && story->lies(t.number) && !comparing && std::sqrt(x * x + z * z) < 3.1f * room.eye && std::fabs(turnTo(look.yaw, std::atan2(x, z))) < 0.6f);
+                if (story->can(HIS_FARM) && story->lies(t.number) && !comparing && std::sqrt(x * x + z * z) < 3.1f * room.eye && std::fabs(turnTo(look.yaw, std::atan2(x, z))) < 0.6f) before = &t;
             }
             noted -= passed;
-            say(life.talks ? story->words() : noted > 0 ? note : showHelp ? "" : near ? story->held() == BOWL ? "E: give the farmer the bowl" : "E: talk to the farmer" : before ? "E: take the bowl" : "", life.talks);
+            say(life.talks ? story->words() : noted > 0 ? note : showHelp ? "" : near ? story->held() == BOWL ? "E: give the farmer the bowl" : "E: talk to the farmer" : facing ? story->held() == BONE ? "E: give the dog the bone" : "The dog won't let you through. He looks hungry." : before ? std::string("E: take the ") + before->name : "", life.talks);
         }
         gpu.draw(look);
     }
@@ -536,7 +584,7 @@ int run(int argc, char** argv) {
         if (a == "--shot") o.shot = next, i++;
         else if (a == "--place") {
             for (which = 0; which < MANY && std::string(next) != PLACES[which].name;) which++;
-            if (which == MANY) throw std::runtime_error("--place: farm, tavern, cabin or kennel");
+            if (which == MANY) throw std::runtime_error("--place: farm, tavern, cabin, kennel or pasture");
             chosen = true, i++;
         } else if (a == "--size") std::sscanf(next, "%d,%d", &o.w, &o.h), i++;
         else if (a == "--at") {
@@ -546,6 +594,7 @@ int run(int argc, char** argv) {
         }
         else if (a == "--time") o.when = std::atof(next), i++;
         else if (a == "--line") o.line = std::atoi(next), i++;
+        else if (a == "--have") o.have = std::atoi(next), i++;
         else if (a == "--view") o.view = std::atoi(next), i++;
         else if (a == "--old") o.old = true;
         else if (a == "--flat") o.flat = true;
@@ -574,6 +623,7 @@ int run(int argc, char** argv) {
     }
     if (window && !SDL_InitSubSystem(SDL_INIT_AUDIO)) std::fprintf(stderr, "No sound: %s\n", SDL_GetError());
     std::unique_ptr<Story> story(o.walk ? nullptr : new Story(res));
+    if (story && o.have > 0) story->take(o.have);
     while (which >= 0) {
         std::vector<std::array<float, 4>> arrive;
         which = visit(which, o, arrive, res, story.get(), window, gpu), o.at = arrive;

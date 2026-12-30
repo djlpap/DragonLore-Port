@@ -34,6 +34,27 @@ inline float rise(float x, float z) {
     return 3.2f * std::sin(x * 0.0131f + 1.3f) * std::sin(z * 0.0117f) + 1.7f * std::sin(x * 0.031f + z * 0.022f) * std::sin(z * 0.037f - x * 0.012f + 2);
 }
 
+// How far off mountains are, at an angle about their middle and a height, by a table of 30 angles and five heights.
+inline float offAt(const float (&UP)[5], const float (&FAR)[30][5], float angle, float y) {
+    float a = std::fmod(angle / (2 * PI) * 30 + 60, 30.f);
+    const int i = int(a) % 30;
+    a -= std::floor(a);
+    int k = 0;
+    while (k < 3 && y > UP[k + 1]) k++;
+    const float t = std::clamp((y - UP[k]) / (UP[k + 1] - UP[k]), 0.f, 1.2f);
+    auto at = [&](int n) { return FAR[n % 30][k] + (FAR[n % 30][k + 1] - FAR[n % 30][k]) * t; };
+    // (a smooth line through the four round about)
+    const float p0 = at(i + 29), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
+    return std::clamp(p1 + 0.5f * a * (p2 - p0 + a * (2 * p0 - 5 * p1 + 4 * p2 - p3 + a * (3 * (p1 - p2) + p3 - p0))), std::min(p1, p2) - 60, std::max(p1, p2) + 60);
+}
+// How high they are, by a table of 120 angles.
+inline float highAt(const float (&HIGH)[120], float angle) {
+    float a = std::fmod(angle / (2 * PI) * 120 + 240, 120.f);
+    const int i = int(a) % 120;
+    a -= std::floor(a);
+    return HIGH[i] + (HIGH[(i + 1) % 120] - HIGH[i]) * a + 15;
+}
+
 constexpr float OUT = 9000;   // how far off the sky is, and mountains whose own distance isn't known
 
 // How the ground lies.
@@ -237,18 +258,22 @@ struct Outdoor : Maker {
                           [this](float x, float z) { return V3{x, lay.level - 1.5f, z}; }, {0, 1, 0}, 0.085f);
         far.material = kGround, far.robust = far.strict = true, far.stuff = kGrass, far.plain = {0.37f, 0.38f, 0.31f};
         // The mountains and the sky's foot, as the pictures have them; and the sky over it, which the shader makes.
-        const int N = r.mountains ? 512 : 256, ROWS = r.mountains ? 60 : 12;
-        const float top = r.mountains ? 1700 : 2650, foot = lay.level - 40, tall = r.mountains ? 2.6f : 1.f;   // (near ones are larger than their place on the ring)
-        Patch& m = add("mountains", 5400 / (2 * PI * OUT));
-        for (int j = 0; j <= ROWS; j++)
-            for (int i = 0; i <= N; i++) {
-                const float a = 2 * PI * float(i) / float(N) + PI, t = float(j) / float(ROWS), y = top + (foot - top) * t;   // (its seam is behind the house)
-                const float far_ = r.mountains ? r.mountains(a, y) : OUT, clear = r.skyline ? std::clamp((y - r.skyline(a)) / 420, 0.f, 0.99f) : 0;
-                m.v.push_back({{middle.x + far_ * std::sin(a), y, middle.z + far_ * std::cos(a)}, {-std::sin(a), 0, -std::cos(a)}, 2 * PI * OUT * float(i) / float(N), (top - foot) * t * tall, clear});
-                if (i && j) { const uint32_t k = uint32_t(j * (N + 1) + i); m.tri.insert(m.tri.end(), {k - N - 2, k - N - 1, k, k - N - 2, k, k - 1}); }
-            }
-        m.w = 2 * PI * OUT, m.h = (top - foot) * tall;
-        m.material = kFar, m.plain = middle;
+        // Near ones have a ring of their own, cut off along the top of them (bake.cpp finds it), before that of the hills and clouds far away.
+        const float foot = lay.level - 40;
+        auto ring = [&](const char* name, int N, int ROWS, float top, float tall, const std::function<float(float, float)>& off, const std::function<float(float, float)>& clear) {
+            Patch& m = add(name, 5400 / (2 * PI * OUT));
+            for (int j = 0; j <= ROWS; j++)
+                for (int i = 0; i <= N; i++) {
+                    const float a = 2 * PI * float(i) / float(N) + PI, t = float(j) / float(ROWS), y = top + (foot - top) * t, far_ = off(a, y);   // (its seam is behind the house)
+                    m.v.push_back({{middle.x + far_ * std::sin(a), y, middle.z + far_ * std::cos(a)}, {-std::sin(a), 0, -std::cos(a)}, 2 * PI * OUT * float(i) / float(N), (top - foot) * t * tall, clear(a, y)});
+                    if (i && j) { const uint32_t k = uint32_t(j * (N + 1) + i), n = uint32_t(N); m.tri.insert(m.tri.end(), {k - n - 2, k - n - 1, k, k - n - 2, k, k - 1}); }
+                }
+            m.w = 2 * PI * OUT, m.h = (top - foot) * tall;
+            m.material = kFar, m.plain = middle;
+        };
+        const float top = r.mountains ? 3900 : 2650;
+        ring(r.mountains ? "hills" : "mountains", 256, 12, top, 1, [](float, float) { return OUT; }, [&](float, float y) { return r.mountains ? std::clamp((y - 2300) / 1500, 0.f, 0.97f) : 0.f; });
+        if (r.mountains) ring("mountains", 512, 60, 1700, 2.6f, r.mountains, [](float, float) { return 0.99f; });   // (near ones are larger than their place on the ring)
         Patch& d = add("sky", 0.0001f);
         for (int j = 0; j <= 16; j++)
             for (int i = 0; i <= 64; i++) {
