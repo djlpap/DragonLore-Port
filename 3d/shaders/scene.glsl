@@ -4,7 +4,7 @@ layout(std140, set = SCENE_SET, binding = 0) uniform Scene {
     vec4 eye;          // w: seconds
     vec4 right, up;    // the camera's; right.w: how much of the new light there is, 0 the pictures as painted; up.w: the fire
     vec4 sun;          // towards it; w: how strong
-    vec4 window[3];    // the left wall's: z from and to, y from and to
+    vec4 window[3];    // the left wall's: z from and to, y from and to (out of doors other things: land.glsl)
     vec4 walls;        // x of the left wall and the right one, y of the floor, lights
     vec4 light[12];
     vec4 glow[12];     // the first's w: how much of the shadows there is

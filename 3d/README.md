@@ -1,11 +1,12 @@
-# The tavern in 3D
+# The farm and the tavern in 3D
 
-A trial: one room of Dragon Lore to walk about in freely. It is a program of its own, beside the port, and
-changes nothing in it.
+A trial: two places of Dragon Lore to walk about in freely, the farm where the game begins and the tavern. It is a
+program of its own, beside the port, and changes nothing in it.
 
-The game shows the tavern as 24 pictures: three standing spots, eight ways to look from each. They were rendered
-with one exact camera, so the room's shape can be measured from them. `src/tavern.cpp` is that shape. The
-pictures are laid back on to it when the program starts, from **your own game's files**; there are none in here.
+The game shows a place as pictures from fixed spots, eight ways to look from each: 24 of the tavern, 176 of the farm.
+They were rendered with one exact camera, so a place's shape can be measured from them. `src/farm.cpp` and
+`src/tavern.cpp` are those shapes. The pictures are laid back on to them when the program starts, from **your own
+game's files**; there are none in here.
 
 ## Running it
 
@@ -13,11 +14,11 @@ It needs a graphics card with Vulkan. Put the program beside `DRAGON1` and `DRAG
 folder:
 
 ```bash
-./tavern3d /path/to/game
+./lore3d /path/to/game
 ```
 
-On Windows it also looks at the CD drives. A folder with just `OBRG.KFG` is enough. If `UPSCALED2.DAT` or
-`UPSCALED.DAT` is there too ([AI upscaled views](../README.md#ai-upscaled-views)), it takes those sharper pictures.
+On Windows it also looks at the CD drives. A folder with just `CAB1.KFG` (the farm) or `OBRG.KFG` (the tavern) is enough. If `UPSCALED2.DAT` or
+`UPSCALED.DAT` is there too ([AI upscaled views](../README.md#ai-upscaled-views)), it takes those sharper pictures. It begins at the farm; `--place tavern` begins in the tavern.
 
 | | |
 |---|---|
@@ -26,7 +27,8 @@ On Windows it also looks at the CD drives. A folder with just `OBRG.KFG` is enou
 | Wheel | zoom |
 | Tab, held | the game's own picture from the nearest spot, to compare |
 | L | new light, or as the game painted it |
-| F | the hearth's fire |
+| 1, 2 | to the farm, to the tavern (it paints it first: some seconds, for the farm perhaps half a minute) |
+| F | the hearth's fire, in the tavern |
 | X | shadows on or off (off is quicker on a slow graphics card) |
 | F11, H, Esc | full screen, help, quit |
 
@@ -44,12 +46,15 @@ cmake -S . -B build
 cmake --build build --target 3d
 ```
 
-in the repository's folder; the program is then `build/3d/tavern3d`. This folder also builds on its own. The
+in the repository's folder; the program is then `build/3d/lore3d`. This folder also builds on its own. The
 shaders are already compiled, in `src/shaders.h`; after changing one, `sh shaders/build.sh` does it again
 (it needs `glslangValidator`).
 
 ## How it works
 
+- `farm.cpp`: the house, fence, gate, cart, pond and ground, where two or more pictures' lines of sight cross. The trees and
+  plants are grown by the program where the pictures have them, of bark, planks and leaves cut out of a picture. About
+  940,000 triangles.
 - `tavern.cpp`: the room's walls, timbers, roof, tables and so on, in patches (about 500,000 triangles, far more than
   the original's); where the candles are, and what one bumps into.
 - `views.cpp`: the pictures, read with the port's own code, and the camera of each.
@@ -57,18 +62,26 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
   made of pieces of the same stuff that a picture does show (table wood, timber, rubble, paving, plaster), following its
   grain and as light as what is around it. Colours that a stuff never has came from something before it, and are left
   out. Then dark joints and cracks sink into the floor, the walls and the hearth. A blurred copy of the brightness is kept beside the colours.
+  Out of doors, trees stand before everything: there it takes what most of the pictures of a spot agree on. The mountains
+  are a ring far off, taken along it from the spot with the clearest sight of them.
 - `gpu.cpp` and `shaders/`: draws it with SDL3's GPU calls: light in high range with 4x smoothing, candles and fire that
   light what is near them, the sun through the windows with haze and dust in it, green glass, and glow.
 - Shadows (`shaders/shadow.glsl`): each candle, the fire and the sun have a picture of how far off everything is, made once
   at the start, as only the flames move. Their edges are sharp near the thing and soften further off, and sway with the flame.
+
+- `shaders/land.frag` and `land.glsl`: the farm's own light: a low evening sun with soft shadows, haze, drifting clouds, a pond that
+  mirrors what is round it, and wind in leaves and grass. `grass.vert` makes the grass, only near the camera.
 
 ## Known faults
 
 - What no picture shows is a guess, if of the right wood or stone: under the tables, behind the bar, the far sides of stools.
 - The pictures have shadows painted in them, which stay faintly under the new ones.
 - A few plates, knives and edges have a speck of what was beside them in the picture.
+- The farm's trees have the right place and size, but not the same branches as in the pictures; higher up than those reach, the
+  sky is made up. One can't walk beyond the fence, nor into the house yet.
+- The farm needs up to 3 GB of memory while it is being painted (2 GB without upscaled pictures).
 - It takes some seconds to start, and about 200 MB of the graphics card's memory.
 - Nobody is in, and the door doesn't open.
 
-For tests: `--shot FILE.bmp [--size W,H] [--at X,Z,YAW,PITCH] [--view 1-24] [--old]` draws one picture without a
-window, and `--walk` checks the way round the room.
+For tests: `--shot FILE.bmp [--size W,H] [--at X,Z,YAW,PITCH] [--view N] [--old]` draws one picture without a
+window, and `--walk` checks the way round the place. `--place farm|tavern` says which.

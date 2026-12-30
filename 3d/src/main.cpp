@@ -1,24 +1,39 @@
-// Dragon Lore in 3D, a trial: the tavern, to walk about in.
+// Dragon Lore in 3D, a trial: the farm and the tavern, to walk about in.
 //
-//   tavern3d [FOLDER]            the folder with DRAGON1 and DRAGON2 (or OBRG.KFG); without it: beside the
+//   lore3d [FOLDER] [--place farm|tavern]
+//                                FOLDER: with DRAGON1 and DRAGON2 (or CAB1.KFG and OBRG.KFG); without it: beside the
 //                                program, the current folder, those above them, and (Windows) the CD drives
 // For tests:
 //   --shot FILE.bmp [--size W,H] [--at X,Z,YAW,PITCH] [--old] [--flat] [--time S] [--view N]   one picture, no window
-//                                (--view -1: all of the game's views, FILE1.bmp and so on)
-//   --walk                       walks to and fro by itself through the room, and says whether it got stuck
+//                                (--view -1: all of the game's views, FILE1.bmp and so on; the same with more than one --at)
+//   --walk                       walks round the place by itself, and says whether it got stuck
 #include "gpu.h"
 #include "views.h"
 #include <SDL3/SDL_main.h>
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <stdexcept>
+#include <thread>
 
 namespace fs = std::filesystem;
 
 namespace {
-constexpr float PI = 3.14159265f, BODY = 15;   // how much room one takes, each way
+constexpr float PI = 3.14159265f;
+
+struct Place { const char *name, *title, *file; Room (*build)(); };
+constexpr Place PLACES[] = {{"farm", "the farm", "CAB1", farm}, {"tavern", "the tavern", "OBRG", tavern}};
+constexpr int MANY = 2;
+
+struct Options {
+    std::string shot;
+    int w = 1280, h = 720, view = 0;
+    std::vector<std::array<float, 4>> at;
+    bool old = false, walk = false, flat = false;
+    double when = 3;
+};
 
 void find(dl::Resources& res, std::vector<std::string> dirs) {
     if (dirs.empty()) {
@@ -41,6 +56,7 @@ void find(dl::Resources& res, std::vector<std::string> dirs) {
 
 // Out of whatever one walked into: along its edge.
 void keepOut(const Room& r, V3& p) {
+    const float BODY = r.eye * 0.15f;   // how much room one takes, each way
     for (int again = 0; again < 4; again++) {
         for (const Block& b : r.blocks) {
             if (b.r > 0) {
@@ -80,41 +96,25 @@ SDL_Surface* write(const std::vector<std::string>& lines) {
 
 float turnTo(float from, float to) { return std::remainder(to - from, 2 * PI); }
 
-int run(int argc, char** argv) {
-    std::vector<std::string> dirs;
-    std::string shot;
+// Everything at one place, until one leaves for another (returned: which) or quits (-1; in tests: -2 if it failed).
+int visit(int which, const Options& o, const dl::Resources& res, std::unique_ptr<SDL_Window, void (*)(SDL_Window*)>& window, std::unique_ptr<Gpu>& gpu_) {
     Look look;
-    int w = 1280, h = 720, view = 0;
-    float at[4] = {0, 60, 180, -4};
-    bool old = false, walk = false;
-    double when = 3;
-    for (int i = 1; i < argc; i++) {
-        const std::string a = argv[i];
-        const char* next = i + 1 < argc ? argv[i + 1] : "";
-        if (a == "--shot") shot = next, i++;
-        else if (a == "--size") std::sscanf(next, "%d,%d", &w, &h), i++;
-        else if (a == "--at") std::sscanf(next, "%f,%f,%f,%f", &at[0], &at[1], &at[2], &at[3]), i++;
-        else if (a == "--time") when = std::atof(next), i++;
-        else if (a == "--view") view = std::atoi(next), i++;
-        else if (a == "--old") old = true;
-        else if (a == "--flat") look.shadows = 0;
-        else if (a == "--walk") walk = true;
-        else dirs.push_back(a);
-    }
-    if (w < 16 || h < 16 || w > 8192 || h > 8192) throw std::runtime_error("--size: 16 to 8192");
-    if (!shot.empty()) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
-    if (!SDL_Init(walk ? 0 : shot.empty() ? SDL_INIT_VIDEO | SDL_INIT_GAMEPAD : SDL_INIT_VIDEO)) throw std::runtime_error(SDL_GetError());
+    const std::string& shot = o.shot;
+    const int w = o.w, h = o.h, view = o.view;
+    look.shadows = o.flat ? 0.f : 1.f;
+    const Place& place = PLACES[which];
+    Room room = place.build();
+    look.eye = {room.start.x, 0, room.start.z}, look.yaw = room.startYaw * PI / 180, look.pitch = room.startPitch * PI / 180;
+    auto stand = [&](const std::array<float, 4>& a) { look.eye = {a[0], 0, a[1]}, look.yaw = a[2] * PI / 180, look.pitch = a[3] * PI / 180; };
+    if (!o.at.empty()) stand(o.at[0]);
+    if (room.outdoors) look.bright = 1.15f;
 
-    Room room = tavern();
-    look.eye = {at[0], 0, at[1]}, look.yaw = at[2] * PI / 180, look.pitch = at[3] * PI / 180;
-
-    if (walk) {   // no graphics card, no game's files
+    if (o.walk) {   // no graphics card, no game's files
         int stuck = 0;
         V3 p = look.eye;
-        const V3 to[] = {{0, 0, 440}, {0, 0, -300}, {-60, 0, -200}, {-180, 0, 20}, {0, 0, 60}, {60, 0, -340}, {-60, 0, -340}, {0, 0, 440}};
-        for (V3 t : to) {
+        for (V3 t : room.round) {
             float moved = 1e9f;
-            for (int i = 0; i < 2000 && length(t - p) > 4 && moved > 0.02f; i++) {
+            for (int i = 0; i < 4000 && length(t - p) > 4 && moved > 0.02f; i++) {
                 const V3 was = p;
                 p = p + unit(t - p) * 2.5f;
                 keepOut(room, p);
@@ -124,21 +124,51 @@ int run(int argc, char** argv) {
             std::printf("to %.0f,%.0f: %s at %.0f,%.0f\n", double(t.x), double(t.z), ok ? "there" : "stopped", double(p.x), double(p.z));
             stuck += !ok;
         }
-        return stuck ? 1 : 0;
+        return stuck ? -2 : -1;
     }
 
-    dl::Resources res;
-    find(res, dirs);
-    if (!res.tryLoad("OBRG.KFG"))
-        throw std::runtime_error("The game's files weren't found. Put this beside the game's DRAGON1 and DRAGON2, or start it with their folder:\n\n    tavern3d FOLDER");
-    int large = 0;
-    const std::vector<Shot> shots = views(res, "OBRG", large);
-
     constexpr int SIZE = 6144;
-    const float detail = pack(room, SIZE);
     const Uint64 start = SDL_GetTicks();
-    const Atlas atlas = bake(room, shots, SIZE);
-    relieve(room, atlas);
+    std::vector<Shot> shots;
+    Atlas atlas;
+    int large = 0;
+    float detail = 0;
+    std::string wrong;
+    std::atomic<int> far{0};
+    std::atomic<bool> done{false};
+    std::thread work([&] {   // (so that the window goes on answering)
+        try {
+            shots = views(res, place.file, room, large);
+            detail = pack(room, SIZE);
+            atlas = bake(room, shots, SIZE, [&](float f) { far = int(f * 100); });
+            relieve(room, atlas);
+        } catch (const std::exception& e) { wrong = e.what(); }
+        done = true;
+    });
+    bool leave = false;
+    while (!done) {
+        SDL_Delay(30);
+        if (!window) continue;
+        SDL_SetWindowTitle(window.get(), ("Dragon Lore in 3D: painting " + std::string(place.title) + " from your pictures, " + std::to_string(far) + "%").c_str());
+        for (SDL_Event e; SDL_PollEvent(&e);) leave = leave || e.type == SDL_EVENT_QUIT || (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE);
+    }
+    work.join();
+    if (!wrong.empty()) throw std::runtime_error(wrong);
+    if (leave) return -1;
+    if (shots.size() > 60)   // (so many that those kept to compare with are made half as large)
+        for (Shot& s : shots) {
+            Picture& p = s.picture;
+            if (p.w < 640) continue;
+            Picture q{p.w / 2, p.h / 2, std::vector<uint32_t>(size_t(p.w / 2) * size_t(p.h / 2))};
+            for (int y = 0; y < q.h; y++)
+                for (int x = 0; x < q.w; x++) {
+                    const uint32_t* c = &p.px[size_t(y) * 2 * size_t(p.w) + size_t(x) * 2];
+                    uint32_t m = 0;
+                    for (int k = 0; k < 32; k += 8) m |= ((c[0] >> k & 255) + (c[1] >> k & 255) + (c[p.w] >> k & 255) + (c[p.w + 1] >> k & 255)) / 4 << k;
+                    q.px[size_t(y) * size_t(q.w) + size_t(x)] = m;
+                }
+            p = std::move(q);
+        }
     size_t triangles = 0;
     for (const Patch& p : room.patches) triangles += p.tri.size() / 3;
     std::printf("%zu triangles, detail %.2f\n", triangles, double(detail));
@@ -146,40 +176,48 @@ int run(int argc, char** argv) {
 
     if (!shot.empty()) {
         Gpu gpu(nullptr, room, atlas);
-        look.seconds = when, look.fresh = old ? 0.f : 1.f;
+        look.seconds = o.when, look.fresh = o.old ? 0.f : 1.f;
         const size_t dot = shot.rfind('.');
-        for (int v = view < 0 ? 1 : view; view < 0 && v <= int(shots.size()); v++) {   // all of them, numbered
-            const Camera& c = shots[size_t(v - 1)].camera;
-            look.eye = c.eye, look.yaw = float(c.facing) * PI / 4, look.pitch = 0, look.tall = 100 / Camera::FY;
+        const int all = view < 0 ? int(shots.size()) : o.at.size() > 1 ? int(o.at.size()) : 0;
+        for (int v = 1; v <= all; v++) {   // several, numbered
+            if (view < 0) {
+                const Camera& c = shots[size_t(v - 1)].camera;
+                look.eye = c.eye, look.yaw = c.yaw(), look.pitch = 0, look.tall = 100 / c.lens.fy;
+            } else {
+                stand(o.at[size_t(v - 1)]);
+            }
             SDL_Surface* s = gpu.shot(look, w, h);
             const bool ok = s && SDL_SaveBMP(s, (shot.substr(0, dot) + std::to_string(v) + ".bmp").c_str());
             SDL_DestroySurface(s);
-            if (!ok) return 1;
+            if (!ok) return -2;
         }
-        if (view < 0) return 0;
+        if (all) return -1;
         if (view > 0 && view <= int(shots.size())) {
             const Camera& c = shots[size_t(view - 1)].camera;
-            look.eye = c.eye, look.yaw = float(c.facing) * PI / 4, look.pitch = 0, look.tall = 100 / Camera::FY;
+            look.eye = c.eye, look.yaw = c.yaw(), look.pitch = 0, look.tall = 100 / c.lens.fy;
         }
         SDL_Surface* s = gpu.shot(look, w, h);
         const bool ok = s && SDL_SaveBMP(s, shot.c_str());
         SDL_DestroySurface(s);
         std::printf("%s: %s\n", gpu.card(), ok ? shot.c_str() : SDL_GetError());
-        return ok ? 0 : 1;
+        return ok ? -1 : -2;
     }
 
-    std::unique_ptr<SDL_Window, void (*)(SDL_Window*)> window(SDL_CreateWindow("Dragon Lore: the tavern in 3D", w, h, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY), SDL_DestroyWindow);
-    if (!window) throw std::runtime_error(SDL_GetError());
-    Gpu gpu(window.get(), room, atlas);
+    gpu_.reset();
+    gpu_ = std::make_unique<Gpu>(window.get(), room, atlas);
+    Gpu& gpu = *gpu_;
+    atlas = {};
+    SDL_SetWindowTitle(window.get(), ("Dragon Lore in 3D: " + std::string(place.title)).c_str());
 
     const std::vector<std::string> help = {
         "Mouse, or drag a finger on the right half: look   (click: catch the mouse, Esc: let it go)",
         "W A S D or arrows, or a finger on the left half: walk     Shift: run     Wheel: zoom",
         "Tab (hold): the game's own picture from the nearest spot",
-        "L: new light, or as the game painted it     F: fire     X: shadows     F11: full screen     H: this help",
+        "1: the farm     2: the tavern",
+        std::string("L: new light, or as the game painted it") + (room.outdoors ? "" : "     F: fire") + "     X: shadows     F11: full screen     H: this help",
         std::to_string(large) + " of " + std::to_string(shots.size()) + " pictures AI upscaled" + (large ? "" : " (tools/upscale.py makes them sharper)") + "     " + gpu.card(),
     };
-    bool showHelp = true, wantLight = true, wantFire = true, wantShadows = true, caught = false, full = false, comparing = false;
+    bool showHelp = true, wantLight = true, wantFire = true, wantShadows = true, caught = SDL_GetWindowRelativeMouseMode(window.get()), full = SDL_GetWindowFlags(window.get()) & SDL_WINDOW_FULLSCREEN, comparing = false;
     auto words = [&](bool on) {
         SDL_Surface* s = on ? write(help) : nullptr;
         gpu.text(s);
@@ -195,6 +233,7 @@ int run(int argc, char** argv) {
     float walkX = 0, walkY = 0, pushX = 0, pushY = 0;
     Uint64 last = SDL_GetTicksNS();
 
+    int next = -1;
     for (bool going = true; going;) {
         float turnX = 0, turnY = 0;
         for (SDL_Event e; SDL_PollEvent(&e);) {
@@ -232,6 +271,10 @@ int run(int argc, char** argv) {
                     if (caught) SDL_SetWindowRelativeMouseMode(window.get(), false), caught = false;
                     else going = false;
                     break;
+                case SDLK_1:
+                case SDLK_2:
+                    if (const int to = int(e.key.key - SDLK_1); to != which && res.tryLoad(std::string(PLACES[to].file) + ".KFG")) next = to, going = false;
+                    break;
                 case SDLK_L: wantLight = !wantLight; break;
                 case SDLK_F: wantFire = !wantFire; break;
                 case SDLK_X: wantShadows = !wantShadows; break;
@@ -263,7 +306,7 @@ int run(int argc, char** argv) {
             float best = 1e9f;
             for (size_t i = 0; i < shots.size(); i++) {
                 const Camera& c = shots[i].camera;
-                const float d = length(c.eye - look.eye) + 150 * std::fabs(turnTo(look.yaw, float(c.facing) * PI / 4));
+                const float d = length(c.eye - look.eye) + 150 * std::fabs(turnTo(look.yaw, c.yaw()));
                 if (d < best) best = d, nearest = int(i);
             }
             gpu.original(shots[size_t(nearest)].picture);
@@ -277,8 +320,8 @@ int run(int argc, char** argv) {
             } else {
                 const Camera& c = shots[size_t(nearest)].camera;
                 const float k = std::min(1.f, glide * 1.6f), s = k * k * (3 - 2 * k);
-                look.eye = mix(from.eye, c.eye, s), look.yaw = from.yaw + turnTo(from.yaw, float(c.facing) * PI / 4) * s;
-                look.pitch = from.pitch * (1 - s), look.tall = from.tall + (100 / Camera::FY - from.tall) * s;
+                look.eye = mix(from.eye, c.eye, s), look.yaw = from.yaw + turnTo(from.yaw, c.yaw()) * s;
+                look.pitch = from.pitch * (1 - s), look.tall = from.tall + (100 / c.lens.fy - from.tall) * s;
                 look.compare = std::clamp((glide - 0.65f) / 0.3f, 0.f, 1.f);
             }
             speedX = speedZ = 0;
@@ -290,7 +333,7 @@ int run(int argc, char** argv) {
             side += pushX + stick(SDL_GAMEPAD_AXIS_LEFTX), on += pushY - stick(SDL_GAMEPAD_AXIS_LEFTY);
             const float much = std::sqrt(side * side + on * on);
             if (much > 1) side /= much, on /= much;
-            const float fast = down(SDL_SCANCODE_LSHIFT) || down(SDL_SCANCODE_RSHIFT) || (pad && SDL_GetGamepadButton(pad.get(), SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)) ? 430.f : 270.f;
+            const float fast = down(SDL_SCANCODE_LSHIFT) || down(SDL_SCANCODE_RSHIFT) || (pad && SDL_GetGamepadButton(pad.get(), SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)) ? 4.3f * room.eye : 2.7f * room.eye;
             const float c = std::cos(look.yaw), s = std::sin(look.yaw), ease = 1 - std::exp(-dt * 9);
             speedX += ((side * c + on * s) * fast - speedX) * ease, speedZ += ((on * c - side * s) * fast - speedZ) * ease;
             V3 p = look.eye;
@@ -299,7 +342,7 @@ int run(int argc, char** argv) {
             keepOut(room, p);
             const float gone = std::sqrt((p.x - was.x) * (p.x - was.x) + (p.z - was.z) * (p.z - was.z));
             step += gone;
-            p.y = std::sin(step * 0.075f) * 1.3f * std::min(1.f, gone / std::max(dt, 1e-4f) / 120);
+            p.y = std::sin(step * 7.5f / room.eye) * 0.013f * room.eye * std::min(1.f, gone / std::max(dt, 1e-4f) / (1.2f * room.eye));
             p.y = was.y + (p.y - was.y) * ease;
             look.eye = p;
             look.tall += (tall - look.tall) * ease;
@@ -311,7 +354,61 @@ int run(int argc, char** argv) {
         if (!wantShadows && look.shadows < 0.004f) look.shadows = 0;
         gpu.draw(look);
     }
-    return 0;
+    if (next >= 0) {
+        SDL_Surface* s = write({std::string("One moment: ") + PLACES[next].title + " is being painted from your pictures."});
+        gpu.text(s), SDL_DestroySurface(s);
+        gpu.draw(look);
+    }
+    return next;
+}
+
+int run(int argc, char** argv) {
+    std::vector<std::string> dirs;
+    Options o;
+    int which = 0;
+    bool chosen = false;
+    for (int i = 1; i < argc; i++) {
+        const std::string a = argv[i];
+        const char* next = i + 1 < argc ? argv[i + 1] : "";
+        if (a == "--shot") o.shot = next, i++;
+        else if (a == "--place") {
+            for (which = 0; which < MANY && std::string(next) != PLACES[which].name;) which++;
+            if (which == MANY) throw std::runtime_error("--place: farm or tavern");
+            chosen = true, i++;
+        } else if (a == "--size") std::sscanf(next, "%d,%d", &o.w, &o.h), i++;
+        else if (a == "--at") {
+            std::array<float, 4> p{};
+            if (std::sscanf(next, "%f,%f,%f,%f", &p[0], &p[1], &p[2], &p[3]) >= 2) o.at.push_back(p);
+            i++;
+        }
+        else if (a == "--time") o.when = std::atof(next), i++;
+        else if (a == "--view") o.view = std::atoi(next), i++;
+        else if (a == "--old") o.old = true;
+        else if (a == "--flat") o.flat = true;
+        else if (a == "--walk") o.walk = true;
+        else dirs.push_back(a);
+    }
+    if (o.w < 16 || o.h < 16 || o.w > 8192 || o.h > 8192) throw std::runtime_error("--size: 16 to 8192");
+    if (!o.shot.empty()) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
+    if (!SDL_Init(o.walk ? 0 : o.shot.empty() ? SDL_INIT_VIDEO | SDL_INIT_GAMEPAD : SDL_INIT_VIDEO)) throw std::runtime_error(SDL_GetError());
+
+    dl::Resources res;
+    std::unique_ptr<SDL_Window, void (*)(SDL_Window*)> window(nullptr, SDL_DestroyWindow);
+    std::unique_ptr<Gpu> gpu;   // (it goes before its window)
+    if (!o.walk) {   // (a walk needs no graphics card, and none of the game's files)
+        find(res, dirs);
+        auto there = [&](int n) { return res.tryLoad(std::string(PLACES[n].file) + ".KFG").has_value(); };
+        for (int n = 0; n < MANY && !chosen && !there(which); n++) which = n;
+        if (!there(which))
+            throw std::runtime_error("The game's files weren't found. Put this beside the game's DRAGON1 and DRAGON2, or start it with their folder:\n\n    lore3d FOLDER");
+        if (o.shot.empty()) {
+            window.reset(SDL_CreateWindow("Dragon Lore in 3D", o.w, o.h, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY));
+            if (!window) throw std::runtime_error(SDL_GetError());
+        }
+    }
+    while (which >= 0) which = visit(which, o, res, window, gpu), o.at.clear();
+    gpu.reset();
+    return which == -2 ? 1 : 0;
 }
 }  // namespace
 
@@ -323,7 +420,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "%s\n", e.what());
         bool test = false;
         for (int i = 1; i < argc; i++) test = test || !std::strncmp(argv[i], "--", 2);
-        if (!test) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Dragon Lore: the tavern in 3D", e.what(), nullptr);
+        if (!test) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Dragon Lore in 3D", e.what(), nullptr);
     }
     SDL_Quit();
     return result;

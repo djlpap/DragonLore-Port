@@ -13,7 +13,7 @@ CD archives `DRAGON1` / `DRAGON2`, or loose files extracted from them.
 | [`FORMATS.md`](FORMATS.md) | The game's file formats, with code addresses in `TALES.EXE` |
 | [`port/`](port/README.md) | C++/SDL2 port: file access, all decoders, and the `dlview` data viewer |
 | [`x16/`](x16/README.md) | The game for the Commander X16 (2 MB), and the converter that makes its files from your copy of the game |
-| [`3d/`](3d/README.md) | A trial: the tavern in 3D, to walk about in |
+| [`3d/`](3d/README.md) | A trial: the farm and the tavern in 3D, to walk about in |
 | `tools/` | Python reference decoders and research tools |
 | `tools/verify/` | Checks: the original decompressor run under an emulator, and C++-vs-Python output hashes |
 

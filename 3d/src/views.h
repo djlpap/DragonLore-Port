@@ -3,5 +3,5 @@
 #include "bake.h"
 #include "resources.h"
 
-// large: how many of them are ones the AI upscaler made (UPSCALED2.DAT, UPSCALED.DAT).
-std::vector<Shot> views(const dl::Resources& res, const std::string& place, int& large);
+// place: the name of its .KFG. large: how many of them are ones the AI upscaler made (UPSCALED2.DAT, UPSCALED.DAT).
+std::vector<Shot> views(const dl::Resources& res, const std::string& place, const Room& room, int& large);

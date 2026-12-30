@@ -4,7 +4,7 @@
 #include <functional>
 
 struct Picture { int w = 0, h = 0; std::vector<uint32_t> px; };   // 0xAARRGGBB, all of a view
-struct Shot { Camera camera; Picture picture; };
+struct Shot { Camera camera; Picture picture; int number = 0; };   // number: from 1, as the game has them
 
 struct Atlas { int size = 0; std::vector<uint32_t> px; };   // 0xAABBGGRR (bytes R G B A); A: how light it is painted round about
 

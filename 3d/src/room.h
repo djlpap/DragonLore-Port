@@ -1,20 +1,24 @@
 // A room as a 3D model: patches of surface, each with a flat place of its own in one large texture.
 //
-// Units are the game's. The room has its own axes: x to the right when one faces the door (the
-// views' facing 0), y up from the eye, z towards the door, from the middle one of the three spots
-// that the views were taken from.
+// Units are the game's. y is up from the eye. The tavern has its own axes: x to the right when one faces the door (the
+// views' facing 0), z towards the door, from the middle one of the three spots that the views were taken from.
+// The farm's are those the game gives its spots: z towards the gate, x to the right of that.
 #pragma once
 #include "math3.h"
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
 // What a thing is made of: what no view shows of it is made of pieces of the same stuff.
-enum Stuff : uint8_t { kNone, kWood, kEdge, kTimber, kBoard, kPlaster, kRubble, kPaving, kClay, kIron, STUFFS };
-enum Material : uint8_t { kPainted, kGlass, kWax, kFlame, kSky };
+enum Stuff : uint8_t { kNone, kWood, kEdge, kTimber, kBoard, kPlaster, kRubble, kPaving, kClay, kIron, kStone, kThatch, kGrass, STUFFS };
+enum Material : uint8_t { kPainted, kGlass, kWax, kFlame, kSky,
+    // out of doors:
+    kGround, kWater, kBark, kBlade, kLeaf, kFar, kDome };
 
-struct Vertex { V3 p, n; float u = 0, v = 0; };   // u, v: in units on the patch; in the texture once packed
+struct Vertex { V3 p, n; float u = 0, v = 0, sway = 0, shade = 1; };   // u, v: in units on the patch; in the texture once packed. sway: how much the wind moves it, to 1;
+// shade: darker (out of doors)
 struct Patch {
     std::string name;
     std::vector<Vertex> v;
@@ -29,13 +33,32 @@ struct Patch {
     bool along = true;           // the grain runs along u, not v
     bool front = false;          // painted only where it looks towards the door, not to the sides
     float relief = 0;            // how far its dark joints and cracks lie under the rest
+    bool robust = false;         // where the views differ, what most of them show: the others have something before it
+    bool loose = false;          // it isn't just where the views have it (a tree): it hides nothing from them
+    int from = 0;                // a piece cut out of this view (from 1), for others to be made of: it has no surface of its own
+    float quad[8] = {};          // its corners there, from the top left round to the right (320 x 200)
+    int like = -1;               // made of that piece: its u and v are on it, and it has no place of its own
     int x = 0, y = 0, pw = 0, ph = 0;   // its place in the texture, in pixels
 };
 
 struct Candle { V3 flame; float size; };          // where the flame is
 struct Block { float x0, z0, x1, z1; float r; };  // one cannot walk there: r 0: a box; else round, about x0 z0
 
+// How the views of a place were taken: in a view's pixels; turn: how much further to the right all look, in radians.
+struct Lens { float fx = 218.5f, fy = 242.5f, cx = 159.1f, cy = 101.1f, turn = 0; };
+
 struct Room {
+    Lens lens;
+    std::vector<V3> spots;                        // the views' spots, eight views each; none: as the game has them
+    std::function<bool(V3)> other;                // views from there are of somewhere else (indoors)
+    V3 start;
+    float startYaw = 0, startPitch = 0;           // in degrees
+    std::vector<V3> round;                        // a walk, for tests
+    float eye = 100;                              // how high the eye is: one walks as much faster
+    bool outdoors = false;
+    float high = 100;                             // nothing that casts shadows is higher
+    float water = -1e9f;
+    std::function<bool(float, float)> grows;      // whether grass does, at x z
     std::vector<Patch> patches;
     std::vector<Candle> candles;
     std::vector<Block> blocks;
@@ -47,9 +70,10 @@ struct Room {
 
 // The camera of one of the game's views.
 struct Camera {
-    static constexpr float FX = 218.5f, FY = 242.5f, CX = 159.1f, CY = 101.1f;   // in the view's pixels
     V3 eye;
     int facing = 0;   // eighths of a turn to the right, from the door
+    Lens lens;
+    float yaw() const { return float(facing) * 0.78539816f + lens.turn; }
     // Pixel (0 to 320, 0 to 200) and how far off.
     bool see(V3 p, float& x, float& y, float& z) const;
 };
@@ -57,4 +81,5 @@ struct Camera {
 // Lets the joints and cracks of the patches with `relief` sink in, by their painted texture.
 void relieve(Room& room, const struct Atlas& atlas);
 
-Room tavern();
+Room tavern();   // OBRG.KFG
+Room farm();     // CAB1.KFG
