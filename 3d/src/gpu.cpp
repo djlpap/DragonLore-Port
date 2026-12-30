@@ -517,6 +517,7 @@ Gpu::Gpu(SDL_Window* window, const Room& room, const Atlas& atlas) : p_(new Part
     for (int turn = 0; turn < 3; turn++) {
         const bool glass = turn == 2;
         for (const Patch& q : room.patches) {
+            if (q.ghost) continue;
             const bool thing = std::any_of(room.things.begin(), room.things.end(), [&](const Thing& t) { return q.name == t.name; });
             if ((q.material == kGlass || q.material == kWater ? 2 : thing ? 1 : 0) != turn || q.tri.empty()) continue;
             const Uint32 base = Uint32(points.size());

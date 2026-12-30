@@ -38,6 +38,7 @@ struct Patch {
     bool fold = false;           // its lower half (along v) is as its upper one, mirrored, where no view shows it
     bool one = false;            // all from one view, that which has it best: small and far off, it would only blur
     bool loose = false;          // it isn't just where the views have it (a tree): it hides nothing from them
+    bool ghost = false;          // only the views have it (a gate, closed): it hides from them what is behind it, and isn't drawn
     int object = 0;              // of a piece: the game's object that lies in the view there
     int from = 0;                // a piece cut out of this view (from 1), for others to be made of: it has no surface of its own
     float quad[8] = {};          // its corners there, from the top left round to the right (320 x 200)
@@ -60,6 +61,8 @@ struct Thing { int number = 0; const char* name = ""; V3 at; };
 struct Room {
     Lens lens;
     std::vector<V3> spots;                        // the views' spots, eight views each; none: as the game has them
+    std::string also;                             // a second file with one spot of this place, just next to it (without its .KFG)
+    V3 alsoAt;                                    // where that is
     std::function<int(V3, int)> uses;             // a view from there, facing so: 0: of somewhere else; 1: of this place; 2: only to paint from
     V3 start;
     float startYaw = 0, startPitch = 0;           // in degrees
@@ -104,4 +107,5 @@ Room tavern();   // OBRG.KFG
 Room farm();     // CAB1.KFG
 Room cabin();    // the house on the farm, inside: CAB1.KFG too
 Room kennel();   // the shed south of the farm, with its bowl: NICH.KFG
+Room road();     // the one west of it, where the cow strays: RDOG.KFG
 Room pasture();  // the meadow east of it, where the bone lies: PAT1.KFG

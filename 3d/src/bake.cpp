@@ -235,7 +235,7 @@ struct Sample {
 Kind kind(Stuff s, float small) { Kind k = KIND[s]; return k.along *= small, k.across *= small, k; }
 
 // The best pieces of a patch.
-void gather(const Patch& p, const std::vector<Texel>& t, const std::vector<uint8_t>& seen, std::vector<Sample>& out, float small) {
+void gather(const Patch& p, const std::vector<Texel>& t, const std::vector<uint8_t>& seen, std::vector<Sample>& out, float small, bool scarce = false) {
     const Kind k = kind(p.stuff, small);
     const float d = float(p.pw - 1) / p.w;
     const int lx = int((p.along ? k.along : k.across) * 2.3f * d), ly = int((p.along ? k.across : k.along) * 2.3f * d);
@@ -247,7 +247,7 @@ void gather(const Patch& p, const std::vector<Texel>& t, const std::vector<uint8
     auto roll = [&](int n) { dice = dice * 1664525u + 1013904223u; return int((dice >> 8) % uint32_t(std::max(1, n))); };
     std::vector<std::pair<float, std::pair<int, int>>> found;
     // Where little is seen well it is looked for there only, and what is seen fairly well will do.
-    const bool rare = small < 1;
+    const bool rare = small < 1 || scarce;
     std::vector<uint32_t> good;
     if (rare) for (size_t i = 0; i < s.size(); i += 7) if (s[i].w > 0.8f) good.push_back(uint32_t(i));
     if (rare && good.empty()) return;
@@ -712,6 +712,7 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, const std::vector<S
     std::vector<std::vector<uint32_t>> raw(room.patches.size());   // R G B, and how well it is seen
     std::vector<Sample> from[STUFFS];
     std::mutex adding;
+    bool gaps[2] = {false, false};   // of grass, of path: no good pieces; so they are only put where no view shows it at all
     for (int filling = 0; filling < 2; filling++) {
         for (auto& f : from) {   // the best of all patches
             std::sort(f.begin(), f.end(), [](const Sample& a, const Sample& b) { return a.worth > b.worth; });
@@ -875,10 +876,19 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, const std::vector<S
                     std::vector<uint8_t> own = well;
                     for (int y = 0; y < p.ph && paths; y++)
                         for (int x = 0; x < p.pw; x++) if (grassy(p, x, y) == (path == 1)) own[size_t(y) * p.pw + x] = 0;
+                    if (path) {   // only where nothing lies on it or hangs over it: it would come again and again
+                        double sum = 0, many = 0;
+                        for (size_t i = 0; i < own.size(); i++) if (own[i] && t[i].w > 0) sum += light(t[i]), many++;
+                        const float dark = float(sum / std::max(1., many)) * 0.74f;
+                        for (size_t i = 0; i < own.size(); i++) if (own[i] && (light(t[i]) < dark || t[i].g > t[i].r * 1.05f)) own[i] = 0;
+                    }
                     std::vector<Sample> best;
                     gather(q, t, own, best, small);
+                    const bool none = paths && best.empty();   // no whole piece at random: then where it is to be seen, and only for the gaps
+                    if (none) gather(q, t, own, best, small, true);
                     std::lock_guard<std::mutex> one(adding);
                     for (Sample& s : best) from[q.stuff].push_back(std::move(s));
+                    if (none) gaps[path] = true;
                 }
             }
             kept.resize(t.size());   // (in bytes: there are a great many)
@@ -900,6 +910,7 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, const std::vector<S
                     if (was[i] < 80 && was[j] > was[i]) t[i] = t[j], was[i] = was[j];
                 }
         if (p.around) mirror(t, was, p.pw, p.ph);
+        std::vector<Texel> way;
         if (mean[order[k]].x < 0) {   // none shows it: in the colour of the thing it belongs to, darker
             const std::string kind = p.name.substr(0, p.name.rfind(' '));
             V3 c = p.plain * 255;
@@ -908,17 +919,29 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, const std::vector<S
                     if (n < mean.size() && mean[n].x >= 0 && room.patches[n].name.compare(0, kind.size(), kind) == 0) { c = mean[n] * 0.6f, far = 8; break; }
             for (Texel& q : t) q = {c.x, c.y, c.z, 1};
         } else {
+            if (p.material == kGround && room.grows) {   // (the path takes no colour from the grass)
+                way = t;
+                for (int y = 0; y < p.ph; y++)
+                    for (int x = 0; x < p.pw; x++) (grassy(p, x, y) ? way : t)[size_t(y) * p.pw + x] = {};
+                fill(way, p.pw, p.ph);
+            }
             fill(t, p.pw, p.ph);
             if (p.material == kSky) sky(t, was, p.pw, p.ph);
         }
-        if (p.material == kGround && room.grows) {   // the path of pieces of the path, the rest of pieces of grass
+        if (!way.empty()) {   // the path of pieces of the path, the rest of pieces of grass
             std::vector<uint8_t> grass = was, path = was;
             for (int y = 0; y < p.ph; y++)
                 for (int x = 0; x < p.pw; x++) (grassy(p, x, y) ? path : grass)[size_t(y) * p.pw + x] = 255;
+            for (size_t i = 0; i < was.size(); i++) {
+                if (gaps[0]) grass[i] = grass[i] ? 255 : 0;
+                if (gaps[1]) path[i] = path[i] ? 255 : 0;
+            }
             weave(t, grass, p, from[p.stuff], small);
             Patch q = p;
             q.stuff = kEarth;
-            weave(t, path, q, from[kEarth], small);
+            weave(way, path, q, from[kEarth], small);
+            for (int y = 0; y < p.ph; y++)
+                for (int x = 0; x < p.pw; x++) if (!grassy(p, x, y)) t[size_t(y) * p.pw + x] = way[size_t(y) * p.pw + x];
         } else {
             weave(t, was, p, from[p.stuff], small);
         }

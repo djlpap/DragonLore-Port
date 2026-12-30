@@ -6,7 +6,7 @@
 namespace {
 constexpr float GROUND = -136.3f, WATER = -141;
 constexpr float WEST = -545, EAST = 1010, FRONT = -1165, REAR = -1970, RIDGE = -1560;   // the house's walls
-constexpr float X0 = -3700, X1 = 4000, Z0 = -3150, Z1 = 1050;   // the ground near by
+constexpr float X0 = -3700, X1 = 4000, Z0 = -3150, Z1 = 2500;   // the ground near by
 const V3 MIDDLE{200, 0, -1100};
 
 // The pond's shore, and the posts of the fence from the gate round to it again.
@@ -20,6 +20,10 @@ bool onPath(float x, float z, float more) {
     const float t = (z + 1160) / 1580;   // 0 at the door, 1 at the gate
     return t > -0.02f && t < 1.05f && x > -75 + 40 * t - more && x < 95 + 145 * t + more;
 }
+
+// Outside the gate the way parts: to the left to the road where the cow strays, to the right to the kennel (CAB2.KFG has eight views from there).
+const V3 FORK{135, 0, 814};
+const std::vector<Flat> WAYS[2] = {{{120, 380}, {140, 700}, {60, 940}, {-95, 1100}, {-185, 1260}, {-310, 1472}, {-560, 1810}, {-950, 2130}, {-1850, 2480}}, {{140, 700}, {290, 880}, {480, 980}, {650, 1090}, {870, 1230}, {1350, 1520}, {2300, 1950}}};
 
 struct Farm : Outdoor {
     int straw = 0, logEnd = 0, logSide = 0;
@@ -46,8 +50,12 @@ struct Farm : Outdoor {
                 bar(p, V3{q[0], g + up + roll(-3, 3), q[1]} - d * (over0 + roll(-4, 4)) + s * out, V3{n[0], g1 + up + roll(-3, 3), n[1]} + d * (over1 + roll(-4, 4)) + s * out, {0, 1, 0}, 21, 13, 0.02f, 0.3f);
             }
             line(q[0], q[1], n[0], n[1], 18);
+            if (q[1] > 330 && n[1] > 330 && std::min(std::fabs(q[0] - 135), std::fabs(n[0] - 135)) < 700) {
+                Patch& p = of(plank, "fence, for the views", kBark);   // what is behind it by the fork is seen from there: not through it
+                p.ghost = true;
+                bar(p, {q[0], g + 58, q[1]}, {n[0], g1 + 58, n[1]}, {0, 1, 0}, 116, 2);
+            }
         }
-        line(-105, 392, 375, 392, 18);
         // The gate: two tall posts with a beam across, shorter ones beside them, and two wings.
         dice = 5;
         auto upright = [&](float x, float z, float top, float rad) {
@@ -75,12 +83,26 @@ struct Farm : Outdoor {
             pts.push_back({-165 + 600 * t, 176 + 3 * std::sin(t * 7), 389 + 2 * std::sin(t * 9)}), rs.push_back(14.5f - 1.5f * t);
         }
         pole(beam, pts, rs, 18, 0, 0, true);
-        for (int wing = 0; wing < 2; wing++) {
+        for (int k = 0; k < 4; k++) {   // closed, as the game's pictures have it, and open, as it stands here
+            const int wing = k % 2;
             const float a = wing ? 142.f : -48.f, b = wing ? 318.f : 129.f;
             Patch& p = of(plank, "gate wing", kBark);
+            p.ghost = k < 2, p.loose = k > 1;
             for (int k = 0; k < 6; k++) bar(p, {a, GROUND + 12 + 22 * float(k), 411}, {b, GROUND + 12 + 22 * float(k) + roll(-2, 2), 411}, {0, 1, 0}, 9, 6, 0.02f);
             bar(p, {wing ? 146.f : 125.f, GROUND + 3, 416}, {wing ? 146.f : 125.f, 4, 416}, {1, 0, 0}, 15, 9, 0.01f);
             bar(p, {wing ? 238.f : 28.f, GROUND + 3, 416}, {wing ? 238.f : 28.f, 44, 416}, {1, 0, 0}, 14, 9, 0.01f);
+            if (k < 2) {   // (nothing between its bars either: what is behind them has other views, without bars in front)
+                bar(p, {(a + b) / 2, GROUND, 411}, {(a + b) / 2, GROUND + 136, 411}, {1, 0, 0}, b - a + 12, 16);
+                continue;
+            }
+            const float hinge = wing ? 321.f : -51.f, turn = wing ? 1.75f : -1.82f, C = std::cos(turn), S = std::sin(turn);
+            for (Vertex& v : p.v) {
+                const float x = v.p.x - hinge, z = v.p.z - 411;
+                v.p.x = hinge + x * C + z * S, v.p.z = 411 - x * S + z * C;
+                v.n = {v.n.x * C + v.n.z * S, v.n.y, -v.n.x * S + v.n.z * C};
+            }
+            const float far = wing ? -180.f : 180.f;
+            line(hinge, 411, hinge + far * C, 411 - far * S, 14);
         }
     }
 
@@ -303,19 +325,23 @@ Room farm() {
     Room& r = m.r;
     m.lay = {GROUND, {232, -1500, 900, 480}, smooth(SHORE, 8)};
     m.west = X0, m.east = X1, m.south = Z0, m.north = Z1, m.middle = MIDDLE;
-    r.x0 = -3000, r.x1 = 3250, r.z0 = -2600, r.z1 = 380, r.floor = GROUND;
+    r.x0 = -3000, r.x1 = 3250, r.z0 = -2600, r.z1 = 1420, r.floor = GROUND;
     r.lens = {235.75f, 282.9f, 160, 93, 0.65f * PI / 180};
     r.uses = [](V3 p, int) { return p.x > -100 && p.x < 600 && p.z < -1300 && p.z > -1800 ? 0 : 1; };   // (not those in the house: cabin.cpp)
-    r.doors = {{-46, FRONT, 86, FRONT + 60, {0, 0, -1}, "cabin", FRONT - 95}, {-60, 335, 330, 392, {0, 0, 1}, "kennel", -4900, -930, -2}};
+    r.doors = {{-46, FRONT, 86, FRONT + 60, {0, 0, -1}, "cabin", FRONT - 95}, {-1400, 1330, 340, 1420, {0, 0, 1}, "road", -3350, 3180, 276}, {-1400, 420, -1300, 1420, {-1, 0, 0}, "road", -3350, 3180, 276},
+               {340, 1330, 1900, 1420, {0, 0, 1}, "kennel", -4900, -930, -2}, {1800, 420, 1900, 1420, {1, 0, 0}, "kennel", -4900, -930, -2}};
+    m.line(-1420, 400, -1420, 1440, 30), m.line(1920, 400, 1920, 1440, 30);
+    r.also = "CAB2", r.alsoAt = FORK;
     r.outdoors = true, r.eye = 136.3f, r.high = 640;
     r.water = WATER, r.flat = m.lay.house;
     r.ground = [lay = m.lay](float x, float z) { return lay.at(x, z); };
     r.start = {110, 0, 215}, r.startYaw = 181, r.startPitch = 2;
     r.round = {{110, 0, 215}, {30, 0, -1100}, {-300, 0, -1080}, {-700, 0, -1300}, {-700, 0, -2100}, {300, 0, -2150}, {1300, 0, -2100}, {2350, 0, -1900}, {2300, 0, -1300}, {1500, 0, -1500},
-               {1120, 0, -1150}, {1080, 0, -700}, {700, 0, -700}, {700, 0, 300}, {-900, 0, 250}, {-2000, 0, 0}, {-2200, 0, -900}, {-1200, 0, -900}, {110, 0, -100}};
+               {1120, 0, -1150}, {1080, 0, -700}, {700, 0, -700}, {700, 0, 300}, {135, 0, 200}, {135, 0, 800}, {1000, 0, 1290}, {600, 0, 700}, {135, 0, 800}, {-200, 0, 1290}, {-1000, 0, 900}, {135, 0, 800}, {135, 0, 200}, {-900, 0, 250}, {-2000, 0, 0}, {-2200, 0, -900}, {-1200, 0, -900}, {110, 0, -100}};
     r.grows = [shore = m.lay.shore](float x, float z) {
         if (x > WEST - 6 && x < EAST + 6 && z > REAR - 6 && z < FRONT + 6) return false;
         if (x > 320 && x < 730 && z > -1170 && z < -1050) return false;
+        if (z > 380 && std::min(away(WAYS[0], x, z), away(WAYS[1], x, z)) < 106) return false;
         return !onPath(x, z, 4) && inside(shore, x, z) < -34;
     };
 
@@ -339,14 +365,14 @@ Room farm() {
 
     // Trees: where they stand, how thick, how high.
     const float trees[][4] = {{2608, -116, 46, 720}, {3089, -609, 24, 560}, {-2510, -1712, 50, 760}, {-1577, -2052, 17, 560}, {-841, -977, 21, 600}, {-562, 14, 17, 580}, {-784, -2266, 13, 480},
-                              {-680, -3230, 14, 520}, {1303, -3625, 17, 600}, {1690, -2760, 48, 740}, {-1043, 1535, 26, 640}, {550, 1607, 34, 700}, {1735, 900, 20, 600}, {-3174, 609, 24, 620},
+                              {-680, -3230, 14, 520}, {1303, -3625, 17, 600}, {1690, -2760, 48, 740}, {-1060, 1515, 26, 640}, {540, 1525, 34, 700}, {1553, 640, 20, 600}, {-3174, 609, 24, 620},
                               {-4286, -1466, 26, 640}, {-2026, -4628, 22, 640}, {-126, -4340, 24, 660}, {2528, -5179, 28, 700}, {4584, -54, 26, 660}, {4775, -2475, 26, 660}, {-2296, 2723, 28, 700},
                               {-923, 2995, 26, 660}, {1070, 2553, 28, 700}, {-5936, 917, 30, 740}};
     uint32_t n = 1;
     for (const auto& t : trees) m.tree(t[0], t[1], t[2], t[3], n++);
-    for (const auto& t : {std::array<float, 3>{1575, 150, 0.85f}, {1236, -524, 1.05f}, {1356, -1123, 1}, {1801, -1753, 1.7f}, {2676, -1640, 1}, {1164, 1247, 1.1f}, {-2080, 712, 1.1f}, {-476, 1553, 1.1f}, {3700, -1300, 1}, {-3600, -800, 1}})
+    for (const auto& t : {std::array<float, 3>{1575, 150, 0.85f}, {1236, -524, 1.05f}, {1356, -1123, 1}, {1801, -1753, 1.7f}, {2676, -1640, 1}, {1051, 765, 1.1f}, {-2080, 712, 1.1f}, {3700, -1300, 1}, {-3600, -800, 1}})
         m.agave(t[0], t[1], t[2], n++);
-    for (const auto& t : {std::array<float, 3>{-426, -962, 220}, {1800, 212, 250}, {-2310, 98, 225}, {-1248, 570, 230}, {-195, 1310, 230}}) m.bamboo(t[0], t[1], t[2], n++);
+    for (const auto& t : {std::array<float, 3>{-426, -962, 220}, {1800, 212, 250}, {-2310, 98, 225}, {-1248, 570, 230}, {-450, 572, 230}}) m.bamboo(t[0], t[1], t[2], n++);
     m.dice = 808;
     Patch& ferns = m.of(m.blade, "ferns", kBlade);
     ferns.loose = true;

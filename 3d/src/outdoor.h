@@ -29,6 +29,16 @@ inline float inside(const std::vector<Flat>& c, float x, float z) {
     }
     return in ? std::sqrt(least) : -std::sqrt(least);
 }
+// How far a place is from a line through points.
+inline float away(const std::vector<Flat>& line, float x, float z) {
+    float least = 1e18f;
+    for (size_t i = 0; i + 1 < line.size(); i++) {
+        const float ax = line[i][0], az = line[i][1], dx = line[i + 1][0] - ax, dz = line[i + 1][1] - az;
+        const float t = std::clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0.f, 1.f), ex = ax + dx * t - x, ez = az + dz * t - z;
+        least = std::min(least, ex * ex + ez * ez);
+    }
+    return std::sqrt(least);
+}
 // The ground's own rise and fall; none where one looks for it flat. (The same in grass.vert.)
 inline float rise(float x, float z) {
     return 3.2f * std::sin(x * 0.0131f + 1.3f) * std::sin(z * 0.0117f) + 1.7f * std::sin(x * 0.031f + z * 0.022f) * std::sin(z * 0.037f - x * 0.012f + 2);
@@ -337,5 +347,56 @@ struct Outdoor : Maker {
                 if (p.v[k].n.y < 0) p.v[k].n = p.v[k].n * -1;
                 if (i && j) p.tri.insert(p.tri.end(), {k - N - 2, k - N - 1, k, k - N - 2, k, k - 1});
             }
+    }
+};
+
+// Where the fences and gates are of posts and rails: the kennel and the road.
+struct Fenced : Outdoor {
+    std::vector<int> boards;   // pieces of them, for others to be made of
+
+    int board() { return boards[size_t(roll() * float(boards.size())) % boards.size()]; }
+
+    // In stretches from post to post. bare: no post there, but a gate's, a wall, or another stretch's; flush: nor do the rails reach over it.
+    void fence(const std::vector<std::vector<Flat>>& all, const std::function<bool(size_t, size_t)>& bare, const std::function<bool(size_t, size_t)>& flush) {
+        dice = 99, shade = 1.5f;
+        for (size_t n = 0; n < all.size(); n++) {
+            const std::vector<Flat>& f = all[n];
+            for (size_t i = 0; i < f.size(); i++) {
+                const Flat q = f[i], b = f[i ? i - 1 : 0], e = f[std::min(i + 1, f.size() - 1)];
+                const V3 way = unit({e[0] - b[0], 0, e[1] - b[1]});
+                const float g = ground(q[0], q[1]);
+                if (!bare(n, i)) {
+                    const V3 lean{roll(-2, 2), 0, roll(-2, 2)};
+                    bar(of(board(), "fence post", kBark), {q[0], g - 8, q[1]}, V3{q[0], g + 77 + roll(-2, 2), q[1]} + lean, way, 22, 20, 0.012f, 0.14f);
+                }
+                if (i + 1 == f.size()) break;
+                const V3 d = unit({e[0] - q[0], 0, e[1] - q[1]}), s{d.z, 0, -d.x};
+                const float g1 = ground(e[0], e[1]);
+                for (int k = 0; k < 3; k++) {
+                    const float up = 68 - 22.5f * float(k), out = ((int(i) + k) % 2 ? 1.f : -1.f) * 5;
+                    bar(of(board(), "fence rail", kBark), V3{q[0], g + up + roll(-1.5f, 1.5f), q[1]} - d * (flush(n, i) ? 0 : 9 + roll(-3, 3)) + s * out, V3{e[0], g1 + up + roll(-1.5f, 1.5f), e[1]} + d * (9 + roll(-3, 3)) + s * out, {0, 1, 0}, 13, 8, 0.02f, 0.2f);
+                }
+                line(q[0], q[1], e[0], e[1], 12);
+            }
+        }
+    }
+    // Two square posts and a beam over them; round: a thicker one, that lies in forks at their tops.
+    void gate(V3 a, V3 b, bool round = false) {
+        shade = 1.6f;
+        const V3 d = unit(b - a), s{d.z, 0, -d.x};
+        for (V3 q : {a, b}) {
+            bar(of(board(), "gate post", kBark), {q.x, lay.level - 10, q.z}, {q.x, 88, q.z}, d, 24, 22, 0.006f, 0.12f);
+            r.blocks.push_back({q.x, q.z, 0, 0, 15});
+            if (round) for (float k : {-1.f, 1.f}) bar(of(board(), "gate brace", kBark), V3{q.x, 72, q.z} + s * (11 * k), V3{q.x, 110, q.z} + s * (15 * k), d, 13, 7, 0.01f, 0.2f);
+        }
+        if (round) {
+            const V3 from = V3{a.x, 93, a.z} - d * 42, to = V3{b.x, 93, b.z} + d * 42;
+            std::vector<V3> at;
+            std::vector<float> rs;
+            for (int i = 0; i <= 24; i++) { const float t = float(i) / 24; at.push_back(mix(from, to, t) + V3{0, 1.4f * std::sin(t * 7), 0} + s * (1.2f * std::sin(t * 9))), rs.push_back(10.5f - 0.8f * t + 0.25f * std::sin(t * 31)); }
+            pole(of(board(), "gate beam", kBark), at, rs, 20, 0, 0, true);
+            return;
+        }
+        bar(of(board(), "gate beam", kBark), V3{a.x, 95, a.z} - d * 58, V3{b.x, 95, b.z} + d * 58, {0, 1, 0}, 17, 22, 0.006f, 0.15f);
     }
 };

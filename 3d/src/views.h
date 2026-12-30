@@ -4,6 +4,7 @@
 #include "bigview.h"
 #include "kfg.h"
 #include "resources.h"
+#include <memory>
 
 class Views {
 public:
@@ -17,8 +18,14 @@ public:
     void mark(struct Mark& m) const;           // what the pictures are
 
 private:
-    std::string place_;
-    dl::Bytes file_;
-    dl::Location here_;
+    struct File {
+        std::string place;
+        dl::Bytes bytes;
+        dl::Location here;
+        size_t first;                          // its views are numbered on from here
+        File(const std::string& p, dl::Bytes b, size_t f) : place(p), bytes(std::move(b)), here(bytes), first(f) {}
+    };
+    std::vector<std::unique_ptr<File>> files_;     // the place's, and that of a spot next to it, if there is one
+    const File& of(int number) const { return *files_[files_.size() > 1 && size_t(number) > files_[1]->first ? 1 : 0]; }
     bigview::Pack packs_[2];
 };

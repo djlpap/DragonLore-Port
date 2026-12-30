@@ -41,56 +41,7 @@ constexpr float HIGH[120] = {
     912, 912, 1025, 1050, 1126, 1088, 1040, 1060, 1030, 1163, 1182, 1150, 1163, 1182, 1088, 830, 800, 1013, 1171, 1110, 919, 807, 770, 713, 638, 695, 882, 1130, 1150, 1085};
 float skyline(float angle) { return highAt(HIGH, angle); }
 
-float fromRoad(float x, float z) {
-    float least = 1e18f;
-    for (size_t i = 0; i + 1 < ROAD.size(); i++) {
-        const float ax = ROAD[i][0], az = ROAD[i][1], dx = ROAD[i + 1][0] - ax, dz = ROAD[i + 1][1] - az;
-        const float t = std::clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0.f, 1.f), ex = ax + dx * t - x, ez = az + dz * t - z;
-        least = std::min(least, ex * ex + ez * ez);
-    }
-    return std::sqrt(least);
-}
-
-struct Kennel : Outdoor {
-    std::vector<int> boards;   // pieces of them, for others to be made of
-
-    int board() { return boards[size_t(roll() * float(boards.size())) % boards.size()]; }
-
-    void fence() {
-        dice = 99, shade = 1.5f;
-        for (size_t n = 0; n < FENCES.size(); n++) {
-            const std::vector<Flat>& f = FENCES[n];
-            for (size_t i = 0; i < f.size(); i++) {
-                const Flat q = f[i], b = f[i ? i - 1 : 0], e = f[std::min(i + 1, f.size() - 1)];
-                const V3 way = unit({e[0] - b[0], 0, e[1] - b[1]});
-                const bool gate = (n == 0 && i + 1 == f.size()) || (n == 1 && !i) || (n > 2 && !i), wall = (n == 0 && !i) || (n == 1 && i + 1 == f.size());
-                const float g = ground(q[0], q[1]);
-                if (!gate && !wall && !(n == 2 && !i)) {
-                    const V3 lean{roll(-2, 2), 0, roll(-2, 2)};
-                    bar(of(board(), "fence post", kBark), {q[0], g - 8, q[1]}, V3{q[0], g + 77 + roll(-2, 2), q[1]} + lean, way, 22, 20, 0.012f, 0.14f);
-                }
-                if (i + 1 == f.size()) break;
-                const V3 d = unit({e[0] - q[0], 0, e[1] - q[1]}), s{d.z, 0, -d.x};
-                const float g1 = ground(e[0], e[1]);
-                for (int k = 0; k < 3; k++) {
-                    const float up = 68 - 22.5f * float(k), out = ((int(i) + k) % 2 ? 1.f : -1.f) * 5;
-                    bar(of(board(), "fence rail", kBark), V3{q[0], g + up + roll(-1.5f, 1.5f), q[1]} - d * (wall && !i ? 0 : 9 + roll(-3, 3)) + s * out, V3{e[0], g1 + up + roll(-1.5f, 1.5f), e[1]} + d * (9 + roll(-3, 3)) + s * out, {0, 1, 0}, 13, 8, 0.02f, 0.2f);
-                }
-                line(q[0], q[1], e[0], e[1], 12);
-            }
-        }
-    }
-    // Two square posts and a beam over them.
-    void gate(V3 a, V3 b) {
-        shade = 1.6f;
-        const V3 d = unit(b - a);
-        for (V3 q : {a, b}) {
-            bar(of(board(), "gate post", kBark), {q.x, GROUND - 10, q.z}, {q.x, 88, q.z}, d, 24, 22, 0.006f, 0.12f);
-            r.blocks.push_back({q.x, q.z, 0, 0, 15});
-        }
-        bar(of(board(), "gate beam", kBark), V3{a.x, 95, a.z} - d * 58, V3{b.x, 95, b.z} + d * 58, {0, 1, 0}, 17, 22, 0.006f, 0.15f);
-    }
-
+struct Kennel : Fenced {
     // Upright boards from a to b, with gaps that let the light through; `top` how high at each place. skip: from and to, where some are missing.
     void boarded(Flat a, Flat b, const std::function<float(float, float)>& top, float wide, Flat skip = {0, 0}) {
         const V3 A{a[0], 0, a[1]}, B{b[0], 0, b[1]}, d = unit(B - A);
@@ -205,9 +156,9 @@ Room kennel() {
     r.outdoors = true, r.eye = -GROUND, r.high = 520, r.water = GROUND - 3, r.flat = m.lay.house;
     r.ground = [lay = m.lay](float x, float z) { return lay.at(x, z); };
     r.mountains = mountains, r.skyline = skyline;
-    r.grows = [shore = m.lay.shore](float x, float z) { return fromRoad(x, z) > 128 && inside(shore, x, z) < -22; };
+    r.grows = [shore = m.lay.shore](float x, float z) { return away(ROAD, x, z) > 128 && inside(shore, x, z) < -22; };
     r.start = {-930, 0, -4500}, r.startYaw = -4, r.startPitch = 2;
-    r.doors = {{-2000, -5230, 400, -5120, {0, 0, -1}, "farm", 300, 110, 181}, {3200, -3480, 3303, -3203, {1, 0, 0}, "pasture", -1810, -1290, 58}};
+    r.doors = {{-2000, -5230, 400, -5120, {0, 0, -1}, "farm", 1235, 880, 234}, {3200, -3480, 3303, -3203, {1, 0, 0}, "pasture", -1810, -1290, 58}};
     r.round = {{-930, 0, -4500}, {-1040, 0, -3400}, {-600, 0, -3230}, {141, 0, -3150}, {141, 0, -2800}, {-900, 0, -2300}, {-500, 0, -1600}, {330, 0, -1290}, {-250, 0, -1150}, {1000, 0, -1800}, {1000, 0, -2650}, {141, 0, -2800},
                {141, 0, -3150}, {1900, 0, -3270}, {3150, 0, -3350}, {2300, 0, -3000}, {1900, 0, -2000}, {800, 0, -700}, {-500, 0, -300}, {-1700, 0, -1500}, {-1900, 0, -2300}};
 
@@ -225,7 +176,7 @@ Room kennel() {
 
     m.land();
     m.pond();
-    m.fence();
+    m.fence(FENCES, [](size_t n, size_t i) { return !i || (n < 2 && i + 1 == FENCES[n].size()); }, [](size_t n, size_t i) { return n == 0 && !i; });
     m.gate({16, 0, -2968}, {266, 0, -2970});
     m.gate({3303, 0, -3481}, {3303, 0, -3200});
     m.line(3303, -3481, 3303, -3200, 12);
