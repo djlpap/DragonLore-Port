@@ -3,7 +3,7 @@
 Scaling: AI upscaled.
 
     python3 -m pip install numpy pillow ncnn
-    python3 tools/upscale.py [FOLDER...] [--out FOLDER] [--only NAME...]
+    python3 tools/upscale.py [FOLDER...] [--out FOLDER] [--only NAME...] [--better [--cpu]]
 
 FOLDER is where DRAGON1 and DRAGON2 are, or the *.KFG files taken out of them; without one, the current folder, this
 file's folder and (on Windows) the CD drives are searched. The pictures go to one file, UPSCALED.DAT, in the first of them
@@ -14,6 +14,11 @@ first version of this program made them, are moved into the file.
 The model is Real-ESRGAN's realesr-general-wdn-x4v3 (Xintao Wang, BSD 3-Clause), 5 MB, fetched from its GitHub page the
 first time and kept in the folder .cache/dragonlore of your home folder. It runs on the processor; no graphics card is
 needed. What it makes comes from your copy of the game: please don't share it.
+
+--better takes a larger model, RealESRGAN_x4plus by the same author (64 MB), for cleaner edges and more texture. It is some 20 times as
+much work: it uses a graphics card if that turns out faster (--cpu: never). Its pictures go to a file of their own,
+UPSCALED2.DAT, which the port takes first; what isn't in it comes from UPSCALED.DAT. So one can do a few places with it (--only)
+and compare, and deleting UPSCALED2.DAT goes back.
 
 The model alone invents a little and loses thin things (a tree trunk in the village), so half of what its picture, seen
 small, has different from the original is put back: see kept()."""
@@ -35,8 +40,10 @@ import zipfile
 import archive
 import cryo
 
-URL = 'https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-wdn-x4v3.pth'
-SHA256 = '1641f8c4464b9f097c9fdda5589273713f67cf59f3d909e0bd688f0cee269dca'
+RELEASES = 'https://github.com/xinntao/Real-ESRGAN/releases/download/'
+# where it is, its size, its hash; the file its pictures go to
+FAST = ('v0.2.5.0/realesr-general-wdn-x4v3.pth', '5 MB', '1641f8c4464b9f097c9fdda5589273713f67cf59f3d909e0bd688f0cee269dca', 'UPSCALED.DAT')
+BETTER = ('v0.1.0/RealESRGAN_x4plus.pth', '64 MB', '4fa0d38905f75ac06eb49a7951b426670021be3018265fd191d2125df9d682f1', 'UPSCALED2.DAT')
 CACHE = os.path.join(os.path.expanduser('~'), '.cache', 'dragonlore')
 FOLDER, QUALITY = 'UPSCALED', 88
 EDGE = 10       # pixels added around the picture, so that its edges come out as well as the rest
@@ -50,7 +57,7 @@ except ImportError as e:
 
 
 class Pack:
-    """UPSCALED.DAT (see port/src/bigview.h): 16 bytes "DLUPSCALED 1", room for 16384 entries of 24 bytes {location[8], u16
+    """UPSCALED.DAT or UPSCALED2.DAT (see port/src/bigview.h): 16 bytes "DLUPSCALED 1", room for 16384 entries of 24 bytes {location[8], u16
     view from 1, u16 0, u32 size, u64 offset}, then the pictures. An entry is written after its picture, so
     that a stop at any moment leaves a whole file."""
     MAGIC, ENTRY, ROOM = b'DLUPSCALED 1'.ljust(16, b'\0'), struct.Struct('<8sHHIQ'), 16384
@@ -173,7 +180,56 @@ def weights(path):
             return np.frombuffer(z.read(f'{root}/data/{what[2]}'), what[1])
 
     data = Reader(z.open(root + '/data.pkl')).load()
-    return data.get('params', data)
+    return data.get('params_ema', data.get('params', data))
+
+
+def write_model(target, layers, blobs, numbers):
+    with open(target + '.bin', 'wb') as f:
+        f.write(numbers)
+    with open(target + '.param', 'w') as f:
+        f.write('\n'.join(['7767517', f'{len(layers)} {blobs}', *layers]) + '\n')
+
+
+def convert_better(source, target):
+    """The same for the larger model (an RRDBNet): 23 blocks of 3 parts of 5 convolutions, each of which sees what all those before it
+    in its part made; then twice twice as large."""
+    w = weights(source)
+    layers, numbers, count = ['Input in 0 1 data'], [], 1
+
+    def layer(kind, inputs, outputs=1, more=''):
+        nonlocal count
+        made = [f'b{count + i}' for i in range(outputs)]
+        count += outputs
+        layers.append(f"{kind} l{len(layers)} {len(inputs)} {outputs} {' '.join(inputs + made)} {more}")
+        return made if outputs > 1 else made[0]
+
+    def conv(x, name, leaky=True):
+        a = np.asarray(w[name + '.weight'], '<f4')
+        numbers.extend((struct.pack('<I', 0), a.tobytes(), np.asarray(w[name + '.bias'], '<f4').tobytes()))
+        return layer('Convolution', [x], 1, f'0={a.shape[0]} 1=3 4=1 5=1 6={a.size}' + ' 9=2 -23310=1,0.2' * leaky)
+
+    def plus(a, b, times):
+        return layer('Eltwise', [a, b], 1, f'0=1 -23301=2,1.0,{times}')
+
+    x, start = layer('Split', [conv('data', 'conv_first', False)], 2)
+    for block in range(1 + max(int(k.split('.')[1]) for k in w if k.startswith('body.'))):
+        x, before = layer('Split', [x], 2)
+        for part in range(1, 4):
+            name = f'body.{block}.rdb{part}.conv'
+            x, own, *seen = layer('Split', [x], 6)      # for the first, for the sum, and for the other four
+            made = [layer('Split', [conv(x, name + '1')], 4)]
+            for k in range(2, 6):
+                y = conv(layer('Concat', [seen[k - 2]] + [m[k - 2 - i] for i, m in enumerate(made)], 1, '0=0'), f'{name}{k}', k < 5)
+                if k < 5:
+                    made.append(layer('Split', [y], 5 - k) if k < 4 else [y])
+            x = plus(own, y, 0.2)
+        x = plus(before, x, 0.2)
+    x = plus(start, conv(x, 'conv_body', False), 1.0)
+    for name in ('conv_up1', 'conv_up2'):
+        x = conv(layer('Interp', [x], 1, '0=1 1=2.0 2=2.0'), name)
+    x = conv(conv(x, 'conv_hr'), 'conv_last', False)
+    layers[-1] = layers[-1].replace(f' {x} ', ' output ')
+    write_model(target, layers, count, b''.join(numbers))
 
 
 def convert(source, target):
@@ -190,31 +246,73 @@ def convert(source, target):
             numbers += a.tobytes()
         last = f'b{i}'
     layers += [f'PixelShuffle shuffle 1 1 {last} up 0=4', 'Interp near 1 1 d1 n 0=1 1=4.0 2=4.0', 'BinaryOp add 2 1 up n output 0=0']
-    with open(target + '.bin', 'wb') as f:
-        f.write(numbers)
-    with open(target + '.param', 'w') as f:
-        f.write('\n'.join(['7767517', f'{len(layers)} {len(layers) + 1}', *layers]) + '\n')
+    write_model(target, layers, len(layers) + 1, numbers)
 
 
-def model():
+def loaded(target, card=None):
+    net = ncnn.Net()
+    if card is not None:
+        net.opt.use_vulkan_compute = True
+        net.set_vulkan_device(card)
+    if net.load_param(target + '.param') or net.load_model(target + '.bin'):
+        raise RuntimeError('the model could not be loaded')
+    return net
+
+
+def model(which, cpu=True, trial=None):
+    """The model, ready to run: on the processor, or (else None) on a graphics card, if not cpu and it does `trial` (a view) right,
+    and faster."""
     os.makedirs(CACHE, exist_ok=True)
-    source, target = os.path.join(CACHE, URL.split('/')[-1]), os.path.join(CACHE, 'general-wdn')
-    if not os.path.exists(source):
-        print('Fetching the model (5 MB)...', flush=True)
+    where, size, sha256, _ = which
+    source = os.path.join(CACHE, where.split('/')[-1])
+    target = source[:-4]
+    data = b''
+    if os.path.exists(source):
+        with open(source, 'rb') as f:
+            data = f.read()
+    if hashlib.sha256(data).hexdigest() != sha256:
+        print(f'Fetching the model ({size})...', flush=True)
         try:
-            with urllib.request.urlopen(URL) as f:
+            with urllib.request.urlopen(RELEASES + where) as f:
                 data = f.read()
         except OSError as e:
-            sys.exit(f"The model couldn't be fetched ({e}).\nTry again later, or save {URL}\nin {CACHE} yourself.")
-        if hashlib.sha256(data).hexdigest() != SHA256:
+            sys.exit(f"The model couldn't be fetched ({e}).\nTry again later, or save {RELEASES + where}\nin {CACHE} yourself.")
+        if hashlib.sha256(data).hexdigest() != sha256:
             sys.exit('What came is not the model expected, so it was not kept.')
         with open(source, 'wb') as f:
             f.write(data)
-    convert(source, target)
-    net = ncnn.Net()
-    net.load_param(target + '.param')
-    net.load_model(target + '.bin')
-    return net
+    (convert_better if which is BETTER else convert)(source, target)
+    net = loaded(target)
+    if cpu:
+        return net, None
+    try:
+        cards = [ncnn.get_gpu_info(i) for i in range(ncnn.get_gpu_count())]
+    except Exception:       # a ncnn made without
+        cards = []
+    # The kind: 0 a card of its own, 1 in the processor, 3 none, the processor pretending
+    best = min((i for i, c in enumerate(cards) if c.type() != 3), key=lambda i: cards[i].type(), default=None)
+    if best is None:
+        print('No graphics card that can be used was found: the processor does it.', flush=True)
+        return net, None
+    print(f'Trying the graphics card ({cards[best].device_name()})...', flush=True)
+    try:
+        other = loaded(target, best)
+        enlarged(other, trial)      # (the first one also gets things ready)
+        began = time.time()
+        b = enlarged(other, trial)
+        fast = time.time() - began
+        began = time.time()
+        a = enlarged(net, trial)
+        slow = time.time() - began
+        right = float(np.abs(a.clip(0, 255) - b.clip(0, 255)).mean()) < 2       # (not so either if there is a NaN)
+    except Exception as e:
+        print(f'It failed ({e}): the processor does it.', flush=True)
+        return net, None
+    if right and fast < slow:
+        print(f'It takes {fast:.1f} seconds a view, the processor {slow:.1f}: the card does it.', flush=True)
+        return net, other
+    print('It is slower: the processor does it.' if right else 'Its pictures are wrong: the processor does it.', flush=True)
+    return net, None
 
 
 def resized(a, size, how):
@@ -236,6 +334,11 @@ def enlarged(net, small):
     run.input('data', ncnn.Mat(a).clone())      # (a Mat alone only points at the array)
     e = 4 * EDGE
     return np.array(run.extract('output')[1]).transpose(1, 2, 0)[e:-e, e:-e] * 255
+
+
+def alike(small, big):
+    """Whether big can be a picture of small: not what a graphics card leaves when it fails."""
+    return np.isfinite(big).all() and np.abs(resized(big.clip(0, 255).astype('f4'), small.shape[1::-1], Image.BOX) - small).mean() < 25
 
 
 def finish(small, big):
@@ -294,11 +397,11 @@ def clock(seconds):
     return f'{m // 60} h {m % 60:02d} min' if m >= 60 else f'{max(m, 1)} min'
 
 
-def opened(folder):
+def opened(folder, name):
     """The file in that folder, begun if it isn't there; None if one can't write there (a CD)."""
     try:
         os.makedirs(folder, exist_ok=True)
-        return Pack(os.path.join(folder, FOLDER + '.DAT'))
+        return Pack(os.path.join(folder, name))
     except OSError:
         return None
 
@@ -314,6 +417,8 @@ def main():
     p.add_argument('folders', nargs='*', metavar='FOLDER')
     p.add_argument('--out', metavar='FOLDER')
     p.add_argument('--only', nargs='+', metavar='NAME', default=[])
+    p.add_argument('--better', action='store_true')
+    p.add_argument('--cpu', action='store_true')
     o = p.parse_args()
     folders = o.folders or [os.getcwd(), os.path.dirname(os.path.abspath(__file__))]
     if not o.folders and os.name == 'nt':
@@ -325,13 +430,15 @@ def main():
     if not found:
         sys.exit("The game wasn't found. Put this program beside DRAGON1 and DRAGON2, or name their folder:\n"
                  '    python3 upscale.py FOLDER')
+    which = BETTER if o.better else FAST
     pack = None
     for f in [o.out] if o.out else folders + [os.getcwd()]:
-        pack = pack or opened(f)
+        pack = pack or opened(f, which[3])
     if not pack:
         sys.exit("Can't write there: choose a folder with --out FOLDER")
     out = os.path.dirname(os.path.abspath(pack.path))
-    take_in(pack, os.path.join(out, FOLDER))
+    if which is FAST:
+        take_in(pack, os.path.join(out, FOLDER))
 
     todo, views = [], 0
     for name in sorted(only or found):
@@ -352,7 +459,11 @@ def main():
     need, free = count * 200_000, shutil.disk_usage(out).free
     if free < need:
         sys.exit(f'They need up to {need / 1e9:.1f} GB, and only {free / 1e9:.1f} GB is free there.')
-    net = model()
+    trial = None
+    if o.better and not o.cpu:
+        kfg = cryo.Kfg(found[todo[0][0]]())
+        trial = next((v for v in (picture(kfg, n) for n in range(len(kfg.nodes))) if v is not None), None)
+    net, card = model(which, trial is None, trial)
     print('You can stop with Ctrl+C at any time, and start it again later to carry on.\n', flush=True)
 
     began, done, skipped = time.time(), 0, 0
@@ -366,7 +477,16 @@ def main():
                 if small is None:
                     skipped += 1
                 else:
-                    waiting.append((name, n, workers.submit(finish, small, enlarged(net, small))))
+                    big = None
+                    if card:
+                        try:
+                            big = enlarged(card, small)
+                        except Exception:       # (nothing came)
+                            pass
+                        if big is None or not alike(small, big):
+                            print(f'\nThe graphics card failed at {name} view {n + 1}: the processor goes on. (Started again, the card is tried again.)')
+                            big = card = None
+                    waiting.append((name, n, workers.submit(finish, small, enlarged(net, small) if big is None else big)))
                     if len(waiting) > 3:
                         store(pack, waiting)
                 done += 1

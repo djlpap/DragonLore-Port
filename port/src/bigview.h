@@ -16,6 +16,7 @@ using widescreen::kW;
 constexpr int N = 4, kFileW = kW * N, kFileH = kH * N;   // as the files have them
 constexpr int kBigW = kW * N, kBigH = kH * N * 6 / 5;    // as shown, with the 4:3 stretch
 constexpr const char* kPack = "UPSCALED.DAT";            // all of them, see Pack
+constexpr const char* kPack2 = "UPSCALED2.DAT";          // and those of the better model (upscale.py --better), taken first
 constexpr const char* kFolder = "UPSCALED";              // as the first version made them, UPSCALED/CAB1/007.jpg: CAB1.KFG, view 7
 
 // Runs f(from, to) over rows 0..n, on a few threads.

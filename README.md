@@ -160,7 +160,7 @@ from your own scripts.
 copy of the game. The port then shows them with *Scaling: AI upscaled* (F1, Picture).
 
 1. Install [Python](https://www.python.org/downloads/) 3.10 or newer.
-2. Put `upscale.py`, `upscale.bat`, `cryo.py` and `archive.py` from `tools/` in the folder of `dragonlore`, beside `DRAGON1` and
+2. Put `upscale.py`, `upscale.bat`, `upscale-better.bat`, `cryo.py` and `archive.py` from `tools/` in the folder of `dragonlore`, beside `DRAGON1` and
    `DRAGON2`. With the game on its CDs, have one in the drive: run it once for each.
 3. On Windows, double-click `upscale.bat`. Elsewhere:
 ```bash
@@ -177,6 +177,15 @@ To try a few places first (the farm and the tavern):
 ```bash
 python3 upscale.py --only CAB1 OBRG
 ```
+
+There is a better model too, `RealESRGAN_x4plus`, with cleaner edges and more texture:
+```bash
+python3 upscale.py --better --only CAB1 OBRG
+```
+(or `upscale-better.bat`, which does all without `--only`). It is about 20 times as much work: 13 seconds a view on the same processor, some 33 hours for
+the whole game. It uses a graphics card (Vulkan) by itself if there is one that is faster; `--cpu` keeps it from that. Its pictures go to
+`UPSCALED2.DAT`, which the port takes first, and what isn't in it comes from `UPSCALED.DAT`: so one can do the favourite places with it, or a
+night's worth at a time. Deleting `UPSCALED2.DAT` goes back.
 
 The pictures come from the game's: please don't share them.
 

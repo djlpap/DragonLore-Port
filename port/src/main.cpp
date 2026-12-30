@@ -2580,15 +2580,16 @@ struct Walk : Mode {
     // Scaling "AI upscaled": the views' large pictures, in the file tools/upscale.py made (or the
     // folder, as its first version did). Looked for again in each location: it may still be growing.
     int bigLooked = -1;
-    bigview::Pack bigPack;
+    bigview::Pack bigPack, bigPack2;
     std::string bigFolderPath;
     bool bigThere(bool again = false) {
         if (again || bigLooked != locGen) {
             bigLooked = locGen;
             bigPack.read(res.findBeside(bigview::kPack, false, {saveDir, "."}));
+            bigPack2.read(res.findBeside(bigview::kPack2, false, {saveDir, "."}));
             bigFolderPath = res.findBeside(bigview::kFolder, true, {saveDir, "."});
         }
-        return !bigPack.pictures.empty() || !bigFolderPath.empty();
+        return !bigPack.pictures.empty() || !bigPack2.pictures.empty() || !bigFolderPath.empty();
     }
     using BigPicture = std::shared_future<std::shared_ptr<const bigview::Picture>>;
     std::map<size_t, BigPicture> bigPictures;   // of this location, each read on a thread of its own
@@ -2609,7 +2610,8 @@ struct Walk : Mode {
             // (a picture that decodes short shows part of the view before it: as the game has it)
             bigview::Place place;
             if (view.decoded == size_t(kW * kH) && bigThere()) {
-                place = bigPack.find(locFile, n);
+                place = bigPack2.find(locFile, n);
+                if (place.file.empty()) place = bigPack.find(locFile, n);
                 if (place.file.empty() && !bigFolderPath.empty()) place = bigview::inFolder(bigFolderPath, locFile, n);
             }
             it = bigPictures.emplace(n, std::async(std::launch::async, [p, place]() -> std::shared_ptr<const bigview::Picture> {
