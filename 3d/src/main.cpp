@@ -4,6 +4,7 @@
 //                                program, the current folder, those above them, and (Windows) the CD drives
 // For tests:
 //   --shot FILE.bmp [--size W,H] [--at X,Z,YAW,PITCH] [--old] [--time S] [--view N]   one picture, no window
+//                                (--view -1: all of the game's views, FILE1.bmp and so on)
 //   --walk                       walks to and fro by itself through the room, and says whether it got stuck
 #include "gpu.h"
 #include "views.h"
@@ -132,15 +133,29 @@ int run(int argc, char** argv) {
     int large = 0;
     const std::vector<Shot> shots = views(res, "OBRG", large);
 
-    constexpr int SIZE = 4096;
-    pack(room, SIZE);
+    constexpr int SIZE = 6144;
+    const float detail = pack(room, SIZE);
     const Uint64 start = SDL_GetTicks();
     const Atlas atlas = bake(room, shots, SIZE);
+    relieve(room, atlas);
+    size_t triangles = 0;
+    for (const Patch& p : room.patches) triangles += p.tri.size() / 3;
+    std::printf("%zu triangles, detail %.2f\n", triangles, double(detail));
     std::printf("%zu views, %d of them AI upscaled; painted in %.1f s\n", shots.size(), large, double(SDL_GetTicks() - start) / 1000);
 
     if (!shot.empty()) {
         Gpu gpu(nullptr, room, atlas);
         look.seconds = when, look.fresh = old ? 0.f : 1.f;
+        const size_t dot = shot.rfind('.');
+        for (int v = view < 0 ? 1 : view; view < 0 && v <= int(shots.size()); v++) {   // all of them, numbered
+            const Camera& c = shots[size_t(v - 1)].camera;
+            look.eye = c.eye, look.yaw = float(c.facing) * PI / 4, look.pitch = 0, look.tall = 100 / Camera::FY;
+            SDL_Surface* s = gpu.shot(look, w, h);
+            const bool ok = s && SDL_SaveBMP(s, (shot.substr(0, dot) + std::to_string(v) + ".bmp").c_str());
+            SDL_DestroySurface(s);
+            if (!ok) return 1;
+        }
+        if (view < 0) return 0;
         if (view > 0 && view <= int(shots.size())) {
             const Camera& c = shots[size_t(view - 1)].camera;
             look.eye = c.eye, look.yaw = float(c.facing) * PI / 4, look.pitch = 0, look.tall = 100 / Camera::FY;

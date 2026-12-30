@@ -45,6 +45,7 @@ void main() {
     vec3 c = t.rgb;                          // (already linear)
     float about = pow(t.a, 2.2);             // the light painted there, to be taken off: what is left is the thing's own colour
     vec3 own = clamp(c / (about + 0.012), 0.0, 1.8) * 0.36;
+    own = mix(vec3(dot(own, vec3(0.3, 0.55, 0.15))) * vec3(1.05, 1.0, 0.9), own, smoothstep(0.001, 0.02, about));   // (near black there is no telling its colour)
     // What is light in the picture stands out a little: cracks and grain catch the new light.
     float h = dot(c, vec3(0.4)) / (about + 0.02);
     vec3 dx = dFdx(at), dy = dFdy(at), a = cross(dy, n), b = cross(n, dx);

@@ -1,6 +1,7 @@
 #include "bake.h"
 #include <algorithm>
 #include <atomic>
+#include <map>
 #include <mutex>
 #include <numeric>
 #include <thread>
@@ -155,68 +156,203 @@ void fill(std::vector<Texel>& t, int w, int h) {
             q.w = 1;
         }
 }
-// What was filled is smooth. This lays on it what is seen elsewhere on the same surface: pieces of
-// `cell` texels, each from some place all seen, with soft edges, as bright as the smooth filling.
-void clone(std::vector<Texel>& t, const std::vector<uint8_t>& seen, int w, int h, int cell, Patch::Clone how) {
-    if (w < cell * 3 || h < cell) return;
-    // How much is seen, and how bright it is, over any rectangle.
-    std::vector<double> many(size_t(w + 1) * (h + 1)), light(many.size());
-    auto at = [w](int x, int y) { return size_t(y) * (w + 1) + x; };
-    for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++) {
-            const size_t i = size_t(y) * w + x;
-            const double l = t[i].r + t[i].g + t[i].b + 3;
-            many[at(x + 1, y + 1)] = many[at(x, y + 1)] + many[at(x + 1, y)] - many[at(x, y)] + seen[i];
-            light[at(x + 1, y + 1)] = light[at(x, y + 1)] + light[at(x + 1, y)] - light[at(x, y)] + l;
-        }
-    auto over = [&](const std::vector<double>& s, int x0, int y0, int x1, int y1) {
-        x0 = std::clamp(x0, 0, w), x1 = std::clamp(x1, 0, w), y0 = std::clamp(y0, 0, h), y1 = std::clamp(y1, 0, h);
-        return (s[at(x1, y1)] - s[at(x0, y1)] - s[at(x1, y0)] + s[at(x0, y0)]) / std::max(1, (x1 - x0) * (y1 - y0));
-    };
-    const std::vector<Texel> was = t;
-    std::vector<Texel> sum(t.size());
-    uint32_t dice = 12345;
-    auto roll = [&](int n) { dice = dice * 1664525u + 1013904223u; return int((dice >> 8) % uint32_t(std::max(1, n))); };
-    const int R = cell;   // a piece is 2R wide and high, and they lie R apart
-    double typical = 0;
-    for (size_t i = 0; i < t.size(); i++) if (seen[i]) typical += t[i].r + t[i].g + t[i].b + 3;
-    typical /= std::max(1.0, many.back());
-    for (int cy = 0; cy <= h + R; cy += R)
-        for (int cx = 0; cx <= w + R; cx += R) {
-            if (over(many, cx - R, cy - R, cx + R, cy + R) > 0.999) continue;
-            int bx = -1, by = 0;
-            double best = 1e9;
-            for (int k = 0; k < 90; k++) {
-                int x = R + roll(w - 2 * R), y = R + roll(h - 2 * R);
-                if (how == Patch::kColumn) x = std::clamp(cx, R, std::max(R, w - R));
-                const double whole = over(many, x - R, y - R, x + R, y + R);
-                if (whole < 0.97) continue;
-                double off = std::fabs(std::log(over(light, x - R, y - R, x + R, y + R) / (typical * 1.15)));   // not one in deep shade
-                if (off < best) best = off, bx = x, by = y;
-                if (best < 0.12) break;
+// What each stuff is like: the pieces taken of it, along its grain and across, in units.
+struct Kind { float along, across; };
+constexpr Kind KIND[STUFFS] = {{0, 0}, {24, 20}, {16, 11}, {44, 13}, {30, 13}, {24, 24}, {34, 34}, {40, 40}, {0, 0}, {0, 0}};   // (none of clay and iron: they are smooth)
+
+// Whether a view's colour can be this stuff's own (0 to 255).
+bool own(Stuff s, V3 c) {
+    const float r = std::max(c.x, 1.f), g = c.y / r, b = c.z / std::max(c.y, 1.f);
+    if (r < 14 && c.y < 14) return s != kClay;                      // too dark to say
+    const bool green = c.y > c.x * 1.03f;
+    switch (s) {
+    case kPlaster: return !green && g > 0.68f && b < 0.92f;
+    case kPaving: return !green && !(g < 0.46f && r > 34);
+    case kWood: case kEdge: return !green && (g < 0.66f || (b > 0.80f && g < 0.88f));   // (its shine is pale, but no yellow)
+    case kTimber: case kBoard: return !green && (g < 0.70f || r < 24);
+    case kClay: return !green && r > 60 && g > 0.70f && b < 0.86f;
+    case kIron: return !green && !(r > 48 && b < 0.84f);
+    default: return true;
+    }
+}
+
+float light(const Texel& t) { return 0.35f * t.r + 0.5f * t.g + 0.15f * t.b + 1; }
+
+// The mean over (2 rx + 1) x (2 ry + 1) texels about each.
+std::vector<Texel> blur(const std::vector<Texel>& t, int w, int h, int rx, int ry) {
+    std::vector<Texel> a(t.size()), o(t.size());
+    for (int pass = 0; pass < 2; pass++) {
+        const std::vector<Texel>& from = pass ? a : t;
+        std::vector<Texel>& to = pass ? o : a;
+        const int n = pass ? h : w, other = pass ? w : h, r = std::min(pass ? ry : rx, n);
+        const size_t step = pass ? size_t(w) : 1, line = pass ? 1 : size_t(w);
+        for (int k = 0; k < other; k++) {
+            const Texel* f = &from[line * size_t(k)];
+            Texel* q = &to[line * size_t(k)];
+            double s[4] = {};
+            auto add = [&](int i, double by) { const Texel& c = f[step * size_t(i)]; s[0] += c.r * by, s[1] += c.g * by, s[2] += c.b * by, s[3] += c.w * by; };
+            for (int i = 0; i < std::min(r, n); i++) add(i, 1);
+            for (int i = 0; i < n; i++) {
+                if (i + r < n) add(i + r, 1);
+                if (i - r - 1 >= 0) add(i - r - 1, -1);
+                const float m = 1 / float(std::min(n - 1, i + r) - std::max(0, i - r) + 1);
+                q[step * size_t(i)] = {float(s[0]) * m, float(s[1]) * m, float(s[2]) * m, float(s[3]) * m};
             }
-            if (bx < 0) continue;
-            const double there = over(light, bx - R, by - R, bx + R, by + R);
-            for (int y = std::max(0, cy - R); y < std::min(h, cy + R); y++)
-                for (int x = std::max(0, cx - R); x < std::min(w, cx + R); x++) {
-                    const int sx = std::clamp(bx + x - cx, 0, w - 1), sy = std::clamp(by + y - cy, 0, h - 1);
-                    const Texel& q = was[size_t(sy) * w + sx];
-                    const Texel& o = was[size_t(y) * w + x];
-                    const float a = 1 - std::fabs(float(x - cx) + 0.5f) / float(R), b = 1 - std::fabs(float(y - cy) + 0.5f) / float(R);
-                    float k = a * b;
-                    k = k * k + 1e-5f;
-                    const float bright = std::clamp(float((o.r + o.g + o.b + 3) / there), 0.12f, 1.5f);
-                    Texel& s = sum[size_t(y) * w + x];
-                    s.r += q.r * bright * k, s.g += q.g * bright * k, s.b += q.b * bright * k, s.w += k;
+        }
+    }
+    return o;
+}
+
+// A piece of some stuff that a view shows well, its grain along x, in shares of its colour round about.
+struct Sample {
+    int w = 0, h = 0;
+    float detail = 1, worth = 0;   // texels a unit; how much there is to see in it
+    std::vector<V3> t;
+    V3 at(float x, float y) const {   // in units
+        x = std::clamp(x * detail, 0.f, float(w - 1) - 0.01f), y = std::clamp(y * detail, 0.f, float(h - 1) - 0.01f);
+        const int i = int(x), j = int(y);
+        const float a = x - float(i), b = y - float(j);
+        const V3* q = &t[size_t(j) * w + i];
+        return mix(mix(q[0], q[1], a), mix(q[w], q[w + 1], a), b);
+    }
+};
+
+// The best pieces of a patch.
+void gather(const Patch& p, const std::vector<Texel>& t, const std::vector<uint8_t>& seen, std::vector<Sample>& out) {
+    const Kind k = KIND[p.stuff];
+    const float d = float(p.pw - 1) / p.w;
+    const int lx = int((p.along ? k.along : k.across) * 2.3f * d), ly = int((p.along ? k.across : k.along) * 2.3f * d);
+    if (lx < 12 || ly < 12 || lx > p.pw || ly > p.ph) return;
+    std::vector<Texel> s(t.size());
+    for (size_t i = 0; i < t.size(); i++) s[i] = {light(t[i]), 0, 0, float(seen[i]) / 255};
+    const std::vector<Texel> near = blur(s, p.pw, p.ph, 2, 2), wide = blur(s, p.pw, p.ph, lx / 4, ly / 4);
+    uint32_t dice = 777;
+    auto roll = [&](int n) { dice = dice * 1664525u + 1013904223u; return int((dice >> 8) % uint32_t(std::max(1, n))); };
+    std::vector<std::pair<float, std::pair<int, int>>> found;
+    for (int n = 0; n < 500; n++) {
+        const int x = roll(p.pw - lx + 1), y = roll(p.ph - ly + 1);
+        float sum = 0, fine = 0, low = 1e9f, high = 0;
+        int many = 0, lost = 0;
+        for (int j = 0; j < ly; j += 3)
+            for (int i = 0; i < lx; i += 3) {
+                const size_t q = size_t(y + j) * p.pw + size_t(x + i);
+                lost += s[q].w < 0.9f;
+                sum += wide[q].r, fine += std::fabs(near[q].r - wide[q].r) + std::fabs(s[q].r - near[q].r), many++;
+                low = std::min(low, wide[q].r), high = std::max(high, wide[q].r);
+            }
+        if (lost * 50 > many) continue;
+        const float mean = sum / float(many);
+        found.push_back({(fine / float(many) / mean - 0.12f * (high / low - 1)) * std::min(1.f, mean / 30), {x, y}});
+    }
+    std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::vector<std::pair<int, int>> had;
+    for (const auto& f : found) {
+        const int x = f.second.first, y = f.second.second;
+        bool apart = f.first > 0;
+        for (auto q : had) apart = apart && (std::abs(q.first - x) > lx / 2 || std::abs(q.second - y) > ly / 2);
+        if (!apart) continue;
+        had.push_back({x, y});
+        Sample o;
+        o.w = p.along ? lx : ly, o.h = p.along ? ly : lx, o.detail = d, o.worth = f.first;
+        for (int j = 0; j < o.h; j++)
+            for (int i = 0; i < o.w; i++) {
+                const size_t q = size_t(y + (p.along ? j : i)) * p.pw + size_t(x + (p.along ? i : j));
+                const float m = wide[q].r;
+                // (its own colour, against the mean brightness round about: the mean colour is taken off below)
+                o.t.push_back(V3{t[q].r + 1, t[q].g + 1, t[q].b + 1} * (1 / m));
+            }
+        V3 mean;
+        for (V3 q : o.t) mean = mean + q * (1 / float(o.t.size()));
+        for (V3& q : o.t) q = {q.x / mean.x, q.y / mean.y, q.z / mean.z};
+        out.push_back(std::move(o));
+        if (had.size() >= 6) break;
+    }
+}
+
+// What no view shows well was filled smoothly. This lays pieces of the same stuff over it, each such that it goes
+// on from what is there already, as light and of such a colour as the smooth filling.
+void weave(std::vector<Texel>& t, const std::vector<uint8_t>& seen, const Patch& p, const std::vector<Sample>& from) {
+    if (from.empty() || p.stuff == kNone) return;
+    const int w = p.pw, h = p.ph;
+    const Kind k = KIND[p.stuff];
+    const float d = float(p.pw - 1) / p.w;
+    const float ux = p.along ? k.along : k.across, uy = p.along ? k.across : k.along;
+    const int rx = std::max(4, int(ux * d / 2)), ry = std::max(4, int(uy * d / 2));   // half a piece's distance to the next
+    // How light it is there: by what is near where a view shows it at all, however badly; else by all round about.
+    std::vector<Texel> base = blur(t, w, h, rx, ry);
+    {
+        const int r = std::max(2, int(3.5f * d));
+        std::vector<Texel> s = t;
+        for (size_t i = 0; i < t.size(); i++) s[i].w = seen[i] ? 1 : 0;
+        s = blur(s, w, h, r, r);
+        for (size_t i = 0; i < t.size(); i++) {
+            const float a = std::clamp(s[i].w * 2 - 0.8f, 0.f, 1.f);
+            base[i].r += (s[i].r - base[i].r) * a, base[i].g += (s[i].g - base[i].g) * a, base[i].b += (s[i].b - base[i].b) * a;
+        }
+    }
+    // What is there, in shares of what is round about.
+    std::vector<V3> laid(size_t(w) * h);
+    std::vector<float> sure(size_t(w) * h, 0.f);
+    auto share = [&](size_t i) { return V3{(t[i].r + 1) / (base[i].r + 1), (t[i].g + 1) / (base[i].g + 1), (t[i].b + 1) / (base[i].b + 1)}; };
+    for (size_t i = 0; i < laid.size(); i++) if (seen[i] > 200) laid[i] = share(i), sure[i] = 1;
+    uint32_t dice = uint32_t(p.x * 7919 + p.y * 104729 + 1);
+    auto roll = [&](float n) { dice = dice * 1664525u + 1013904223u; return float(dice >> 8) / 16777216.f * n; };
+    const int STEP = std::max(1, std::min(rx, ry) / 6);
+    for (int cy = 0; cy < h + ry; cy += 2 * ry)
+        for (int cx = 0; cx < w + rx; cx += 2 * rx) {
+            const int x0 = std::max(0, cx - 2 * rx), x1 = std::min(w, cx + 2 * rx), y0 = std::max(0, cy - 2 * ry), y1 = std::min(h, cy + 2 * ry);
+            bool wanted = false;
+            for (int y = y0; y < y1 && !wanted; y += 2)
+                for (int x = x0; x < x1; x += 2) if (seen[size_t(y) * w + x] < 250) { wanted = true; break; }
+            if (!wanted) continue;
+            const Sample* best = nullptr;
+            float bx = 0, by = 0, least = 1e9f;
+            bool bf = false;
+            for (int n = 0; n < 40; n++) {
+                const Sample& s = from[std::min(from.size() - 1, size_t(roll(float(from.size()))))];
+                const float sw = float(s.w) / s.detail, sh = float(s.h) / s.detail;
+                const float ox = roll(std::max(0.f, sw - 2 * k.along)), oy = roll(std::max(0.f, sh - 2 * k.across));
+                const bool flip = roll(1) < 0.5f && p.stuff != kEdge;   // (an edge has its light from above)
+                float off = 0, many = 0.01f;
+                for (int y = y0; y < y1; y += STEP)
+                    for (int x = x0; x < x1; x += STEP) {
+                        const size_t i = size_t(y) * w + x;
+                        if (sure[i] <= 0) continue;
+                        float a = float(x - cx + 2 * rx) / d, b = float(y - cy + 2 * ry) / d;
+                        if (!p.along) std::swap(a, b);
+                        if (flip) a = 2 * k.along - a;
+                        const V3 q = s.at(ox + a, oy + b) - laid[i];
+                        off += dot(q, q), many++;
+                    }
+                off = off / many + 0.02f * roll(1);
+                if (off < least) least = off, best = &s, bx = ox, by = oy, bf = flip;
+            }
+            for (int y = y0; y < y1; y++)
+                for (int x = x0; x < x1; x++) {
+                    const size_t i = size_t(y) * w + x;
+                    if (seen[i] > 200) continue;
+                    float a = float(x - cx + 2 * rx) / d, b = float(y - cy + 2 * ry) / d;
+                    if (!p.along) std::swap(a, b);
+                    if (bf) a = 2 * k.along - a;
+                    const V3 q = best->at(bx + a, by + b);
+                    const float ex = 1 - std::fabs(float(x - cx)) / float(2 * rx), ey = 1 - std::fabs(float(y - cy)) / float(2 * ry);
+                    float f = std::max(0.001f, std::min(1.f, std::min(ex, ey) * 5));   // over the last fifth it goes over into its neighbours
+                    if (sure[i] <= 0) f = 1;
+                    laid[i] = mix(laid[i], q, f), sure[i] = 1;
                 }
         }
-    // Over the edge of what is seen the two are mixed.
-    for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++) {
-            const size_t i = size_t(y) * w + x;
-            if (seen[i] || sum[i].w <= 0) continue;
-            t[i] = {sum[i].r / sum[i].w, sum[i].g / sum[i].w, sum[i].b / sum[i].w, 1};
-        }
+    // Where well seen and filled meet they go over into each other.
+    std::vector<Texel> s(t.size());
+    for (size_t i = 0; i < t.size(); i++) s[i].w = float(seen[i]) / 255;
+    s = blur(s, w, h, 2, 2);
+    for (size_t i = 0; i < t.size(); i++) {
+        const float keep = std::min(float(seen[i]) / 255, std::clamp(s[i].w * 1.6f - 0.6f, 0.f, 1.f));
+        if (keep >= 1 || sure[i] <= 0) continue;
+        const V3 q{std::clamp(laid[i].x, 0.1f, 2.2f), std::clamp(laid[i].y, 0.1f, 2.2f), std::clamp(laid[i].z, 0.1f, 2.2f)};
+        t[i].r = t[i].r * keep + base[i].r * q.x * (1 - keep);
+        t[i].g = t[i].g * keep + base[i].g * q.y * (1 - keep);
+        t[i].b = t[i].b * keep + base[i].b * q.z * (1 - keep);
+    }
 }
 // The sky and the hills go on to the sides as they are on the same height where a view shows them.
 void sky(std::vector<Texel>& t, const std::vector<uint8_t>& seen, int w, int h) {
@@ -287,14 +423,22 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, int size, const std
     for (size_t i : order) all += area(i);
     std::atomic<long long> done{0};
     std::mutex telling;
-    // First all that views show; then what none does, in the colour of the thing it belongs to, darker.
+    // First all that views show; of that the best pieces of each stuff; then the rest is made of those.
     std::vector<V3> mean(room.patches.size(), V3{-1, 0, 0});
-    for (int hidden = 0; hidden < 2; hidden++) spread(order.size(), [&](size_t k) {
-        if (hidden && mean[order[k]].x >= 0) return;
+    std::vector<std::vector<uint32_t>> raw(room.patches.size());   // R G B, and how well it is seen
+    std::vector<Sample> from[STUFFS];
+    std::mutex adding;
+    for (int filling = 0; filling < 2; filling++) {
+        for (auto& f : from) {   // the best of all patches
+            std::sort(f.begin(), f.end(), [](const Sample& a, const Sample& b) { return a.worth > b.worth; });
+            if (f.size() > 8) f.resize(8);
+        }
+        spread(order.size(), [&](size_t k) {
         const Patch& p = room.patches[order[k]];
         std::vector<Texel> t(size_t(p.pw) * p.ph);
+        std::vector<uint8_t> well(t.size(), 0), alien(t.size(), 0);
         float seen = 0;
-        for (size_t q = 0; q + 2 < p.tri.size() && !hidden && (p.material == kPainted || p.material == kSky); q += 3) {
+        for (size_t q = 0; q + 2 < p.tri.size() && !filling && (p.material == kPainted || p.material == kSky); q += 3) {
             const Vertex* v[3];
             float x[3], y[3];
             for (int i = 0; i < 3; i++) {
@@ -305,6 +449,7 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, int size, const std
             if (std::fabs(whole) < 1e-6f) continue;
             V3 across = unit(cross(v[1]->p - v[0]->p, v[2]->p - v[0]->p));
             if (dot(across, v[0]->n + v[1]->n + v[2]->n) < 0) across = across * -1;
+            if (p.front && std::fabs(across.x) > 0.6f) continue;
             // (a pixel over its edges, so that no line is left between two)
             int x0 = std::max(0, int(std::floor(std::min({x[0], x[1], x[2]})))), x1 = std::min(p.pw - 1, int(std::ceil(std::max({x[0], x[1], x[2]}))));
             int y0 = std::max(0, int(std::floor(std::min({y[0], y[1], y[2]})))), y1 = std::min(p.ph - 1, int(std::ceil(std::max({y[0], y[1], y[2]}))));
@@ -317,6 +462,7 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, int size, const std
                     float b2 = ((x[1] - x[0]) * (float(j) - y[0]) - (float(i) - x[0]) * (y[1] - y[0])) / whole;
                     if (b1 < -edge || b2 < -edge || b1 + b2 > 1 + edge) continue;
                     const V3 at = v[0]->p + (v[1]->p - v[0]->p) * b1 + (v[2]->p - v[0]->p) * b2;
+                    float sharp = 0, refused = 0;
                     for (size_t s = 0; s < shots.size(); s++) {
                         float px, py, z;
                         if (!shots[s].camera.see(at, px, py, z)) continue;
@@ -332,15 +478,50 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, int size, const std
                         float w = p.material == kSky ? 1 : slant / (far * far) * 1e4f;
                         w = w * w * w * std::clamp(rim, 0.02f, 1.f);
                         const V3 c = sample(shots[s].picture, px, py);
+                        if (p.strict && !own(p.stuff, c)) { refused += w; continue; }
+                        // (a view's pixel drawn out over many units shows nothing any more)
+                        sharp = std::max(sharp, std::clamp((Camera::FX / far * slant - 0.07f) / 0.08f, 0.f, 1.f));
                         o.r += c.x * w, o.g += c.y * w, o.b += c.z * w, o.w += w;
                     }
-                    if (o.w > 0) o.r /= o.w, o.g /= o.w, o.b /= o.w, o.w = 1, seen++;
+                    alien[size_t(j) * p.pw + i] = refused > o.w * 4;
+                    if (o.w > 0) o.r /= o.w, o.g /= o.w, o.b /= o.w, o.w = 1, seen++, well[size_t(j) * p.pw + i] = uint8_t(sharp * 255);
                 }
         }
+        if (p.strict && !filling) {   // the rims of what was refused have some of its colour
+            std::vector<Texel> a(t.size());
+            for (size_t i = 0; i < t.size(); i++) a[i].w = alien[i];
+            const int rim = std::max(1, int(1.1f * float(p.pw - 1) / p.w));
+            a = blur(a, p.pw, p.ph, rim, rim);
+            for (size_t i = 0; i < t.size(); i++)
+                if (a[i].w > 0.15f && t[i].w > 0) t[i] = {}, well[i] = 0, seen--;
+        }
+        auto byte = [](float f) { return uint32_t(std::clamp(f + 0.5f, 0.f, 255.f)); };
+        std::vector<uint32_t>& kept = raw[order[k]];
+        if (!filling) {
+            if (seen >= 4) {
+                V3 sum;
+                for (const Texel& q : t) if (q.w > 0) sum = sum + V3{q.r, q.g, q.b};
+                mean[order[k]] = sum * (1 / seen);
+            }
+            if (p.stuff != kNone && seen >= 4) {
+                std::vector<Sample> best;
+                gather(p, t, well, best);
+                std::lock_guard<std::mutex> one(adding);
+                for (Sample& s : best) from[p.stuff].push_back(std::move(s));
+            }
+            kept.resize(t.size());   // (in bytes: there are a great many)
+            for (size_t i = 0; i < t.size(); i++)
+                kept[i] = t[i].w > 0 ? std::max(1u, uint32_t(well[i])) << 24 | byte(t[i].b) << 16 | byte(t[i].g) << 8 | byte(t[i].r) : 0;
+            return;
+        }
         std::vector<uint8_t> was(t.size());
-        for (size_t i = 0; i < t.size(); i++) was[i] = t[i].w > 0;
-        if (seen < 4) {
-            if (!hidden) return;
+        for (size_t i = 0; i < t.size(); i++) {
+            const uint32_t q = kept[i];
+            was[i] = uint8_t(q >> 24);
+            if (was[i]) t[i] = {float(q & 255), float(q >> 8 & 255), float(q >> 16 & 255), 1};
+        }
+        std::vector<uint32_t>().swap(kept);
+        if (mean[order[k]].x < 0) {   // none shows it: in the colour of the thing it belongs to, darker
             const std::string kind = p.name.substr(0, p.name.rfind(' '));
             V3 c = p.plain * 255;
             for (size_t far = 1; far < 8; far++)
@@ -348,13 +529,10 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, int size, const std
                     if (n < mean.size() && mean[n].x >= 0 && room.patches[n].name.compare(0, kind.size(), kind) == 0) { c = mean[n] * 0.6f, far = 8; break; }
             for (Texel& q : t) q = {c.x, c.y, c.z, 1};
         } else {
-            V3 sum;
-            for (size_t i = 0; i < t.size(); i++) if (was[i]) sum = sum + V3{t[i].r, t[i].g, t[i].b};
-            mean[order[k]] = sum * (1 / seen);
             fill(t, p.pw, p.ph);
             if (p.material == kSky) sky(t, was, p.pw, p.ph);
-            else if (p.clone > 0) clone(t, was, p.pw, p.ph, std::max(6, int(p.clone * float(p.pw) / p.w)), p.how);
         }
+        weave(t, was, p, from[p.stuff]);
         // How bright it is round about, for the alpha: what the painted light is there.
         std::vector<Texel> light(size_t((p.pw + 7) / 8) * ((p.ph + 7) / 8));
         const int lw = (p.pw + 7) / 8, lh = (p.ph + 7) / 8;
@@ -388,7 +566,6 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, int size, const std
                 if (X < 0 || Y < 0 || X >= size || Y >= size) continue;
                 size_t n = size_t(std::clamp(j, 0, p.ph - 1)) * p.pw + size_t(std::clamp(i, 0, p.pw - 1));
                 const Texel& q = t[n];
-                auto byte = [](float f) { return uint32_t(std::clamp(f + 0.5f, 0.f, 255.f)); };
                 out.px[size_t(Y) * size + X] = byte(about(std::clamp(i, 0, p.pw - 1), std::clamp(j, 0, p.ph - 1))) << 24 | byte(q.b) << 16 | byte(q.g) << 8 | byte(q.r);
             }
         done += area(order[k]);
@@ -396,6 +573,51 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, int size, const std
             std::lock_guard<std::mutex> one(telling);
             progress(0.1f + 0.9f * float(double(done) / all));
         }
-    });
+        });
+    }
     return out;
+}
+
+void relieve(Room& room, const Atlas& atlas) {
+    const float size = float(atlas.size);
+    for (Patch& p : room.patches) {
+        if (p.relief <= 0) continue;
+        // How deep each point lies: by how much darker it is than round about.
+        const float cell = std::max(1.f, float(p.pw - 1) / p.w * 1.1f);
+        auto low = [&](float u, float v) {
+            float s = 0;
+            for (int j = -2; j <= 2; j++)
+                for (int i = -2; i <= 2; i++) {
+                    const int x = std::clamp(int(u * size + float(i) * cell / 2), p.x, p.x + p.pw - 1), y = std::clamp(int(v * size + float(j) * cell / 2), p.y, p.y + p.ph - 1);
+                    const uint32_t q = atlas.px[size_t(y) * atlas.size + x];
+                    const float c = float(std::max({q & 255, q >> 8 & 255, q >> 16 & 255}));
+                    s += std::clamp((c + 4) / (float(q >> 24) + 4), 0.f, 1.15f);
+                }
+            return std::clamp((s / 25 - 0.95f) * 2, -1.f, 0.25f) * p.relief;
+        };
+        // Its rim stays, so that nothing comes apart: the edges that only one triangle has. (Pieces of a wall share places, not points.)
+        std::map<std::pair<long, long>, uint32_t> place;
+        std::vector<uint32_t> same(p.v.size());
+        auto key = [&](const Vertex& v) { return std::make_pair(std::lround(v.u * size * 8), std::lround(v.v * size * 8)); };
+        for (uint32_t i = 0; i < p.v.size(); i++) same[i] = place.emplace(key(p.v[i]), i).first->second;
+        std::map<std::pair<uint32_t, uint32_t>, int> edge;
+        for (size_t t = 0; t + 2 < p.tri.size(); t += 3)
+            for (size_t k = 0; k < 3; k++) {
+                const uint32_t a = same[p.tri[t + k]], b = same[p.tri[t + (k + 1) % 3]];
+                edge[{std::min(a, b), std::max(a, b)}]++;
+            }
+        std::vector<uint8_t> rim(p.v.size(), 0);
+        for (const auto& e : edge) if (e.second == 1) rim[e.first.first] = rim[e.first.second] = 1;
+        std::vector<V3> n(p.v.size());
+        for (uint32_t i = 0; i < p.v.size(); i++)
+            if (same[i] == i && !rim[i]) p.v[i].p = p.v[i].p + p.v[i].n * low(p.v[i].u, p.v[i].v);
+        for (uint32_t i = 0; i < p.v.size(); i++) p.v[i].p = p.v[same[i]].p;
+        for (size_t t = 0; t + 2 < p.tri.size(); t += 3) {
+            const uint32_t a = same[p.tri[t]], b = same[p.tri[t + 1]], c = same[p.tri[t + 2]];
+            V3 q = cross(p.v[b].p - p.v[a].p, p.v[c].p - p.v[a].p);
+            if (dot(q, p.v[a].n) < 0) q = q * -1;
+            for (uint32_t k : {a, b, c}) n[k] = n[k] + q;
+        }
+        for (uint32_t i = 0; i < p.v.size(); i++) p.v[i].n = unit(n[same[i]]);
+    }
 }

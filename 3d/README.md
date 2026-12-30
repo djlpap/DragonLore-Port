@@ -49,18 +49,22 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
 
 ## How it works
 
-- `tavern.cpp`: the room's walls, roof, tables and so on, in patches; where the candles are, and what one bumps into.
+- `tavern.cpp`: the room's walls, timbers, roof, tables and so on, in patches (about 500,000 triangles, far more than
+  the original's); where the candles are, and what one bumps into.
 - `views.cpp`: the pictures, read with the port's own code, and the camera of each.
-- `bake.cpp`: finds which pictures see each spot of each patch, and takes the sharpest. What none sees is filled in
-  from around it, or with more of the same wall or floor. A blurred copy of the brightness is kept beside the colours.
+- `bake.cpp`: finds which pictures see each spot of each patch, and takes the sharpest. What none sees well is
+  made of pieces of the same stuff that a picture does show (table wood, timber, rubble, paving, plaster), following its
+  grain and as light as what is around it. Colours that a stuff never has came from something before it, and are left
+  out. Then dark joints and cracks sink into the floor, the walls and the hearth. A blurred copy of the brightness is kept beside the colours.
 - `gpu.cpp` and `shaders/`: draws it with SDL3's GPU calls: light in high range with 4x smoothing, candles and fire that
   light what is near them, the sun through the windows with haze and dust in it, green glass, and glow.
 
 ## Known faults
 
-- What no picture shows is a guess: under the tables, behind the bar, the far sides of stools.
+- What no picture shows is a guess, if of the right wood or stone: under the tables, behind the bar, the far sides of stools.
 - Shadows are the painted ones; the new lights cast none.
-- A few edges have a strip of what was behind them in the picture.
+- A few plates, knives and edges have a speck of what was beside them in the picture.
+- It takes some seconds to start, and about 200 MB of the graphics card's memory.
 - Nobody is in, and the door doesn't open.
 
 For tests: `--shot FILE.bmp [--size W,H] [--at X,Z,YAW,PITCH] [--view 1-24] [--old]` draws one picture without a
