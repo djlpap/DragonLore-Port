@@ -23,52 +23,32 @@ std::vector<float> distance(const std::vector<uint8_t>& in, int w, int h) {
 
 }  // namespace
 
-Sheet readSheet(const dl::Hnm& film, size_t n, const std::string& name, const bigview::Pack (&packs)[2], int& large) {
-    const dl::Image f = film.frame(n);
+namespace {
+// Where it is on the screen, and how far each of the screen's pixels is from it.
+Sheet placed(int x0, int y0, int w, int h, const dl::Bytes& pixels) {
     Sheet s;
-    s.w = f.w, s.h = f.h;
-    s.x = int16_t(f.x), s.y = int16_t(f.y);
-    if (!f.w) return s;
-    const size_t W = size_t(s.w) * 4, H = size_t(s.h) * 4;
-    s.px.resize(W * H * 4);
+    s.w = w, s.h = h, s.x = x0, s.y = y0;
+    if (!w) return s;
+    s.px.resize(size_t(w) * size_t(h) * 64);
     std::vector<uint8_t> in(320 * 200);
     for (int y = 0; y < s.h; y++)
         for (int x = 0; x < s.w; x++)
-            if (const int sx = x + s.x, sy = y + s.y; f.pixels[size_t(y * s.w + x)] && sx >= 0 && sx < 320 && sy >= 0 && sy < 200) in[size_t(sy * 320 + sx)] = 1;
+            if (const int sx = x + s.x, sy = y + s.y; pixels[size_t(y * s.w + x)] && sx >= 0 && sx < 320 && sy >= 0 && sy < 200) in[size_t(sy * 320 + sx)] = 1;
     s.off = distance(in, 320, 200);
     for (uint8_t& v : in) v = !v;
     const std::vector<float> other = distance(in, 320, 200);
     for (size_t i = 0; i < s.off.size(); i++) s.off[i] -= other[i] - (other[i] > 0 ? 1.f : 0.f);
-
-    for (const bigview::Pack& p : packs) {
-        const bigview::Place at = p.find(name, n);
-        if (at.file.empty()) continue;
-        int w = 0, h = 0;
-        const std::vector<uint8_t> d = bigview::read(at, w, h);
-        if (size_t(w) != W || size_t(h) != H * 2) continue;
-        // Of this picture? Another release's may differ.
-        double differ = 0, many = 0;
-        for (size_t i = 0; i < f.pixels.size(); i++)
-            if (f.pixels[i]) {
-                const size_t k = ((i / size_t(s.w) * 4 + 2) * W + i % size_t(s.w) * 4 + 2) * 3;
-                for (size_t c = 0; c < 3; c++) differ += std::abs(int(d[k + c]) - int(film.palette().rgb[f.pixels[i] * 3u + c]));
-                many += 3;
-            }
-        if (many == 0 || differ > 30 * many) continue;
-        for (size_t i = 0; i < W * H; i++) {
-            for (size_t c = 0; c < 3; c++) s.px[i * 4 + c] = d[i * 3 + c];
-            s.px[i * 4 + 3] = d[(W * H + i) * 3];
-        }
-        large++;
-        return s;
-    }
-    // As it is: the colours carried on beyond the outline, then made larger smoothly.
+    return s;
+}
+// As it is: the colours carried on beyond the outline, then made larger smoothly.
+void enlarge(Sheet& s, const dl::Bytes& pixels, const dl::Palette& palette) {
+    const size_t W = size_t(s.w) * 4, H = size_t(s.h) * 4;
     const int w = s.w, h = s.h;
-    std::vector<V3> c(f.pixels.size());
-    std::vector<uint8_t> is(f.pixels.size());
+    std::vector<V3> c(pixels.size());
+    std::vector<uint8_t> is(pixels.size());
     for (size_t i = 0; i < c.size(); i++)
-        if (f.pixels[i]) {
-            const uint8_t* q = &film.palette().rgb[f.pixels[i] * 3u];
+        if (pixels[i]) {
+            const uint8_t* q = &palette.rgb[pixels[i] * 3u];
             c[i] = {float(q[0]), float(q[1]), float(q[2])}, is[i] = 1;
         }
     std::vector<float> a(is.begin(), is.end());
@@ -105,5 +85,42 @@ Sheet readSheet(const dl::Hnm& film, size_t n, const std::string& name, const bi
             const float v[4] = {sum.x, sum.y, sum.z, in_ * 255};
             for (int i = 0; i < 4; i++) o[i] = uint8_t(std::clamp(v[i], 0.f, 255.f));
         }
+}
+}  // namespace
+
+Sheet readSheet(const dl::Hnm& film, size_t n, const std::string& name, const bigview::Pack (&packs)[2], int& large) {
+    const dl::Image f = film.frame(n);
+    Sheet s = placed(int16_t(f.x), int16_t(f.y), f.w, f.h, f.pixels);
+    if (!s.w) return s;
+    const size_t W = size_t(s.w) * 4, H = size_t(s.h) * 4;
+    for (const bigview::Pack& p : packs) {
+        const bigview::Place at = p.find(name, n);
+        if (at.file.empty()) continue;
+        int w = 0, h = 0;
+        const std::vector<uint8_t> d = bigview::read(at, w, h);
+        if (size_t(w) != W || size_t(h) != H * 2) continue;
+        // Of this picture? Another release's may differ.
+        double differ = 0, many = 0;
+        for (size_t i = 0; i < f.pixels.size(); i++)
+            if (f.pixels[i]) {
+                const size_t k = ((i / size_t(s.w) * 4 + 2) * W + i % size_t(s.w) * 4 + 2) * 3;
+                for (size_t c = 0; c < 3; c++) differ += std::abs(int(d[k + c]) - int(film.palette().rgb[f.pixels[i] * 3u + c]));
+                many += 3;
+            }
+        if (many == 0 || differ > 30 * many) continue;
+        for (size_t i = 0; i < W * H; i++) {
+            for (size_t c = 0; c < 3; c++) s.px[i * 4 + c] = d[i * 3 + c];
+            s.px[i * 4 + 3] = d[(W * H + i) * 3];
+        }
+        large++;
+        return s;
+    }
+    enlarge(s, f.pixels, film.palette());
+    return s;
+}
+
+Sheet readSheet(const dl::PlacedSprite& f, const dl::Palette& palette) {
+    Sheet s = placed(f.x, f.y, f.w, f.h, f.pixels);
+    if (s.w) enlarge(s, f.pixels, palette);
     return s;
 }

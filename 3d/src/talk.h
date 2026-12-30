@@ -58,7 +58,19 @@ public:
     void stop();
     // Things to take along, by their number in the game.
     bool lies(int n) const;               // still where it lay
-    void take(int n) { world_.hold(n); }
+    void take(int n) { if (held() != n) world_.stow(), world_.hold(n); }
+    bool has(int n) const { return world_.held == n || world_.objectState(n) == 1; }      // in one's hand or in the bag
+    void ready(int n) { if (has(n)) take(n); }        // into the hand, for a script that asks for it
+    dl::Pcm sound(const std::string& name) const;     // one of the game's; nothing in it: it isn't here
+    // The cow, by the scripts of the places: 0: she stands by the road; 1: she comes along; 2: she has come to the pasture; 3 and more: she is tied there.
+    int cow() const { return world_.globals[COW]; }
+    bool canLead() const;                 // whether the game's files for that are here
+    void lead();                          // with the rope that one holds; tie: to the tree
+    void tie();
+    void toPasture();                     // she comes there with you; fromPasture: if she isn't tied she goes back
+    void fromPasture();
+    bool given() const { return has(31); }        // whether the farmer gave what he gives for it
+    void setCow(int n) { world_.globals[COW] = n; }       // for tests
     int held() const { return world_.held; }          // what one carries; 0: nothing
     SDL_Surface* icon(int n) const;       // the game's small picture of it; null: there is none. The caller destroys it
     bool locked(int location, int door) const;
@@ -76,6 +88,8 @@ public:
     SDL_Surface* write(const std::string& text, bool bright) const;
 
 private:
+    static constexpr size_t COW = 1;     // (the scripts' global 2)
+    void run(const std::vector<dl::Script>& scripts, int location, int number);
     struct Line { int who, line; };
     const dl::Resources& res_;
     dl::World world_;

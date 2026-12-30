@@ -2,6 +2,7 @@
 #pragma once
 #include "bigview.h"
 #include "hnm.h"
+#include "kfg.h"
 #include "math3.h"
 #include <algorithm>
 #include <atomic>
@@ -52,6 +53,9 @@ struct Sheet {
 };
 // The n-th picture of a film; from one of the packs, if it is there AI upscaled (`large` counts those).
 Sheet readSheet(const dl::Hnm& film, size_t n, const std::string& name, const bigview::Pack (&packs)[2], int& large);
+
+// One that stands in a view of a place.
+Sheet readSheet(const dl::PlacedSprite& s, const dl::Palette& palette);
 
 // Triangles on a picture w x h whose pixels are `scale` to one of the screen's: put(pixel, z, the shares of the three corners).
 template <class F> void lay(const std::vector<Seen>& p, const std::vector<uint32_t>& tri, size_t from, size_t to, float scale, int w, int h, F put) {

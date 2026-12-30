@@ -33,7 +33,16 @@ The farmer wants a bowl, and his cabin is locked until he has it. It lies by the
 growls, and lets nobody by. In the pasture, through the kennel's other gate, a bone lies in the white shelter: go up to it, press E, and you carry it
 (the game's picture of it is shown at the bottom right if `CURSOR.BIN` is there). Give it to the dog with E, and he walks off to the shed;
 stay out of his way, he waits for you to move. Then take the bowl, and give it to the farmer the same way as you talk to him. The game's own script
-decides what happens; then the farmer wants his cow, which isn't here yet.
+decides what happens; then the farmer wants his cow.
+
+### The rope and the cow
+
+She stands by the road to the farm, near the pond. A rope hangs in the cabin, on the post by the door: take it with E, go up to her, and press E
+again. She comes along then, beside you or behind, through the gates too. Lead her to the pasture, stand by the tree near the white
+shelter and press E: she is tied to it. If you leave the pasture before you have tied her, she goes back to the road, as in the game. Then
+the farmer has more to say, and gives you a ring and a whistle. They can't be used here yet.
+
+The cow is there if both `RDOG.KFG` and `PAT1.KFG` are: her pictures are parts of those places' own. She lows with `SD\COW01.VOC`. For the quest `COND.VID` and `VARIABLE.VID` have to be there too.
 
 The dog is there if `MO\DOGI0001.HNM` is, and growls with `SD\DOGI.SND`. If `PAT1.KFG` or the files for talking are missing, he lets you by; if `NICH.KFG` or
 those are, the cabin is open from the start.
@@ -44,7 +53,7 @@ What you have done is not saved: it begins anew with the program. Keys 1 to 5 go
 | Mouse (click to catch it, Esc lets it go) | look |
 | W A S D or the arrows | walk; with Shift, run |
 | Wheel | zoom |
-| E, Space or a click; a tap; a controller's X | near the farmer: talk to him, or give him the bowl. Again: his next words, or no more. Near the bone or the bowl: take it. Near the dog: give him the bone |
+| E, Space or a click; a tap; a controller's X | near the farmer: talk to him, or give him the bowl. Again: his next words, or no more. Near the bone or the bowl: take it. Near the dog: give him the bone. Near the rope: take it. Near the cow, with the rope: lead her; by the tree in the pasture: tie her |
 | Tab, held | the game's own picture from the nearest spot, to compare |
 | L | new light, or as the game painted it |
 | 1, 2, 3, 4, 5, 6 | to the farm, to the tavern, to the cabin, to the kennel, to the pasture, to the road |
@@ -54,7 +63,7 @@ What you have done is not saved: it begins anew with the program. Keys 1 to 5 go
 
 The first time, a place is painted from your pictures: some seconds, for the farm perhaps half a minute. The painting
 is then kept beside the program, in `farm.painted`, `cabin.painted`, `kennel.painted`, `pasture.painted`, `road.painted` and `tavern.painted` (40 to 70 MB each), and from then on
-it opens in about a second. The farmer is kept too, in `farmer.painted` (about 12 MB), and the dog in `dog.painted` (about 38 MB). Nothing is written anywhere else. If the program's folder can't be written to, it paints each time.
+it opens in about a second. The farmer is kept too, in `farmer.painted` (about 12 MB), the dog in `dog.painted` (about 38 MB) and the cow in `cow.painted` (about 12 MB). Nothing is written anywhere else. If the program's folder can't be written to, it paints each time.
 
 It is painted again by itself if the pictures change (say, once you have upscaled them), if a newer version of the program
 paints differently, or if the file is damaged; and with `--again`. The files can be deleted at any time. They are made of the
@@ -99,7 +108,9 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
 - `dog.cpp`: the dog. The game has him as 320 pictures of walking, from eight sides; his bones and how they move were measured from those as the farmer's
   were. His body is one skin, cut out of the outlines on your computer, with teeth, tongue, eyes and claws, and some 60,000
   tufts of hair that take their colour from the pictures. Also how he guards the gate, and walks off.
-- `sheet.cpp`: a figure's pictures, sorted by side and step, for both of them.
+- `cow.cpp`: the cow. The game has no pictures of her walking, only 29 views of her standing in two places. Her shape was measured from those; on
+  your computer it is made as one skin (about 117,000 triangles) and painted from the pictures. How she walks, grazes, chews and blinks is made up. Also how she follows on the rope.
+- `sheet.cpp`: a figure's pictures, sorted by side and step, for the farmer and the dog.
 - `views.cpp`: the pictures, read with the port's own code, and the camera of each.
 - `bake.cpp`: finds which pictures see each spot of each patch, and takes the sharpest. What none sees well is
   made of pieces of the same stuff that a picture does show (table wood, timber, rubble, paving, plaster), following its
@@ -127,13 +138,14 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
 - The farm needs up to 3 GB of memory while it is being painted (2 GB without upscaled pictures), the kennel nearly 4 GB, and probably more with
   upscaled pictures. That is only the first time.
 - It takes about 200 MB of the graphics card's memory.
-- The farmer only stands and carves, strolls a few steps when nobody is near, looks at whoever comes, and talks. The bone and the bowl are the only things to find and carry yet, and
+- The farmer only stands and carves, strolls a few steps when nobody is near, looks at whoever comes, and talks. The bone, the bowl and the rope are the only things to find and carry yet, and
   he doesn't walk off to put it away, as he does in the game: a line of words says so.
   His neck is longer than in the game's pictures, where his beard lies on his chest. The stick he carves, the top of his head and what his arms
   always cover are guesses.
 - In the game the dog also paces a step or two in the gate. His face is from pictures in which it is 40 dots wide, so close to he is a little blurred. He doesn't bite.
 - Of the fork outside the farm's gate the game has one spot only: the ground further along both ways is filled in. The bowl's far side is a guess.
+- What no picture shows of the cow is a guess, such as her far flank's patches. Led round a tight corner she may brush through a twig or a post: she never holds you up for long.
 - Nobody else is in, and the tavern's door doesn't open.
 
 For tests: `--shot FILE.bmp [--size W,H] [--at X,Z,YAW,PITCH] [--view N] [--old]` draws one picture without a
-window, and `--walk` checks the way round the place. `--place farm|tavern|cabin|kennel|pasture|road` says which.
+window, and `--walk` checks the way round the place, out of doors once more with the cow on the rope. `--place farm|tavern|cabin|kennel|pasture|road` says which.

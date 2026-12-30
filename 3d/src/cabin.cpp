@@ -358,6 +358,23 @@ Room cabin() {
     m.door();
     m.hearth();
     m.things();
+    {   // The rope: three loops of it over a peg in the post by the door, and its end hanging down before them.
+        const int cord = m.piece("rope", 113, {239.2f, 71, 241.6f, 117, 242.6f, 117, 240.2f, 71}, 46, 4, 5);
+        r.patches[size_t(cord)].object = 3;
+        Patch& p = m.of(cord, "rope", kBark);
+        std::vector<V3> pts;
+        const float low[3] = {-20, -33.5f, -25}, wide[3] = {19.5f, 23.5f, 21.5f}, front = NEAR_FRONT - 18;
+        const V3 peg{-165, 31, front};
+        for (int i = 0; i <= 108; i++) {
+            const int n = std::min(2, i / 36);
+            const float a = 2 * PI * float(i) / 36, h = (peg.y - low[n]) / 2, s = std::sin(a), c = std::cos(a);
+            pts.push_back({peg.x + 2 * float(n - 1) * c - s * wide[n] * (0.9f - 0.1f * c), peg.y - h + h * c, front - 2.2f - 1.7f * float(n) - 1.2f * std::max(0.f, c)});
+        }
+        for (int i = 1; i <= 16; i++) { const float t = float(i) / 16; pts.push_back({peg.x + 2 + 13 * t * (1.4f - 0.4f * t), peg.y - 69 * t, front - 6.8f}); }
+        m.pole(p, pts, std::vector<float>(pts.size(), 1.35f), 8);
+        m.stick("peg", peg + V3{0, -3.4f, 4}, peg + V3{0, -2.2f, -12}, {1, 0, 0}, 3.6f, 3.6f, 3, 1.4f);
+        r.things = {{3, "rope", {-163, 0, front}}};
+    }
     for (Patch& p : r.patches) if (p.from == 0) p.solid = true;
     return std::move(m.r);
 }

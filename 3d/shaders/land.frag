@@ -88,6 +88,10 @@ void main() {
     if (material == 0 || material == 12) l = mix(l, vec3(1.0), 0.35);                                                            // (these have their own light painted in)
     if (material == 5) l *= mix(1.0, BesideMan(at), glow[0].w);
     c *= mix(vec3(1.0), l, fresh);
+    if (material == 12) {                                                                                     // white hair in full sun stays hair, not a lamp
+        float top = max(c.r, max(c.g, c.b)), over = max(top - 0.40, 0.0);
+        c *= mix(1.0, (min(top, 0.40) + 0.40 * over / (over + 0.40)) / max(top, 1e-4), fresh);
+    }
     if (thin > 0.0) c += vec3(0.20, 0.17, 0.10) * pow(max(dot(m, normalize(sun.xyz + v)), 0.0), 30.0) * open * fresh;
     colour = vec4(Far(c, at, haze), 1.0);
 }

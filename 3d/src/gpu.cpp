@@ -14,8 +14,8 @@ struct Scene {                               // scene.glsl
 constexpr SDL_GPUTextureFormat HDR = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, PLAIN = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 constexpr int GLOWS = 4;
 constexpr int LAMP = 512, SUN = 2048, DAY = 4096;     // the shadow pictures' size; that of the sun out of doors
-constexpr int MAN = 1536;                             // that of the farmer's own shadow
-constexpr float MAN_WIDE = 300;                       // as in sunlight.glsl
+constexpr int MAN = 1536;                             // that of each figure's own shadow
+constexpr float MAN_WIDE[2] = {300, 460};             // so much of the ground is on it: the farmer's or the dog's, and the cow's
 constexpr Uint32 GRASS = 176 * 176, BLADES = 4 * 15;  // as in grass.vert
 constexpr float LAMP_NEAR = 2, LAMP_FAR = 1600;       // as in shadow.glsl
 
@@ -41,19 +41,23 @@ struct Gpu::Parts {
     SDL_GPUTexture *paint = nullptr, *was = nullptr, *words = nullptr, *said = nullptr, *carried = nullptr;
     int carriedW = 0, carriedH = 0, wasW = 0, wasH = 0, wordsW = 0, wordsH = 0, saidW = 0, saidH = 0;
     SDL_GPUTexture *lamps = nullptr, *sunlit = nullptr;   // how far off things are for each light
-    SDL_GPUSampler *fine = nullptr, *plain = nullptr, *nearer = nullptr, *point = nullptr;
+    SDL_GPUSampler *fine = nullptr, *tiled = nullptr, *plain = nullptr, *nearer = nullptr, *point = nullptr;
     struct Part { Uint32 first, count; V3 mid; float r; bool sun, thing = false; };
     std::vector<Part> parts;                          // the patches among the indices; sun: it can stand in the sun's way
     int w = 0, h = 0;                                 // the pictures between
     SDL_GPUTexture *color = nullptr, *depth = nullptr, *flat = nullptr, *glow[GLOWS] = {}, *mirror = nullptr, *mirrorDepth = nullptr;
-    // The farmer: his points are sent anew for each picture.
-    const std::vector<Farmer::Place>* man = nullptr;
-    Uint32 manFaces = 0;                              // (their corners)
-    SDL_GPUBuffer *manPoints = nullptr, *manCorners = nullptr;
-    SDL_GPUTransferBuffer* manUp = nullptr;
-    SDL_GPUTexture *manPaint = nullptr, *manLit = nullptr;
-    std::vector<Point> manNow;
-    V3 manAt;
+    // The farmer or the dog, and the cow: their points are sent anew for each picture.
+    struct Man {
+        const std::vector<Farmer::Place>* places = nullptr;
+        Uint32 faces = 0;                             // (their corners)
+        SDL_GPUBuffer *points = nullptr, *corners = nullptr;
+        SDL_GPUTransferBuffer* up = nullptr;
+        SDL_GPUTexture* paint = nullptr;
+        std::vector<Point> now;
+        V3 at;
+        float yaw = 0;
+    } men[2];
+    SDL_GPUTexture* manLit = nullptr;                 // their shadows, side by side
     Lens lens;
     bool outdoors = false;
     Part water{0, 0, {}, 0, false};
@@ -66,10 +70,14 @@ struct Gpu::Parts {
         SDL_WaitForGPUIdle(dev);
         between(0, 0);
         for (auto* p : {solid, glass, flame, small, last, over, lastShot, overShot, shadow, mirrored, grass}) if (p) SDL_ReleaseGPUGraphicsPipeline(dev, p);
-        if (manUp) SDL_ReleaseGPUTransferBuffer(dev, manUp);
-        for (auto* b : {points, corners, manPoints, manCorners}) if (b) SDL_ReleaseGPUBuffer(dev, b);
-        for (auto* t : {paint, was, words, said, carried, lamps, sunlit, manPaint, manLit}) if (t) SDL_ReleaseGPUTexture(dev, t);
-        for (auto* s : {fine, plain, nearer, point}) if (s) SDL_ReleaseGPUSampler(dev, s);
+        for (Man& m : men) {
+            if (m.up) SDL_ReleaseGPUTransferBuffer(dev, m.up);
+            for (auto* b : {m.points, m.corners}) if (b) SDL_ReleaseGPUBuffer(dev, b);
+            if (m.paint) SDL_ReleaseGPUTexture(dev, m.paint);
+        }
+        for (auto* b : {points, corners}) if (b) SDL_ReleaseGPUBuffer(dev, b);
+        for (auto* t : {paint, was, words, said, carried, lamps, sunlit, manLit}) if (t) SDL_ReleaseGPUTexture(dev, t);
+        for (auto* s : {fine, tiled, plain, nearer, point}) if (s) SDL_ReleaseGPUSampler(dev, s);
         if (window) SDL_ReleaseWindowFromGPUDevice(dev, window);
         SDL_DestroyGPUDevice(dev);
     }
@@ -207,7 +215,7 @@ struct Gpu::Parts {
         scene.glow[0][3] = l.shadows;
 
         const SDL_GPUBufferBinding v{points, 0}, x{corners, 0};
-        const bool someone = sendMan(cmd);
+        const bool someone = sendMen(cmd);
         const SDL_GPUTextureSamplerBinding day[6] = {{paint, fine}, {sunlit, nearer}, {sunlit, point}, {manLit, nearer}, {manLit, point}, {mirror, plain}};
         if (outdoors) {
             scene.window[1][1] = 0, scene.window[1][2] = 1 / float(tw), scene.window[1][3] = 1 / float(th);
@@ -234,7 +242,7 @@ struct Gpu::Parts {
                 const SDL_GPUTextureSamplerBinding none[6] = {day[0], day[1], day[2], day[3], day[4], {paint, plain}};   // (itself isn't there yet)
                 SDL_BindGPUFragmentSamplers(on, 0, none, 6);
                 SDL_DrawGPUIndexedPrimitives(on, solids - (thingsThere ? 0 : things), 1, 0, 0, 0);
-                if (someone) drawMan(on, none[5]);
+                if (someone) drawMen(on, none[5]);
                 SDL_EndGPURenderPass(on);
             }
         }
@@ -257,7 +265,7 @@ struct Gpu::Parts {
         SDL_BindGPUFragmentSamplers(on, 0, s, many);
         SDL_DrawGPUIndexedPrimitives(on, solids - (thingsThere ? 0 : things), 1, 0, 0, 0);
         if (someone) {
-            drawMan(on, day[5]);
+            drawMen(on, day[5]);
             SDL_BindGPUVertexBuffers(on, 0, &v, 1);
             SDL_BindGPUIndexBuffer(on, &x, SDL_GPU_INDEXELEMENTSIZE_32BIT);
         }
@@ -319,55 +327,75 @@ struct Gpu::Parts {
         SDL_EndGPURenderPass(on);
     }
 
-    // The farmer as he is now, to the card, and his shadow picture. Whether he is there.
-    bool sendMan(SDL_GPUCommandBuffer* cmd) {
+    // All of them as they are now, to the card, and the picture of their shadows. Whether anybody is there.
+    bool sendMen(SDL_GPUCommandBuffer* cmd) {
         if (!outdoors) return false;
-        const bool there = man && !manNow.empty();
-        const float at[4] = {manAt.x, manAt.y, manAt.z, there ? 1.f : 0.f};
-        std::memcpy(scene.light[0], at, 16);
-        if (!there) return false;
-        const Uint32 size = Uint32(manNow.size() * sizeof(Point));
-        void* to = SDL_MapGPUTransferBuffer(dev, manUp, true);
-        if (!to) fail("Memory");
-        std::memcpy(to, manNow.data(), size);
-        SDL_UnmapGPUTransferBuffer(dev, manUp);
+        bool any = false;
+        // (scene.glsl's lamps and flames are of no use out of doors)
+        float* const spot[2] = {scene.light[0], scene.glow[1]}, * const lit[2] = {scene.light[1], scene.glow[2]};
+        for (int i = 0; i < 2; i++) {
+            const Man& m = men[i];
+            const bool there = m.places && !m.now.empty();
+            const float at[4] = {m.at.x, m.at.y, m.at.z, there ? 1.f : 0.f};
+            std::memcpy(spot[i], at, 16), any = any || there;
+        }
+        const float way[4] = {std::sin(men[1].yaw), std::cos(men[1].yaw), 0, 0};
+        std::memcpy(scene.glow[3], way, 16);
+        if (!any) return false;
         SDL_GPUCopyPass* pass = SDL_BeginGPUCopyPass(cmd);
-        const SDL_GPUTransferBufferLocation l{manUp, 0};
-        const SDL_GPUBufferRegion r{manPoints, 0, size};
-        SDL_UploadToGPUBuffer(pass, &l, &r, true);
+        for (const Man& m : men) {
+            if (!m.places || m.now.empty()) continue;
+            const Uint32 size = Uint32(m.now.size() * sizeof(Point));
+            void* to = SDL_MapGPUTransferBuffer(dev, m.up, true);
+            if (!to) fail("Memory");
+            std::memcpy(to, m.now.data(), size);
+            SDL_UnmapGPUTransferBuffer(dev, m.up);
+            const SDL_GPUTransferBufferLocation l{m.up, 0};
+            const SDL_GPUBufferRegion r{m.points, 0, size};
+            SDL_UploadToGPUBuffer(pass, &l, &r, true);
+        }
         SDL_EndGPUCopyPass(pass);
-        // As the sun sees all, but larger, about him.
-        M4 all, near;
-        std::memcpy(all.m, scene.sunView, sizeof all.m);
-        const V3 c = manAt + V3{0, 84, 0};
-        float mid[2];
-        for (int i = 0; i < 2; i++) mid[i] = all.m[i] * c.x + all.m[4 + i] * c.y + all.m[8 + i] * c.z + all.m[12 + i];
-        const float kx = 1 / (scene.window[2][0] * MAN_WIDE), ky = 1 / (scene.window[2][1] * MAN_WIDE), where[4] = {mid[0], mid[1], kx, ky};
-        std::memcpy(scene.light[1], where, 16);
-        near.m[0] = kx, near.m[5] = ky, near.m[10] = near.m[15] = 1, near.m[12] = -mid[0] * kx, near.m[13] = -mid[1] * ky;
-        const M4 view = near * all;
         SDL_GPUDepthStencilTargetInfo d{};
         d.texture = manLit, d.clear_depth = 1, d.load_op = SDL_GPU_LOADOP_CLEAR, d.store_op = SDL_GPU_STOREOP_STORE, d.cycle = true;
         d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE, d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
         SDL_GPURenderPass* on = SDL_BeginGPURenderPass(cmd, nullptr, 0, &d);
         SDL_BindGPUGraphicsPipeline(on, shadow);
-        SDL_PushGPUVertexUniformData(cmd, 0, view.m, sizeof view.m);
-        bindMan(on);
-        SDL_DrawGPUIndexedPrimitives(on, manFaces, 1, 0, 0, 0);
+        for (int n = 0; n < 2; n++) {                 // as the sun sees all, but larger, about each
+            const Man& m = men[n];
+            if (!m.places || m.now.empty()) continue;
+            M4 all, near;
+            std::memcpy(all.m, scene.sunView, sizeof all.m);
+            const V3 c = m.at + V3{0, 84, 0};
+            float mid[2];
+            for (int i = 0; i < 2; i++) mid[i] = all.m[i] * c.x + all.m[4 + i] * c.y + all.m[8 + i] * c.z + all.m[12 + i];
+            const float kx = 1 / (scene.window[2][0] * MAN_WIDE[n]), ky = 1 / (scene.window[2][1] * MAN_WIDE[n]), where[4] = {mid[0], mid[1], kx, ky};
+            std::memcpy(lit[n], where, 16);
+            near.m[0] = kx, near.m[5] = ky, near.m[10] = near.m[15] = 1, near.m[12] = -mid[0] * kx, near.m[13] = -mid[1] * ky;
+            const M4 view = near * all;
+            const SDL_GPUViewport half{float(n * MAN), 0, float(MAN), float(MAN), 0, 1};
+            const SDL_Rect only{n * MAN, 0, MAN, MAN};
+            SDL_SetGPUViewport(on, &half), SDL_SetGPUScissor(on, &only);
+            SDL_PushGPUVertexUniformData(cmd, 0, view.m, sizeof view.m);
+            bindMan(on, m);
+            SDL_DrawGPUIndexedPrimitives(on, m.faces, 1, 0, 0, 0);
+        }
         SDL_EndGPURenderPass(on);
         return true;
     }
-    void bindMan(SDL_GPURenderPass* on) {
-        const SDL_GPUBufferBinding v{manPoints, 0}, x{manCorners, 0};
+    static void bindMan(SDL_GPURenderPass* on, const Man& m) {
+        const SDL_GPUBufferBinding v{m.points, 0}, x{m.corners, 0};
         SDL_BindGPUVertexBuffers(on, 0, &v, 1);
         SDL_BindGPUIndexBuffer(on, &x, SDL_GPU_INDEXELEMENTSIZE_32BIT);
     }
     // With the pipeline that is on already.
-    void drawMan(SDL_GPURenderPass* on, const SDL_GPUTextureSamplerBinding& mirror_) {
-        bindMan(on);
-        const SDL_GPUTextureSamplerBinding s[6] = {{manPaint, fine}, {sunlit, nearer}, {sunlit, point}, {manLit, nearer}, {manLit, point}, mirror_};
-        SDL_BindGPUFragmentSamplers(on, 0, s, 6);
-        SDL_DrawGPUIndexedPrimitives(on, manFaces, 1, 0, 0, 0);
+    void drawMen(SDL_GPURenderPass* on, const SDL_GPUTextureSamplerBinding& mirror_) {
+        for (const Man& m : men) {
+            if (!m.places || m.now.empty()) continue;
+            bindMan(on, m);
+            const SDL_GPUTextureSamplerBinding s[6] = {{m.paint, &m == men ? fine : tiled}, {sunlit, nearer}, {sunlit, point}, {manLit, nearer}, {manLit, point}, mirror_};
+            SDL_BindGPUFragmentSamplers(on, 0, s, 6);
+            SDL_DrawGPUIndexedPrimitives(on, m.faces, 1, 0, 0, 0);
+        }
     }
     // One picture of how far off things are. Only what is near enough, and within a cube's side if `reach` is given.
     void cast(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* to, Uint32 layer, const M4& view, V3 from, V3 r, V3 u, V3 f, float reach) {
@@ -392,7 +420,7 @@ struct Gpu::Parts {
         }
         SDL_EndGPURenderPass(on);
     }
-    // All the shadow pictures. Once: neither the room nor its lights move.
+    // All the shadow pictures. Once, and again when something is taken away: neither the room nor its lights move.
     void castAll(const Room& room) {
         const int lights = int(scene.walls[3]);
         const SDL_GPUTextureUsageFlags use = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
@@ -403,20 +431,9 @@ struct Gpu::Parts {
         if (lights && !lamps) fail("The shadows");
         const int fine_ = outdoors ? DAY : SUN;
         sunlit = texture(SDL_GPU_TEXTUREFORMAT_D32_FLOAT, use, fine_, fine_);
-        // A cube's sides: right, up and forward of each.
-        const V3 X{1, 0, 0}, Y{0, 1, 0}, Z{0, 0, 1};
-        const V3 side[6][3] = {{Z * -1, Y, X}, {Z, Y, X * -1}, {X, Z * -1, Y}, {X, Z, Y * -1}, {X, Y, Z}, {X * -1, Y, Z * -1}};
-        M4 lens;
-        lens.m[0] = lens.m[5] = 1, lens.m[10] = LAMP_FAR / (LAMP_FAR - LAMP_NEAR), lens.m[11] = 1, lens.m[14] = -LAMP_NEAR * LAMP_FAR / (LAMP_FAR - LAMP_NEAR);
-        for (int n = 0; n < lights; n++) {
-            SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(dev);
-            if (!cmd) fail("The shadows");
-            const V3 at{scene.light[n][0], scene.light[n][1], scene.light[n][2]};
-            for (int k = 0; k < 6; k++) cast(cmd, lamps, Uint32(n * 6 + k), lens * axes(side[k][0], side[k][1], side[k][2], at), at, side[k][0], side[k][1], side[k][2], scene.light[n][3]);
-            SDL_SubmitGPUCommandBuffer(cmd);
-        }
+        castLamps();
         // The sun: from outside, straight, just wide enough for the whole room.
-        const V3 f = V3{scene.sun[0], scene.sun[1], scene.sun[2]} * -1, r = unit(cross(Y, f)), u = cross(f, r);
+        const V3 f = V3{scene.sun[0], scene.sun[1], scene.sun[2]} * -1, r = unit(cross(V3{0, 1, 0}, f)), u = cross(f, r);
         V3 low{1e9f, 1e9f, 1e9f}, high = low * -1;
         for (int k = 0; k < 8; k++) {
             const float more = outdoors ? 600.f : 0.f;   // (what stands beyond the fence casts shadows too)
@@ -431,6 +448,20 @@ struct Gpu::Parts {
         std::memcpy(scene.sunView, view.m, sizeof scene.sunView);
         if (outdoors) scene.window[2][0] = 1 / size.x, scene.window[2][1] = 1 / size.y, scene.window[2][2] = 1 / size.z;
         castSun();
+    }
+    void castLamps() {
+        // A cube's sides: right, up and forward of each.
+        const V3 X{1, 0, 0}, Y{0, 1, 0}, Z{0, 0, 1};
+        const V3 side[6][3] = {{Z * -1, Y, X}, {Z, Y, X * -1}, {X, Z * -1, Y}, {X, Z, Y * -1}, {X, Y, Z}, {X * -1, Y, Z * -1}};
+        M4 lens;
+        lens.m[0] = lens.m[5] = 1, lens.m[10] = LAMP_FAR / (LAMP_FAR - LAMP_NEAR), lens.m[11] = 1, lens.m[14] = -LAMP_NEAR * LAMP_FAR / (LAMP_FAR - LAMP_NEAR);
+        for (int n = 0; n < int(scene.walls[3]); n++) {
+            SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(dev);
+            if (!cmd) fail("The shadows");
+            const V3 at{scene.light[n][0], scene.light[n][1], scene.light[n][2]};
+            for (int k = 0; k < 6; k++) cast(cmd, lamps, Uint32(n * 6 + k), lens * axes(side[k][0], side[k][1], side[k][2], at), at, side[k][0], side[k][1], side[k][2], scene.light[n][3]);
+            SDL_SubmitGPUCommandBuffer(cmd);
+        }
     }
     void castSun() {
         SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(dev);
@@ -501,6 +532,8 @@ Gpu::Gpu(SDL_Window* window, const Room& room, const Atlas& atlas) : p_(new Part
     p.plain = SDL_CreateGPUSampler(p.dev, &s);
     s.max_lod = 3, s.enable_anisotropy = true, s.max_anisotropy = 8;   // (smaller, and the patches' borders would run together)
     p.fine = SDL_CreateGPUSampler(p.dev, &s);
+    s.max_lod = 1;                                                     // (the cow's skin has a small square for each face)
+    p.tiled = SDL_CreateGPUSampler(p.dev, &s);
     s = {};
     s.address_mode_u = s.address_mode_v = s.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     p.point = SDL_CreateGPUSampler(p.dev, &s);
@@ -575,7 +608,7 @@ Gpu::Gpu(SDL_Window* window, const Room& room, const Atlas& atlas) : p_(new Part
         const float land[4] = {room.floor, room.eye / 136.3f, room.mountains ? 1e6f : 1350.f, room.mountains ? 2e6f : 2150.f};
         std::memcpy(c.light[2], room.flat.data(), 16), std::memcpy(c.light[3], land, 16);
         p.castAll(room);
-        p.manLit = p.texture(SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER, MAN, MAN);
+        p.manLit = p.texture(SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER, 2 * MAN, MAN);
         return;
     }
     const float hearth[4] = {room.hearth.x, room.floor + 40, room.hearth.z + room.hearthOut, 1500};
@@ -592,30 +625,31 @@ Gpu::Gpu(SDL_Window* window, const Room& room, const Atlas& atlas) : p_(new Part
 
 Gpu::~Gpu() = default;
 
-void Gpu::figure(const std::vector<Farmer::Place>& places, const std::vector<uint32_t>& tri, const Atlas& atlas) {
+void Gpu::figure(const std::vector<Farmer::Place>& places, const std::vector<uint32_t>& tri, const Atlas& atlas, bool second) {
     Parts& p = *p_;
     if (!p.outdoors) return;
-    p.man = &places, p.manFaces = Uint32(tri.size());
-    p.manCorners = p.buffer(tri.data(), tri.size() * 4, SDL_GPU_BUFFERUSAGE_INDEX);
+    Parts::Man& m = p.men[second];
+    m.places = &places, m.faces = Uint32(tri.size());
+    m.corners = p.buffer(tri.data(), tri.size() * 4, SDL_GPU_BUFFERUSAGE_INDEX);
     SDL_GPUBufferCreateInfo i{};
     i.usage = SDL_GPU_BUFFERUSAGE_VERTEX, i.size = Uint32(places.size() * sizeof(Point));
-    p.manPoints = SDL_CreateGPUBuffer(p.dev, &i);
+    m.points = SDL_CreateGPUBuffer(p.dev, &i);
     SDL_GPUTransferBufferCreateInfo t{};
     t.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, t.size = i.size;
-    p.manUp = SDL_CreateGPUTransferBuffer(p.dev, &t);
-    if (!p.manPoints || !p.manUp) fail("A buffer");
-    p.manPaint = p.texture(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB, SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, atlas.size, atlas.size, 4);
-    p.send(atlas.px.data(), Uint32(atlas.px.size() * 4), nullptr, p.manPaint, atlas.size, atlas.size, true);
+    m.up = SDL_CreateGPUTransferBuffer(p.dev, &t);
+    if (!m.points || !m.up) fail("A buffer");
+    m.paint = p.texture(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB, SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, atlas.size, atlas.size, 4);
+    p.send(atlas.px.data(), Uint32(atlas.px.size() * 4), nullptr, m.paint, atlas.size, atlas.size, true);
 }
 
-void Gpu::stand(const std::vector<Farmer::Point>& points, V3 at) {
-    Parts& p = *p_;
-    if (!p.man || (!points.empty() && points.size() != p.man->size())) return;
-    p.manAt = at;
-    p.manNow.resize(points.size());
+void Gpu::stand(const std::vector<Farmer::Point>& points, V3 at, float yaw, bool second) {
+    Parts::Man& m = p_->men[second];
+    if (!m.places || (!points.empty() && points.size() != m.places->size())) return;
+    m.at = at, m.yaw = yaw;
+    m.now.resize(points.size());
     for (size_t i = 0; i < points.size(); i++) {
         const Farmer::Point& q = points[i];
-        p.manNow[i] = {{q.p.x, q.p.y, q.p.z}, {q.n.x, q.n.y, q.n.z}, {(*p.man)[i].u, (*p.man)[i].v, float(kBody)}};
+        m.now[i] = {{q.p.x, q.p.y, q.p.z}, {q.n.x, q.n.y, q.n.z}, {(*m.places)[i].u, (*m.places)[i].v, float(kBody)}};
     }
 }
 
@@ -647,13 +681,14 @@ void Gpu::things(bool there) {
     Parts& p = *p_;
     if (p.thingsThere == there || !p.things) return;
     p.thingsThere = there;
-    if (p.outdoors) p.castSun();
+    if (!p.outdoors) p.castLamps();
+    p.castSun();
 }
 
 void Gpu::mouth(const Farmer::Mouth& m, int n) {
     Parts& p = *p_;
-    if (!p.manPaint || n < 0 || size_t(n) >= m.px.size()) return;
-    p.send(m.px[size_t(n)].data(), Uint32(m.px[size_t(n)].size() * 4), nullptr, p.manPaint, m.w, m.h, true, m.x, m.y);
+    if (!p.men[0].paint || n < 0 || size_t(n) >= m.px.size()) return;
+    p.send(m.px[size_t(n)].data(), Uint32(m.px[size_t(n)].size() * 4), nullptr, p.men[0].paint, m.w, m.h, true, m.x, m.y);
 }
 
 void Gpu::draw(const Look& look) {

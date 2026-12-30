@@ -108,6 +108,28 @@ SDL_Surface* Story::icon(int n) const {
     } catch (const std::exception&) { return nullptr; }
 }
 
+dl::Pcm Story::sound(const std::string& name) const {
+    auto b = res_.tryLoad("SD\\" + name);
+    if (!b) b = res_.tryLoad(name);
+    try { if (b) return dl::decodeVoc(*b); } catch (const std::exception&) {}
+    return {};
+}
+
+// The places' numbers in the game: the road 65, the pasture 51, the kennel 66 (its door 2 leads to the pasture).
+bool Story::canLead() const {
+    return world_.objectState(3) > 0 && world_.globals.size() > COW && world_.videoScript(65, 1) && world_.videoScript(51, 1) && world_.doorScript(66, 2) && world_.doorScript(51, 1)
+        && !world_.videoScripts.empty() && !world_.doorScripts.empty();
+}
+void Story::run(const std::vector<dl::Script>& scripts, int location, int number) {
+    if (!canLead()) return;
+    world_.location = location;
+    dl::runScript(scripts, number, world_);       // (its films are what one sees here anyhow)
+}
+void Story::lead() { run(world_.videoScripts, 65, world_.videoScript(65, 1)); }
+void Story::tie() { run(world_.videoScripts, 51, world_.videoScript(51, 1)); }
+void Story::toPasture() { if (cow() == 1) run(world_.doorScripts, 66, world_.doorScript(66, 2)); }
+void Story::fromPasture() { if (cow() == 2) run(world_.doorScripts, 51, world_.doorScript(51, 1)); }
+
 std::unique_ptr<Growls> Story::growls(int location) const {
     return std::make_unique<Growls>(res_, world_, location >= 1 && size_t(location) <= world_.monsters.size() ? world_.monsterType(location) : 0);
 }

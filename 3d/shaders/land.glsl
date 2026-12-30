@@ -4,7 +4,8 @@
 //   window[2]: xyz: 1 / how much the sun's shadow picture spans, to the side, up, and away
 //   light[2]: where the ground is flat: about x z, so far to each side; light[3]: x: the ground's height, y: how large things are (the farm's: 1),
 //             zw: between which heights far mountains go over into the sky
-//   light[0]: where the farmer stands, w: whether he is there; light[1]: his own shadow picture's middle on the sun's, and how much larger it is
+//   light[0], glow[1]: where the farmer (or the dog) and the cow stand, w: whether they are there; light[1], glow[2]: their own shadow pictures'
+//             middle on the sun's, and how much larger they are; glow[3]: xy: which way she looks
 #include "scene.glsl"
 float Hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float Noise(vec2 p) {
