@@ -157,8 +157,10 @@ void fill(std::vector<Texel>& t, int w, int h) {
         }
 }
 // What each stuff is like: the pieces taken of it, along its grain and across, in units.
-struct Kind { float along, across; };
-constexpr Kind KIND[STUFFS] = {{0, 0}, {24, 20}, {16, 11}, {44, 13}, {30, 13}, {24, 24}, {34, 34}, {40, 40}, {0, 0}, {0, 0}};   // (none of clay and iron: they are smooth)
+// And its colour in the dark: where the game painted no more than black, so that a light brought there shows what it is.
+struct Kind { float along, across; V3 dark; };
+constexpr Kind KIND[STUFFS] = {{0, 0, {}}, {24, 20, {16, 6.5f, 4}}, {16, 11, {16, 6.5f, 4}}, {44, 13, {15, 9, 5}}, {30, 13, {15, 7, 4}}, {24, 24, {16, 13.5f, 9}},
+                               {34, 34, {15, 12, 7.5f}}, {40, 40, {14, 12, 8}}, {0, 0, {}}, {0, 0, {}}};   // (none of clay and iron: they are smooth)
 
 // Whether a view's colour can be this stuff's own (0 to 255).
 bool own(Stuff s, V3 c) {
@@ -271,7 +273,7 @@ void gather(const Patch& p, const std::vector<Texel>& t, const std::vector<uint8
 
 // What no view shows well was filled smoothly. This lays pieces of the same stuff over it, each such that it goes
 // on from what is there already, as light and of such a colour as the smooth filling.
-void weave(std::vector<Texel>& t, const std::vector<uint8_t>& seen, const Patch& p, const std::vector<Sample>& from) {
+void weave(std::vector<Texel>& t, std::vector<uint8_t> seen, const Patch& p, const std::vector<Sample>& from) {
     if (from.empty() || p.stuff == kNone) return;
     const int w = p.pw, h = p.ph;
     const Kind k = KIND[p.stuff];
@@ -289,6 +291,12 @@ void weave(std::vector<Texel>& t, const std::vector<uint8_t>& seen, const Patch&
             const float a = std::clamp(s[i].w * 2 - 0.8f, 0.f, 1.f);
             base[i].r += (s[i].r - base[i].r) * a, base[i].g += (s[i].g - base[i].g) * a, base[i].b += (s[i].b - base[i].b) * a;
         }
+    }
+    for (size_t i = 0; i < t.size(); i++) {
+        const float dark = std::max({base[i].r / k.dark.x, base[i].g / k.dark.y, base[i].b / k.dark.z});
+        if (dark >= 1) continue;
+        seen[i] = uint8_t(float(seen[i]) * std::clamp((dark - 0.6f) * 2.5f, 0.f, 1.f));
+        base[i].r = std::max(base[i].r, k.dark.x), base[i].g = std::max(base[i].g, k.dark.y), base[i].b = std::max(base[i].b, k.dark.z);
     }
     // What is there, in shares of what is round about.
     std::vector<V3> laid(size_t(w) * h);

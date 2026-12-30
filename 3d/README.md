@@ -22,11 +22,12 @@ On Windows it also looks at the CD drives. A folder with just `OBRG.KFG` is enou
 | | |
 |---|---|
 | Mouse (click to catch it, Esc lets it go) | look |
-| W A S D or the arrows | walk; with Shift, faster |
+| W A S D or the arrows | walk; with Shift, run |
 | Wheel | zoom |
 | Tab, held | the game's own picture from the nearest spot, to compare |
 | L | new light, or as the game painted it |
 | F | the hearth's fire |
+| X | shadows on or off (off is quicker on a slow graphics card) |
 | F11, H, Esc | full screen, help, quit |
 
 A gamepad's sticks work too (A compares), and on a touch screen the left half walks and the right half looks.
@@ -58,11 +59,13 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
   out. Then dark joints and cracks sink into the floor, the walls and the hearth. A blurred copy of the brightness is kept beside the colours.
 - `gpu.cpp` and `shaders/`: draws it with SDL3's GPU calls: light in high range with 4x smoothing, candles and fire that
   light what is near them, the sun through the windows with haze and dust in it, green glass, and glow.
+- Shadows (`shaders/shadow.glsl`): each candle, the fire and the sun have a picture of how far off everything is, made once
+  at the start, as only the flames move. Their edges are sharp near the thing and soften further off, and sway with the flame.
 
 ## Known faults
 
 - What no picture shows is a guess, if of the right wood or stone: under the tables, behind the bar, the far sides of stools.
-- Shadows are the painted ones; the new lights cast none.
+- The pictures have shadows painted in them, which stay faintly under the new ones.
 - A few plates, knives and edges have a speck of what was beside them in the picture.
 - It takes some seconds to start, and about 200 MB of the graphics card's memory.
 - Nobody is in, and the door doesn't open.

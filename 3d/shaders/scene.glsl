@@ -7,8 +7,12 @@ layout(std140, set = SCENE_SET, binding = 0) uniform Scene {
     vec4 window[3];    // the left wall's: z from and to, y from and to
     vec4 walls;        // x of the left wall and the right one, y of the floor, lights
     vec4 light[12];
-    vec4 glow[12];
+    vec4 glow[12];     // the first's w: how much of the shadows there is
+    mat4 sunView;      // the room as the sun sees it
 };
+#ifdef SHADOWS
+#include "shadow.glsl"
+#endif
 // Light and flames never stand quite still. n: another for each.
 float Flicker(float n) {
     float t = eye.w;
@@ -41,7 +45,11 @@ vec3 Haze(vec3 p, vec2 pixel) {
         float a = (float(i) + shift) * each;
         vec3 q = eye.xyz + d * a;
         float thick = 0.8 + 0.25 * sin(q.x * 0.021 + eye.w * 0.13) * sin(q.y * 0.031 - eye.w * 0.09 + q.z * 0.017);
-        s += Through(q, 3.0) * thick * smoothstep(5.0, 80.0, a);
+        float k = Through(q, 3.0) * thick * smoothstep(5.0, 80.0, a);
+#ifdef SHADOWS
+        if (k > 0.01 && glow[0].w > 0.0) k *= mix(1.0, Sunny(q), glow[0].w);
+#endif
+        s += k;
     }
     float at_ = pow(max(dot(d, sun.xyz), 0.0), 3.0);     // more when one looks toward the sun
     return vec3(1.0, 0.66, 0.31) * s * each * (0.00036 + 0.0007 * at_) * sun.w * right.w;

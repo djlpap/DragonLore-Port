@@ -3,7 +3,7 @@
 //   tavern3d [FOLDER]            the folder with DRAGON1 and DRAGON2 (or OBRG.KFG); without it: beside the
 //                                program, the current folder, those above them, and (Windows) the CD drives
 // For tests:
-//   --shot FILE.bmp [--size W,H] [--at X,Z,YAW,PITCH] [--old] [--time S] [--view N]   one picture, no window
+//   --shot FILE.bmp [--size W,H] [--at X,Z,YAW,PITCH] [--old] [--flat] [--time S] [--view N]   one picture, no window
 //                                (--view -1: all of the game's views, FILE1.bmp and so on)
 //   --walk                       walks to and fro by itself through the room, and says whether it got stuck
 #include "gpu.h"
@@ -83,6 +83,7 @@ float turnTo(float from, float to) { return std::remainder(to - from, 2 * PI); }
 int run(int argc, char** argv) {
     std::vector<std::string> dirs;
     std::string shot;
+    Look look;
     int w = 1280, h = 720, view = 0;
     float at[4] = {0, 60, 180, -4};
     bool old = false, walk = false;
@@ -96,6 +97,7 @@ int run(int argc, char** argv) {
         else if (a == "--time") when = std::atof(next), i++;
         else if (a == "--view") view = std::atoi(next), i++;
         else if (a == "--old") old = true;
+        else if (a == "--flat") look.shadows = 0;
         else if (a == "--walk") walk = true;
         else dirs.push_back(a);
     }
@@ -104,7 +106,6 @@ int run(int argc, char** argv) {
     if (!SDL_Init(walk ? 0 : shot.empty() ? SDL_INIT_VIDEO | SDL_INIT_GAMEPAD : SDL_INIT_VIDEO)) throw std::runtime_error(SDL_GetError());
 
     Room room = tavern();
-    Look look;
     look.eye = {at[0], 0, at[1]}, look.yaw = at[2] * PI / 180, look.pitch = at[3] * PI / 180;
 
     if (walk) {   // no graphics card, no game's files
@@ -173,12 +174,12 @@ int run(int argc, char** argv) {
 
     const std::vector<std::string> help = {
         "Mouse, or drag a finger on the right half: look   (click: catch the mouse, Esc: let it go)",
-        "W A S D or arrows, or a finger on the left half: walk     Shift: faster     Wheel: zoom",
+        "W A S D or arrows, or a finger on the left half: walk     Shift: run     Wheel: zoom",
         "Tab (hold): the game's own picture from the nearest spot",
-        "L: new light, or as the game painted it     F: fire     F11: full screen     H: this help",
+        "L: new light, or as the game painted it     F: fire     X: shadows     F11: full screen     H: this help",
         std::to_string(large) + " of " + std::to_string(shots.size()) + " pictures AI upscaled" + (large ? "" : " (tools/upscale.py makes them sharper)") + "     " + gpu.card(),
     };
-    bool showHelp = true, wantLight = true, wantFire = true, caught = false, full = false, comparing = false;
+    bool showHelp = true, wantLight = true, wantFire = true, wantShadows = true, caught = false, full = false, comparing = false;
     auto words = [&](bool on) {
         SDL_Surface* s = on ? write(help) : nullptr;
         gpu.text(s);
@@ -233,6 +234,7 @@ int run(int argc, char** argv) {
                     break;
                 case SDLK_L: wantLight = !wantLight; break;
                 case SDLK_F: wantFire = !wantFire; break;
+                case SDLK_X: wantShadows = !wantShadows; break;
                 case SDLK_H: words(showHelp = !showHelp), shown = -1e9; break;
                 case SDLK_F11: SDL_SetWindowFullscreen(window.get(), full = !full); break;
                 default: break;
@@ -288,7 +290,7 @@ int run(int argc, char** argv) {
             side += pushX + stick(SDL_GAMEPAD_AXIS_LEFTX), on += pushY - stick(SDL_GAMEPAD_AXIS_LEFTY);
             const float much = std::sqrt(side * side + on * on);
             if (much > 1) side /= much, on /= much;
-            const float fast = down(SDL_SCANCODE_LSHIFT) || down(SDL_SCANCODE_RSHIFT) || (pad && SDL_GetGamepadButton(pad.get(), SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)) ? 270.f : 145.f;
+            const float fast = down(SDL_SCANCODE_LSHIFT) || down(SDL_SCANCODE_RSHIFT) || (pad && SDL_GetGamepadButton(pad.get(), SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)) ? 430.f : 270.f;
             const float c = std::cos(look.yaw), s = std::sin(look.yaw), ease = 1 - std::exp(-dt * 9);
             speedX += ((side * c + on * s) * fast - speedX) * ease, speedZ += ((on * c - side * s) * fast - speedZ) * ease;
             V3 p = look.eye;
@@ -305,6 +307,8 @@ int run(int argc, char** argv) {
         look.fresh += ((wantLight ? 1.f : 0.f) - look.fresh) * (1 - std::exp(-dt * 5));
         if (!wantLight && look.fresh < 0.004f) look.fresh = 0;
         look.fire += ((wantFire ? 1.f : 0.f) - look.fire) * (1 - std::exp(-dt * 3));
+        look.shadows += ((wantShadows ? 1.f : 0.f) - look.shadows) * (1 - std::exp(-dt * 5));
+        if (!wantShadows && look.shadows < 0.004f) look.shadows = 0;
         gpu.draw(look);
     }
     return 0;

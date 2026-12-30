@@ -10,6 +10,7 @@ struct Look {                      // the camera, and what is on
     float tall = 0.52f;            // the view's half height, a unit away
     float fresh = 1;               // the new light: 0 the room as the game's pictures have it
     float fire = 1;
+    float shadows = 1;
     float bright = 1.5f;
     double seconds = 0;
     float compare = 0;             // how much of the original picture is laid over it

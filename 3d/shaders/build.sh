@@ -5,7 +5,7 @@ out=../src/shaders.h
 echo "// Made by shaders/build.sh from the shaders there (SPIR-V, for Vulkan)." > "$out.new"
 echo "#pragma once" >> "$out.new"
 echo "#include <cstdint>" >> "$out.new"
-for f in room.vert room.frag flame.vert flame.frag over.vert copy.frag small.frag last.frag; do
+for f in shadow.vert shadow.frag room.vert room.frag flame.vert flame.frag over.vert copy.frag small.frag last.frag; do
     n=$(echo $f | tr . _)
     glslangValidator -V --quiet -Os --vn $n -o "$n.tmp" "$f" || glslangValidator -V --quiet --vn $n -o "$n.tmp" "$f" || { rm -f "$n.tmp" "$out.new"; exit 1; }
     grep -v "#pragma once\|^[[:space:]]*//" "$n.tmp" | sed 's/^const uint32_t/static const uint32_t/' | tr -d '\t' >> "$out.new"

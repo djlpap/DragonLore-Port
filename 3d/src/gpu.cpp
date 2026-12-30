@@ -9,10 +9,21 @@ namespace {
 
 struct Point { float p[3], n[3], t[3]; };   // as the shaders take it
 struct Scene {                               // scene.glsl
-    float view[16], eye[4], right[4], up[4], sun[4], window[3][4], walls[4], light[12][4], glow[12][4];
+    float view[16], eye[4], right[4], up[4], sun[4], window[3][4], walls[4], light[12][4], glow[12][4], sunView[16];
 };
 constexpr SDL_GPUTextureFormat HDR = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, PLAIN = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 constexpr int GLOWS = 4;
+constexpr int LAMP = 512, SUN = 2048;                 // the shadow pictures' size
+constexpr float LAMP_NEAR = 2, LAMP_FAR = 1600;       // as in shadow.glsl
+
+// What one sees from `eye` with these axes: as the shaders take it.
+M4 axes(V3 r, V3 u, V3 f, V3 eye) {
+    M4 m;
+    const V3 row[3] = {r, u, f};
+    for (int i = 0; i < 3; i++) m.m[i] = row[i].x, m.m[4 + i] = row[i].y, m.m[8 + i] = row[i].z, m.m[12 + i] = -dot(row[i], eye);
+    m.m[15] = 1;
+    return m;
+}
 }  // namespace
 
 struct Gpu::Parts {
@@ -20,12 +31,15 @@ struct Gpu::Parts {
     SDL_GPUDevice* dev = nullptr;
     SDL_GPUTextureFormat out = PLAIN, depthFormat = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
     SDL_GPUSampleCount smooth = SDL_GPU_SAMPLECOUNT_4;
-    SDL_GPUGraphicsPipeline *solid = nullptr, *glass = nullptr, *flame = nullptr, *small = nullptr, *last = nullptr, *over = nullptr, *lastShot = nullptr, *overShot = nullptr;
+    SDL_GPUGraphicsPipeline *solid = nullptr, *glass = nullptr, *flame = nullptr, *small = nullptr, *last = nullptr, *over = nullptr, *lastShot = nullptr, *overShot = nullptr, *shadow = nullptr;
     SDL_GPUBuffer *points = nullptr, *corners = nullptr;
     Uint32 solids = 0, glasses = 0, flames = 0;       // indices, one after the other
     SDL_GPUTexture *paint = nullptr, *was = nullptr, *words = nullptr;
     int wasW = 0, wasH = 0, wordsW = 0, wordsH = 0;
-    SDL_GPUSampler *fine = nullptr, *plain = nullptr;
+    SDL_GPUTexture *lamps = nullptr, *sunlit = nullptr;   // how far off things are for each light
+    SDL_GPUSampler *fine = nullptr, *plain = nullptr, *nearer = nullptr, *point = nullptr;
+    struct Part { Uint32 first, count; V3 mid; float r; bool sun; };
+    std::vector<Part> parts;                          // the patches among the indices; sun: it can stand in the sun's way
     int w = 0, h = 0;                                 // the pictures between
     SDL_GPUTexture *color = nullptr, *depth = nullptr, *flat = nullptr, *glow[GLOWS] = {};
     Scene scene{};
@@ -36,10 +50,10 @@ struct Gpu::Parts {
         if (!dev) return;
         SDL_WaitForGPUIdle(dev);
         between(0, 0);
-        for (auto* p : {solid, glass, flame, small, last, over, lastShot, overShot}) if (p) SDL_ReleaseGPUGraphicsPipeline(dev, p);
+        for (auto* p : {solid, glass, flame, small, last, over, lastShot, overShot, shadow}) if (p) SDL_ReleaseGPUGraphicsPipeline(dev, p);
         for (auto* b : {points, corners}) if (b) SDL_ReleaseGPUBuffer(dev, b);
-        for (auto* t : {paint, was, words}) if (t) SDL_ReleaseGPUTexture(dev, t);
-        for (auto* s : {fine, plain}) if (s) SDL_ReleaseGPUSampler(dev, s);
+        for (auto* t : {paint, was, words, lamps, sunlit}) if (t) SDL_ReleaseGPUTexture(dev, t);
+        for (auto* s : {fine, plain, nearer, point}) if (s) SDL_ReleaseGPUSampler(dev, s);
         if (window) SDL_ReleaseWindowFromGPUDevice(dev, window);
         SDL_DestroyGPUDevice(dev);
     }
@@ -53,7 +67,7 @@ struct Gpu::Parts {
         if (!s) fail("A shader");
         return s;
     }
-    enum Mix { kSolid, kOver, kAdd };
+    enum Mix { kSolid, kOver, kAdd, kDepth };   // (kDepth: no colour, for the shadows)
     SDL_GPUGraphicsPipeline* pipe(SDL_GPUShader* v, SDL_GPUShader* f, bool world, Mix mix, SDL_GPUTextureFormat to) {
         SDL_GPUGraphicsPipelineCreateInfo i{};
         i.vertex_shader = v, i.fragment_shader = f;
@@ -65,23 +79,23 @@ struct Gpu::Parts {
         if (world) {
             i.vertex_input_state.vertex_buffer_descriptions = &b, i.vertex_input_state.num_vertex_buffers = 1;
             i.vertex_input_state.vertex_attributes = a, i.vertex_input_state.num_vertex_attributes = 3;
-            i.multisample_state.sample_count = smooth;
-            i.depth_stencil_state.enable_depth_test = true, i.depth_stencil_state.enable_depth_write = mix == kSolid;
+            i.multisample_state.sample_count = mix == kDepth ? SDL_GPU_SAMPLECOUNT_1 : smooth;
+            i.depth_stencil_state.enable_depth_test = true, i.depth_stencil_state.enable_depth_write = mix == kSolid || mix == kDepth;
             i.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS;
-            i.target_info.has_depth_stencil_target = true, i.target_info.depth_stencil_format = depthFormat;
+            i.target_info.has_depth_stencil_target = true, i.target_info.depth_stencil_format = mix == kDepth ? SDL_GPU_TEXTUREFORMAT_D32_FLOAT : depthFormat;
         }
         i.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
         i.rasterizer_state.enable_depth_clip = true;
         SDL_GPUColorTargetDescription c{};
         c.format = to;
-        if (mix != kSolid) {
+        if (mix == kOver || mix == kAdd) {
             c.blend_state.enable_blend = true;
             c.blend_state.src_color_blendfactor = mix == kAdd ? SDL_GPU_BLENDFACTOR_ONE : SDL_GPU_BLENDFACTOR_SRC_ALPHA;
             c.blend_state.dst_color_blendfactor = mix == kAdd ? SDL_GPU_BLENDFACTOR_ONE : SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
             c.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO, c.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
             c.blend_state.color_blend_op = c.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
         }
-        i.target_info.color_target_descriptions = &c, i.target_info.num_color_targets = 1;
+        i.target_info.color_target_descriptions = &c, i.target_info.num_color_targets = mix == kDepth ? 0 : 1;
         SDL_GPUGraphicsPipeline* p = SDL_CreateGPUGraphicsPipeline(dev, &i);
         if (!p) fail("A pipeline");
         return p;
@@ -160,10 +174,8 @@ struct Gpu::Parts {
         between(tw, th);
         const float cy = std::cos(l.yaw), sy = std::sin(l.yaw), cp = std::cos(l.pitch), sp = std::sin(l.pitch);
         const V3 r{cy, 0, -sy}, f{sy * cp, sp, cy * cp}, u{-sy * sp, cp, -cy * sp};
-        M4 eye, lens;
-        const V3 row[3] = {r, u, f};
-        for (int i = 0; i < 3; i++) eye.m[i] = row[i].x, eye.m[4 + i] = row[i].y, eye.m[8 + i] = row[i].z, eye.m[12 + i] = -dot(row[i], l.eye);
-        eye.m[15] = 1;
+        const M4 eye = axes(r, u, f, l.eye);
+        M4 lens;
         const float NEAR = 3, FAR = 9000, wide = l.tall * float(tw) / float(th);
         lens.m[0] = 1 / wide, lens.m[5] = 1 / l.tall, lens.m[10] = FAR / (FAR - NEAR), lens.m[11] = 1, lens.m[14] = -NEAR * FAR / (FAR - NEAR);
         const M4 view = lens * eye;
@@ -172,7 +184,9 @@ struct Gpu::Parts {
         put(scene.eye, l.eye, float(std::fmod(l.seconds, 3600.0)));
         put(scene.right, r, l.fresh), put(scene.up, u, l.fire);
         const float t = scene.eye[3];
-        put(scene.glow[candles], V3{3.4f, 1.45f, 0.42f} * (l.fire * (0.85f + 0.1f * std::sin(t * 7.3f) * std::sin(t * 4.1f) + 0.08f * std::sin(t * 17.f))), 0);
+        put(scene.glow[candles], V3{1.55f, 0.72f, 0.24f} * (l.fire * (0.85f + 0.1f * std::sin(t * 7.3f) * std::sin(t * 4.1f) + 0.08f * std::sin(t * 17.f))), 0);
+
+        scene.glow[0][3] = l.shadows;
 
         SDL_GPUColorTargetInfo c{};
         c.clear_color = {0, 0, 0, 1}, c.load_op = SDL_GPU_LOADOP_CLEAR;
@@ -185,14 +199,14 @@ struct Gpu::Parts {
         SDL_PushGPUVertexUniformData(cmd, 0, &scene, sizeof scene);
         SDL_PushGPUFragmentUniformData(cmd, 0, &scene, sizeof scene);
         SDL_GPUBufferBinding v{points, 0}, x{corners, 0};
-        SDL_GPUTextureSamplerBinding s{paint, fine};
+        const SDL_GPUTextureSamplerBinding s[5] = {{paint, fine}, {lamps, nearer}, {lamps, point}, {sunlit, nearer}, {sunlit, point}};
         SDL_BindGPUGraphicsPipeline(on, solid);
         SDL_BindGPUVertexBuffers(on, 0, &v, 1);
         SDL_BindGPUIndexBuffer(on, &x, SDL_GPU_INDEXELEMENTSIZE_32BIT);
-        SDL_BindGPUFragmentSamplers(on, 0, &s, 1);
+        SDL_BindGPUFragmentSamplers(on, 0, s, 5);
         SDL_DrawGPUIndexedPrimitives(on, solids, 1, 0, 0, 0);
         SDL_BindGPUGraphicsPipeline(on, glass);
-        SDL_BindGPUFragmentSamplers(on, 0, &s, 1);
+        SDL_BindGPUFragmentSamplers(on, 0, s, 5);
         SDL_DrawGPUIndexedPrimitives(on, glasses, 1, solids, 0, 0);
         SDL_BindGPUGraphicsPipeline(on, flame);
         SDL_DrawGPUIndexedPrimitives(on, flames, 1, solids + glasses, 0, 0);
@@ -230,6 +244,69 @@ struct Gpu::Parts {
         SDL_EndGPURenderPass(on);
     }
 
+    // One picture of how far off things are. Only what is near enough, and within a cube's side if `reach` is given.
+    void cast(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* to, Uint32 layer, const M4& view, V3 from, V3 r, V3 u, V3 f, float reach) {
+        SDL_GPUDepthStencilTargetInfo d{};
+        d.texture = to, d.layer = Uint8(layer), d.clear_depth = 1, d.load_op = SDL_GPU_LOADOP_CLEAR, d.store_op = SDL_GPU_STOREOP_STORE;
+        d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE, d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+        SDL_GPURenderPass* on = SDL_BeginGPURenderPass(cmd, nullptr, 0, &d);
+        const SDL_GPUBufferBinding v{points, 0}, x{corners, 0};
+        SDL_BindGPUGraphicsPipeline(on, shadow);
+        SDL_BindGPUVertexBuffers(on, 0, &v, 1);
+        SDL_BindGPUIndexBuffer(on, &x, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+        SDL_PushGPUVertexUniformData(cmd, 0, view.m, sizeof view.m);
+        for (const Part& p : parts) {
+            const V3 c = p.mid - from;
+            if (reach > 0) {
+                bool out = length(c) > reach + p.r;
+                for (V3 side : {r, r * -1, u, u * -1}) out = out || dot(f + side, c) < -1.4143f * p.r;
+                if (out) continue;
+            } else if (!p.sun) continue;
+            SDL_DrawGPUIndexedPrimitives(on, p.count, 1, p.first, 0, 0);
+        }
+        SDL_EndGPURenderPass(on);
+    }
+    // All the shadow pictures. Once: neither the room nor its lights move.
+    void castAll(const Room& room) {
+        const int lights = int(scene.walls[3]);
+        const SDL_GPUTextureUsageFlags use = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        SDL_GPUTextureCreateInfo i{};
+        i.type = SDL_GPU_TEXTURETYPE_CUBE_ARRAY, i.format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT, i.usage = use;
+        i.width = i.height = LAMP, i.layer_count_or_depth = Uint32(lights * 6), i.num_levels = 1;
+        lamps = SDL_CreateGPUTexture(dev, &i);
+        if (!lamps) fail("The shadows");
+        sunlit = texture(SDL_GPU_TEXTUREFORMAT_D32_FLOAT, use, SUN, SUN);
+        // A cube's sides: right, up and forward of each.
+        const V3 X{1, 0, 0}, Y{0, 1, 0}, Z{0, 0, 1};
+        const V3 side[6][3] = {{Z * -1, Y, X}, {Z, Y, X * -1}, {X, Z * -1, Y}, {X, Z, Y * -1}, {X, Y, Z}, {X * -1, Y, Z * -1}};
+        M4 lens;
+        lens.m[0] = lens.m[5] = 1, lens.m[10] = LAMP_FAR / (LAMP_FAR - LAMP_NEAR), lens.m[11] = 1, lens.m[14] = -LAMP_NEAR * LAMP_FAR / (LAMP_FAR - LAMP_NEAR);
+        for (int n = 0; n < lights; n++) {
+            SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(dev);
+            if (!cmd) fail("The shadows");
+            const V3 at{scene.light[n][0], scene.light[n][1], scene.light[n][2]};
+            for (int k = 0; k < 6; k++) cast(cmd, lamps, Uint32(n * 6 + k), lens * axes(side[k][0], side[k][1], side[k][2], at), at, side[k][0], side[k][1], side[k][2], scene.light[n][3]);
+            SDL_SubmitGPUCommandBuffer(cmd);
+        }
+        // The sun: from outside, straight, just wide enough for the whole room.
+        const V3 f = V3{scene.sun[0], scene.sun[1], scene.sun[2]} * -1, r = unit(cross(Y, f)), u = cross(f, r);
+        V3 low{1e9f, 1e9f, 1e9f}, high = low * -1;
+        for (int k = 0; k < 8; k++) {
+            const V3 c{k & 1 ? room.x1 : room.x0, k & 2 ? 100.f : room.floor - 5, k & 4 ? room.z1 : room.z0}, q{dot(r, c), dot(u, c), dot(f, c)};
+            low = {std::min(low.x, q.x), std::min(low.y, q.y), std::min(low.z, q.z)}, high = {std::max(high.x, q.x), std::max(high.y, q.y), std::max(high.z, q.z)};
+        }
+        M4 fit;
+        const V3 size = high - low;
+        fit.m[0] = 2 / size.x, fit.m[5] = 2 / size.y, fit.m[10] = 1 / size.z;
+        fit.m[12] = -(high.x + low.x) / size.x, fit.m[13] = -(high.y + low.y) / size.y, fit.m[14] = -low.z / size.z, fit.m[15] = 1;
+        const M4 view = fit * axes(r, u, f, {});
+        std::memcpy(scene.sunView, view.m, sizeof scene.sunView);
+        SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(dev);
+        if (!cmd) fail("The shadows");
+        cast(cmd, sunlit, 0, view, {}, r, u, f, 0);
+        SDL_SubmitGPUCommandBuffer(cmd);
+    }
+
     void show(SDL_GPUTexture*& t, int& tw, int& th, const uint32_t* px, int nw, int nh) {
         if (t && (tw != nw || th != nh)) SDL_ReleaseGPUTexture(dev, t), t = nullptr;
         if (!t) t = texture(PLAIN, SDL_GPU_TEXTUREUSAGE_SAMPLER, nw, nh);
@@ -251,7 +328,7 @@ Gpu::Gpu(SDL_Window* window, const Room& room, const Atlas& atlas) : p_(new Part
     if (!SDL_GPUTextureSupportsSampleCount(p.dev, HDR, p.smooth) || !SDL_GPUTextureSupportsSampleCount(p.dev, p.depthFormat, p.smooth)) p.smooth = SDL_GPU_SAMPLECOUNT_1;
 
     SDL_GPUShader* rv = p.shader(room_vert, true, 0, 1);
-    SDL_GPUShader* rf = p.shader(room_frag, false, 1, 1);
+    SDL_GPUShader* rf = p.shader(room_frag, false, 5, 1);
     SDL_GPUShader* fv = p.shader(flame_vert, true, 0, 1);
     SDL_GPUShader* ff = p.shader(flame_frag, false, 0, 1);
     SDL_GPUShader* ov = p.shader(over_vert, true, 0, 1);
@@ -266,7 +343,10 @@ Gpu::Gpu(SDL_Window* window, const Room& room, const Atlas& atlas) : p_(new Part
     p.over = p.pipe(ov, cf, false, Parts::kOver, p.out);
     p.lastShot = p.pipe(ov, lf, false, Parts::kSolid, PLAIN);
     p.overShot = p.pipe(ov, cf, false, Parts::kOver, PLAIN);
-    for (SDL_GPUShader* s : {rv, rf, fv, ff, ov, cf, sf, lf}) SDL_ReleaseGPUShader(p.dev, s);
+    SDL_GPUShader* hv = p.shader(shadow_vert, true, 0, 1);
+    SDL_GPUShader* hf = p.shader(shadow_frag, false, 0, 0);
+    p.shadow = p.pipe(hv, hf, true, Parts::kDepth, HDR);
+    for (SDL_GPUShader* s : {rv, rf, fv, ff, ov, cf, sf, lf, hv, hf}) SDL_ReleaseGPUShader(p.dev, s);
 
     SDL_GPUSamplerCreateInfo s{};
     s.min_filter = s.mag_filter = SDL_GPU_FILTER_LINEAR, s.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
@@ -274,7 +354,12 @@ Gpu::Gpu(SDL_Window* window, const Room& room, const Atlas& atlas) : p_(new Part
     p.plain = SDL_CreateGPUSampler(p.dev, &s);
     s.max_lod = 3, s.enable_anisotropy = true, s.max_anisotropy = 8;   // (smaller, and the patches' borders would run together)
     p.fine = SDL_CreateGPUSampler(p.dev, &s);
-    if (!p.plain || !p.fine) fail("A sampler");
+    s = {};
+    s.address_mode_u = s.address_mode_v = s.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    p.point = SDL_CreateGPUSampler(p.dev, &s);
+    s.min_filter = s.mag_filter = SDL_GPU_FILTER_LINEAR, s.enable_compare = true, s.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+    p.nearer = SDL_CreateGPUSampler(p.dev, &s);
+    if (!p.plain || !p.fine || !p.point || !p.nearer) fail("A sampler");
 
     p.paint = p.texture(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB, SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, atlas.size, atlas.size, 4);
     p.send(atlas.px.data(), Uint32(atlas.px.size() * 4), nullptr, p.paint, atlas.size, atlas.size, true);
@@ -286,6 +371,10 @@ Gpu::Gpu(SDL_Window* window, const Room& room, const Atlas& atlas) : p_(new Part
         for (const Patch& q : room.patches) {
             if ((q.material == kGlass) != (glass == 1)) continue;
             const Uint32 base = Uint32(points.size());
+            V3 low{1e9f, 1e9f, 1e9f}, high = low * -1;
+            for (const Vertex& v : q.v) low = {std::min(low.x, v.p.x), std::min(low.y, v.p.y), std::min(low.z, v.p.z)}, high = {std::max(high.x, v.p.x), std::max(high.y, v.p.y), std::max(high.z, v.p.z)};
+            // (the left wall and what is on it let the sun in: Through in scene.glsl)
+            if (q.material != kSky) p.parts.push_back({Uint32(corners.size()), Uint32(q.tri.size()), (low + high) * 0.5f, length(high - low) / 2, high.x > room.x0 + 8});
             for (const Vertex& v : q.v) points.push_back({{v.p.x, v.p.y, v.p.z}, {v.n.x, v.n.y, v.n.z}, {v.u, v.v, float(q.material)}});
             for (uint32_t i : q.tri) corners.push_back(base + i);
         }
@@ -316,15 +405,16 @@ Gpu::Gpu(SDL_Window* window, const Room& room, const Atlas& atlas) : p_(new Part
     p.candles = std::min(11, int(room.candles.size()));
     for (int i = 0; i < p.candles; i++) {
         const V3 f = room.candles[size_t(i)].flame;
-        const float l[4] = {f.x, f.y + 2, f.z, 230}, g[4] = {1.5f, 0.78f, 0.30f, 0};
+        const float l[4] = {f.x, f.y + 2, f.z, 300}, g[4] = {1.5f, 0.78f, 0.30f, 0};
         std::memcpy(c.light[i], l, 16), std::memcpy(c.glow[i], g, 16);
     }
-    const float hearth[4] = {room.hearth.x, room.floor + 40, room.hearth.z + 30, 640};
+    const float hearth[4] = {room.hearth.x, room.floor + 40, room.hearth.z + 30, 1500};
     std::memcpy(c.light[p.candles], hearth, 16);
     const V3 sun = unit({-0.90f, 0.31f, 0.27f});
     const float to[4] = {sun.x, sun.y, sun.z, 4.5f}, walls[4] = {room.x0, room.x1, room.floor, float(p.candles + 1)};
     std::memcpy(c.sun, to, 16), std::memcpy(c.walls, walls, 16);
     for (size_t i = 0; i < 3 && i < room.windows.size(); i++) std::memcpy(c.window[i], room.windows[i].data(), 16);
+    p.castAll(room);
 }
 
 Gpu::~Gpu() = default;
