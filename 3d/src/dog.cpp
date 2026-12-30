@@ -391,8 +391,8 @@ void Dog::hair() {
     const size_t faces = faces_;
     for (size_t f = 0; f < faces; f++) {
         const uint32_t root = from_[f * 4 + size_t(roll() * 3.99f)];
-        const Point& r = rest_[root];
-        const Hold& h = holds_[root];
+        const Point r = rest_[root];     // (copies: the lists grow below, and may move)
+        const Hold h = holds_[root];
         const int bone = h.bone[0];
         const V3 q = back(b.turn[bone], r.p - b.at[bone]), up{0, 1, 0};
         float len = 0, dense = 0, stand = 0.35f;       // stand: how far it stands off
