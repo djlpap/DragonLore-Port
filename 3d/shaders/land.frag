@@ -27,7 +27,7 @@ void main() {
     if (material == 11) { colour = vec4(Sky(at - eye.xyz), 1.0); return; }                                   // the sky
     if (material == 10) {                                                                                     // the mountains
         vec3 c = texture(paint, uv).rgb;
-        float up_ = smoothstep(1350.0, 2150.0, at.y);
+        float up_ = max(smoothstep(light[3].z, light[3].w, at.y), smoothstep(0.0, 0.98, sway));
         colour = vec4(mix(c * (1.0 + 0.12 * fresh), Sky(at - eye.xyz), up_), 1.0);
         return;
     }
@@ -82,7 +82,7 @@ void main() {
     if (shadows && fresh > 0.0 && (face > 0.0 || thin > 0.0)) open = mix(1.0, Sunshine(at, thin > 0.0 ? vec3(0) : n, turn), glow[0].w);
     vec3 l = Daylight(m.y, max(face, 0.0) * open);
     if (thin > 0.0) l += vec3(1.1, 1.15, 0.35) * thin * max(-face, 0.0) * open * sun.w;                       // the sun shines through leaves
-    if (material == 7 || thin > 0.0) l *= mix(0.55, 1.0, smoothstep(-136.0, -95.0, at.y) * 0.5 + 0.5);        // (darker near the ground)
+    if (material == 7 || thin > 0.0) l *= mix(0.55, 1.0, smoothstep(light[3].x + 0.3, light[3].x + 41.3 * light[3].y, at.y) * 0.5 + 0.5);        // (darker near the ground)
     if (material == 0 || material == 12) l = mix(l, vec3(1.0), 0.35);                                                            // (these have their own light painted in)
     if (material == 5) l *= mix(1.0, BesideMan(at), glow[0].w);
     c *= mix(vec3(1.0), l, fresh);

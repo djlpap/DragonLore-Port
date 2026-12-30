@@ -11,7 +11,7 @@ layout(location = 3) out float up_;
 const int SIDE = 176, BLADES = 4;        // as in gpu.cpp
 const float CELL = 8.5;
 const int CORNER[15] = int[15](0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6);   // seven points, two on a level but the tip
-float Rise(vec2 p) {                      // as in farm.cpp
+float Rise(vec2 p) {                      // as in outdoor.h
     return 3.2 * sin(p.x * 0.0131 + 1.3) * sin(p.y * 0.0117) + 1.7 * sin(p.x * 0.031 + p.y * 0.022) * sin(p.y * 0.037 - p.x * 0.012 + 2.0);
 }
 void main() {
@@ -22,12 +22,12 @@ void main() {
     vec2 p = (cell + vec2(a, b)) * CELL;
     float far = distance(p, eye.xz), much = 1.0 - smoothstep(420.0, 720.0, far);
     vec4 g = textureLod(paint, vec2(p.x * window[0].x + window[0].y, p.y * window[0].z + window[0].w), 1.0);
-    float flat_ = clamp(max((abs(p.x - 232.0) - 900.0) / 200.0, (abs(p.y + 1500.0) - 480.0) / 200.0), 0.0, 1.0);
-    float high = (5.0 + 9.0 * c * c + 6.0 * Noise(p * 0.012)) * smoothstep(0.25, 0.75, g.a) * much * right.w;
+    float flat_ = clamp(max((abs(p.x - light[2].x) - light[2].z) / 200.0, (abs(p.y - light[2].y) - light[2].w) / 200.0), 0.0, 1.0);
+    float high = (5.0 + 9.0 * c * c + 6.0 * Noise(p * 0.012)) * smoothstep(0.25, 0.75, g.a) * much * right.w * light[3].y;
     if (high < 1.0 || e > 0.35 + g.a) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); at = normal = tint = vec3(0.0); up_ = 0.0; return; }
     float turn = c * 40.0, t = float(corner / 2) / 3.0, side = corner == 6 ? 0.0 : float(corner % 2) - 0.5;
     vec2 d = vec2(cos(turn), sin(turn));
-    vec3 q = vec3(p.x, -136.3 + Rise(p) * flat_ - 1.0, p.y);
+    vec3 q = vec3(p.x, light[3].x + Rise(p) * flat_ - 1.0, p.y);
     float lean = (0.25 + 0.55 * e) * high;
     vec3 w = Wind(q, 0.55) * t * t;
     q += vec3(d.x, 0.0, d.y) * lean * t * t + vec3(0.0, high * (t - 0.18 * t * t), 0.0) + w;

@@ -1,5 +1,6 @@
 #include "views.h"
 #include "cache.h"
+#include <algorithm>
 #include <atomic>
 #include <exception>
 #include <mutex>
@@ -62,6 +63,27 @@ int Views::readAll() {
     for (auto& x : t) x.join();
     if (wrong) std::rethrow_exception(wrong);
     return many;
+}
+
+std::vector<Shot> Views::things(const Room& room) const {
+    std::vector<Shot> all;
+    for (const Patch& p : room.patches) {
+        if (!p.object || p.from < 1 || size_t(p.from) > here_.nodeCount()) continue;
+        if (std::any_of(all.begin(), all.end(), [&](const Shot& s) { return s.number == p.from && s.object == p.object; })) continue;
+        const size_t i = size_t(p.from - 1);
+        const dl::View v = here_.view(i);
+        dl::Bytes px = v.composite();
+        const auto lying = here_.objectSprites(i);
+        if (const auto s = lying.find(p.object); s != lying.end()) dl::View::draw(px, s->second);
+        Shot s;
+        s.number = p.from, s.object = p.object, s.picture = {320, 200, std::vector<uint32_t>(64000)};
+        for (size_t k = 0; k < 64000; k++) {
+            const uint8_t* c = &v.palette.rgb[size_t(px[k]) * 3];
+            s.picture.px[k] = 0xFF000000u | uint32_t(c[0]) << 16 | uint32_t(c[1]) << 8 | c[2];
+        }
+        all.push_back(std::move(s));
+    }
+    return all;
 }
 
 void Views::forget() { for (Shot& s : shots) s.picture = {}; }

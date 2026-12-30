@@ -229,9 +229,12 @@ struct Sample {
     }
 };
 
+// What a stuff's pieces are like where things are `small` as large as elsewhere.
+Kind kind(Stuff s, float small) { Kind k = KIND[s]; return k.along *= small, k.across *= small, k; }
+
 // The best pieces of a patch.
-void gather(const Patch& p, const std::vector<Texel>& t, const std::vector<uint8_t>& seen, std::vector<Sample>& out) {
-    const Kind k = KIND[p.stuff];
+void gather(const Patch& p, const std::vector<Texel>& t, const std::vector<uint8_t>& seen, std::vector<Sample>& out, float small) {
+    const Kind k = kind(p.stuff, small);
     const float d = float(p.pw - 1) / p.w;
     const int lx = int((p.along ? k.along : k.across) * 2.3f * d), ly = int((p.along ? k.across : k.along) * 2.3f * d);
     if (lx < 12 || ly < 12 || lx > p.pw || ly > p.ph) return;
@@ -241,18 +244,27 @@ void gather(const Patch& p, const std::vector<Texel>& t, const std::vector<uint8
     uint32_t dice = 777;
     auto roll = [&](int n) { dice = dice * 1664525u + 1013904223u; return int((dice >> 8) % uint32_t(std::max(1, n))); };
     std::vector<std::pair<float, std::pair<int, int>>> found;
-    for (int n = 0; n < 500; n++) {
-        const int x = roll(p.pw - lx + 1), y = roll(p.ph - ly + 1);
+    // Where little is seen well it is looked for there only, and what is seen fairly well will do.
+    const bool rare = small < 1;
+    std::vector<uint32_t> good;
+    if (rare) for (size_t i = 0; i < s.size(); i += 7) if (s[i].w > 0.8f) good.push_back(uint32_t(i));
+    if (rare && good.empty()) return;
+    for (int n = 0; n < (rare ? 4000 : 500); n++) {
+        int x, y;
+        if (rare) {
+            const uint32_t q = good[size_t(roll(int(good.size())))];
+            x = std::clamp(int(q % uint32_t(p.pw)) - lx / 2, 0, p.pw - lx), y = std::clamp(int(q / uint32_t(p.pw)) - ly / 2, 0, p.ph - ly);
+        } else x = roll(p.pw - lx + 1), y = roll(p.ph - ly + 1);
         float sum = 0, fine = 0, low = 1e9f, high = 0;
         int many = 0, lost = 0;
         for (int j = 0; j < ly; j += 3)
             for (int i = 0; i < lx; i += 3) {
                 const size_t q = size_t(y + j) * p.pw + size_t(x + i);
-                lost += s[q].w < 0.9f;
+                lost += rare && t[q].w <= 0 ? 1000 : s[q].w < (rare ? 0.45f : 0.9f);   // (never what no view shows)
                 sum += wide[q].r, fine += std::fabs(near[q].r - wide[q].r) + std::fabs(s[q].r - near[q].r), many++;
                 low = std::min(low, wide[q].r), high = std::max(high, wide[q].r);
             }
-        if (lost * 50 > many) continue;
+        if (lost * (rare ? 12 : 50) > many) continue;
         const float mean = sum / float(many);
         found.push_back({(fine / float(many) / mean - 0.12f * (high / low - 1)) * std::min(1.f, mean / 30), {x, y}});
     }
@@ -271,7 +283,8 @@ void gather(const Patch& p, const std::vector<Texel>& t, const std::vector<uint8
                 const size_t q = size_t(y + (p.along ? j : i)) * p.pw + size_t(x + (p.along ? i : j));
                 const float m = wide[q].r;
                 // (its own colour, against the mean brightness round about: the mean colour is taken off below)
-                o.t.push_back(V3{t[q].r + 1, t[q].g + 1, t[q].b + 1} * (1 / m));
+                const Texel& c = rare && t[q].w <= 0 ? t[size_t(y + ly / 2) * p.pw + size_t(x + lx / 2)] : t[q];
+                o.t.push_back(V3{c.r + 1, c.g + 1, c.b + 1} * (1 / m));
             }
         V3 mean;
         for (V3 q : o.t) mean = mean + q * (1 / float(o.t.size()));
@@ -283,10 +296,10 @@ void gather(const Patch& p, const std::vector<Texel>& t, const std::vector<uint8
 
 // What no view shows well was filled smoothly. This lays pieces of the same stuff over it, each such that it goes
 // on from what is there already, as light and of such a colour as the smooth filling.
-void weave(std::vector<Texel>& t, std::vector<uint8_t> seen, const Patch& p, const std::vector<Sample>& from) {
+void weave(std::vector<Texel>& t, std::vector<uint8_t> seen, const Patch& p, const std::vector<Sample>& from, float small) {
     if (from.empty() || p.stuff == kNone) return;
     const int w = p.pw, h = p.ph;
-    const Kind k = KIND[p.stuff];
+    const Kind k = kind(p.stuff, small);
     const float d = float(p.pw - 1) / p.w;
     const float ux = p.along ? k.along : k.across, uy = p.along ? k.across : k.along;
     const int rx = std::max(4, int(ux * d / 2)), ry = std::max(4, int(uy * d / 2));   // half a piece's distance to the next
@@ -427,7 +440,7 @@ void sky(std::vector<Texel>& t, const std::vector<uint8_t>& seen, int w, int h) 
 
 // The mountains, all round: of each direction, the spot whose picture is most like what most spots show there, so that
 // what stands before them (trees, the house) is left out, and nothing is mixed. The patch goes all the way round.
-std::vector<Texel> backdrop(const Patch& p, const std::vector<Shot>& shots, const std::vector<std::vector<float>>& nearest, int DW, int DH, const std::vector<std::vector<float>>& treed, int VW, int VH,
+std::vector<Texel> backdrop(const Room& room, const Patch& p, const std::vector<Shot>& shots, const std::vector<std::vector<float>>& nearest, int DW, int DH, const std::vector<std::vector<float>>& treed, int VW, int VH,
                             const std::function<void(size_t, const std::function<void(size_t)>&)>& spread) {
     const int w = p.pw, h = p.ph;
     const V3 a = p.v.front().p, b = p.v.back().p;   // the seam at its top, and at its foot
@@ -444,12 +457,13 @@ std::vector<Texel> backdrop(const Patch& p, const std::vector<Shot>& shots, cons
             const float A = from + 6.2831853f * float(i) / float(w - 1);
             for (int j = 0; j < h; j++) {
                 float x, y, z;
-                if (!shots[s].camera.see({mid.x + R * std::sin(A), a.y + (b.y - a.y) * float(j) / float(h - 1), mid.z + R * std::cos(A)}, x, y, z)) continue;
+                const float up = a.y + (b.y - a.y) * float(j) / float(h - 1), far = room.mountains ? room.mountains(A, up) : R;
+                if (!shots[s].camera.see({mid.x + far * std::sin(A), up, mid.z + far * std::cos(A)}, x, y, z)) continue;
                 float rim = std::min({x, 320 - x, y, 200 - y});
                 if (rim >= 1 && !treed.empty() && treed[s][size_t(y * float(VH) / 200) * size_t(VW) + size_t(x * float(VW) / 320)] < z) rim = std::max(1.f, rim * 0.01f);   // (a tree is there: only if nothing else shows it)
                 Texel& q = t[size_t(j) * w + i];
                 if (rim < 1 || rim <= q.w) continue;
-                if (nearest[s][size_t(std::min(DH - 1, int(y * float(DH) / 200))) * DW + size_t(std::min(DW - 1, int(x * float(DW) / 320)))] < z * 0.5f) continue;
+                if (nearest[s][size_t(std::min(DH - 1, int(y * float(DH) / 200))) * DW + size_t(std::min(DW - 1, int(x * float(DW) / 320)))] < (room.mountains ? z * 0.97f - 40 : z * 0.5f)) continue;
                 const V3 c = sample(shots[s].picture, x, y);
                 if (c.z < 0.74f * c.y && c.x < 120) continue;   // (a branch, or leaves)
                 q = {c.x, c.y, c.z, rim};
@@ -532,7 +546,7 @@ std::vector<Texel> backdrop(const Patch& p, const std::vector<Shot>& shots, cons
 }
 }  // namespace
 
-Atlas bake(const Room& room, const std::vector<Shot>& shots, int size, const std::function<void(float)>& progress) {
+Atlas bake(const Room& room, const std::vector<Shot>& shots, const std::vector<Shot>& things, int size, const std::function<void(float)>& progress) {
     // (with a great many views, coarser: they take their room)
     const int DW = shots.size() > 60 ? 640 : 960, DH = shots.size() > 60 ? 400 : 600;
     const int workers = std::clamp(int(std::thread::hardware_concurrency()), 1, 16);
@@ -597,6 +611,25 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, int size, const std
     for (size_t i : order) all += area(i);
     std::atomic<long long> done{0};
     std::mutex telling;
+    // Whether grass grows at a texel of the ground: asked once for each few of them, as there are a great many.
+    constexpr int FEW = 3;
+    std::vector<std::vector<uint8_t>> grown(room.patches.size());
+    for (size_t n = 0; n < grown.size() && room.grows; n++) {
+        const Patch& p = room.patches[n];
+        if (p.material != kGround) continue;
+        const int w = p.pw / FEW + 1, h = p.ph / FEW + 1;
+        grown[n].resize(size_t(w) * size_t(h));
+        spread(size_t(h), [&](size_t y) {
+            for (int x = 0; x < w; x++)
+                grown[n][y * size_t(w) + size_t(x)] = room.grows(p.v[0].p.x + (p.v.back().p.x - p.v[0].p.x) * (float(x * FEW) + 1) / float(p.pw - 1), p.v[0].p.z + (p.v.back().p.z - p.v[0].p.z) * (float(y * FEW) + 1) / float(p.ph - 1));
+        });
+    }
+    auto grassy = [&](const Patch& p, int x, int y) {
+        const std::vector<uint8_t>& g = grown[size_t(&p - room.patches.data())];
+        return g.empty() || g[size_t(y / FEW) * size_t(p.pw / FEW + 1) + size_t(x / FEW)];
+    };
+    // Where all is smaller than on the farm a view has to be nearer to show as much.
+    const float small = room.outdoors ? room.eye / 136.3f : 1, finer = 1 / small;
     // First all that views show; of that the best pieces of each stuff; then the rest is made of those.
     std::vector<V3> mean(room.patches.size(), V3{-1, 0, 0});
     std::vector<std::vector<uint32_t>> raw(room.patches.size());   // R G B, and how well it is seen
@@ -690,9 +723,10 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, int size, const std
                         const bool behind = p.robust && !veiled.empty() && veiled[s][size_t(py * VH / 200) * VW + size_t(px * VW / 320)] < z;
                         if (behind) w *= 0.002f;
                         const V3 c = sample(shots[s].picture, px, py);
-                        if (p.strict && !own(p.stuff, c)) { refused += w; continue; }
+                        if (c.x < 70 && p.material == kGround && (behind || far > 700) && !grassy(p, i, j)) continue;   // (leaves or rails before the path)
+                        if (p.strict && (!own(p.stuff, c) || (small < 1 && p.material == kGround && ((c.y < c.x * 0.86f && c.x > 16) || (far > 600 && c.x < 64 && c.y < c.x * 1.02f))))) { refused += w; continue; }
                         // (a view's pixel drawn out over many units shows nothing any more)
-                        const float clear = std::clamp((shots[s].camera.lens.fx / far * slant - 0.07f) / 0.08f, 0.f, 1.f) * (p.robust && p.solid ? std::clamp((slant - (p.stuff == kStone ? 0.32f : 0.2f)) / 0.2f, 0.f, 1.f) : 1.f);   // (nor one from far aside)
+                        const float clear = std::clamp((shots[s].camera.lens.fx / far * slant - 0.07f * finer) / (0.08f * finer), 0.f, 1.f) * (p.robust && p.solid ? std::clamp((slant - (p.stuff == kStone ? 0.32f : 0.2f)) / 0.2f, 0.f, 1.f) : 1.f);   // (nor one from far aside)
                         if (p.robust) { votes.push_back({c, w, behind ? 0 : clear}); continue; }
                         sharp = std::max(sharp, clear);
                         o.r += c.x * w, o.g += c.y * w, o.b += c.z * w, o.w += w;
@@ -727,8 +761,8 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, int size, const std
             seen = float(many);
         }
         if (p.from && !filling)   // a piece out of a view
-            for (const Shot& s : shots)
-                if (s.number == p.from)
+            for (const Shot& s : p.object ? things : shots)
+                if (s.number == p.from && s.object == p.object)
                     for (int j = 0; j < p.ph; j++)
                         for (int i = 0; i < p.pw; i++) {
                             const float a = float(i) / float(p.pw - 1), b = float(j) / float(p.ph - 1), *q = p.quad;
@@ -737,7 +771,7 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, int size, const std
                             t[size_t(j) * p.pw + i] = {c.x, c.y, c.z, 1}, well[size_t(j) * p.pw + i] = 255, seen++;
                         }
         if (p.material == kFar && !filling) {
-            t = backdrop(p, shots, nearest, DW, DH, treed, VW, VH, spread);
+            t = backdrop(room, p, shots, nearest, DW, DH, treed, VW, VH, spread);
             for (size_t i = 0; i < t.size(); i++) if (t[i].w > 0) well[i] = 255, seen++;
         }
         if (p.strict && !filling) {   // the rims of what was refused have some of its colour
@@ -757,10 +791,18 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, int size, const std
                 mean[order[k]] = sum * (1 / seen);
             }
             if (p.stuff != kNone && seen >= 4) {
-                std::vector<Sample> best;
-                gather(p, t, well, best);
-                std::lock_guard<std::mutex> one(adding);
-                for (Sample& s : best) from[p.stuff].push_back(std::move(s));
+                const bool paths = p.material == kGround && room.grows;
+                for (int path = 0; path <= int(paths); path++) {
+                    Patch q;   // (without its surface)
+                    q.stuff = path ? kEarth : p.stuff, q.w = p.w, q.h = p.h, q.pw = p.pw, q.ph = p.ph, q.along = p.along;
+                    std::vector<uint8_t> own = well;
+                    for (int y = 0; y < p.ph && paths; y++)
+                        for (int x = 0; x < p.pw; x++) if (grassy(p, x, y) == (path == 1)) own[size_t(y) * p.pw + x] = 0;
+                    std::vector<Sample> best;
+                    gather(q, t, own, best, small);
+                    std::lock_guard<std::mutex> one(adding);
+                    for (Sample& s : best) from[q.stuff].push_back(std::move(s));
+                }
             }
             kept.resize(t.size());   // (in bytes: there are a great many)
             for (size_t i = 0; i < t.size(); i++)
@@ -792,7 +834,17 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, int size, const std
             fill(t, p.pw, p.ph);
             if (p.material == kSky) sky(t, was, p.pw, p.ph);
         }
-        weave(t, was, p, from[p.stuff]);
+        if (p.material == kGround && room.grows) {   // the path of pieces of the path, the rest of pieces of grass
+            std::vector<uint8_t> grass = was, path = was;
+            for (int y = 0; y < p.ph; y++)
+                for (int x = 0; x < p.pw; x++) (grassy(p, x, y) ? path : grass)[size_t(y) * p.pw + x] = 255;
+            weave(t, grass, p, from[p.stuff], small);
+            Patch q = p;
+            q.stuff = kEarth;
+            weave(t, path, q, from[kEarth], small);
+        } else {
+            weave(t, was, p, from[p.stuff], small);
+        }
         // Out of doors: where grass grows.
         auto green = [&](int x, int y) {
             const Texel& q = t[size_t(y) * p.pw + x];

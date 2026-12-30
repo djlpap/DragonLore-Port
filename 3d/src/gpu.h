@@ -28,6 +28,8 @@ public:
     void mouth(const Farmer::Mouth& m, int n);             // the farmer's: the n-th
     void caption(const SDL_Surface* s);                    // drawn in the middle, at the bottom; null: none
     void original(const Picture& p);                       // the picture `compare` shows
+    void things(bool there);                               // whether what can be taken along lies there
+    void carry(const SDL_Surface* s);                      // drawn at the bottom right; null: none
     void text(const SDL_Surface* s);                       // drawn at the bottom left; null: none
     void draw(const Look& look);                           // to the window
     SDL_Surface* shot(const Look& look, int w, int h);     // a picture of it

@@ -38,6 +38,7 @@ struct Patch {
     bool fold = false;           // its lower half (along v) is as its upper one, mirrored, where no view shows it
     bool one = false;            // all from one view, that which has it best: small and far off, it would only blur
     bool loose = false;          // it isn't just where the views have it (a tree): it hides nothing from them
+    int object = 0;              // of a piece: the game's object that lies in the view there
     int from = 0;                // a piece cut out of this view (from 1), for others to be made of: it has no surface of its own
     float quad[8] = {};          // its corners there, from the top left round to the right (320 x 200)
     int like = -1;               // made of that piece: its u and v are on it, and it has no place of its own
@@ -51,8 +52,10 @@ struct Block { float x0, z0, x1, z1; float r; };  // one cannot walk there: r 0:
 // How the views of a place were taken: in a view's pixels; turn: how much further to the right all look, in radians.
 struct Lens { float fx = 218.5f, fy = 242.5f, cx = 159.1f, cy = 101.1f, turn = 0; };
 
-// Whoever walks into this box the way it says is let through, to where it leads: the same x there, and z.
-struct Door { float x0, z0, x1, z1; V3 way; const char* to; float z; };
+// Whoever walks into this box the way it says is let through, to where it leads: the same x there, and z; or that x, looking so (degrees).
+struct Door { float x0, z0, x1, z1; V3 way; const char* to; float z; float x = 1e9f, yaw = 0; const char* shut = nullptr; };   // shut: nobody comes through, and this is why
+// Something to take along, by its number in the game: the patches named so are it.
+struct Thing { int number = 0; const char* name = ""; V3 at; };
 
 struct Room {
     Lens lens;
@@ -65,6 +68,9 @@ struct Room {
     bool outdoors = false;
     float high = 100;                             // nothing that casts shadows is higher
     float water = -1e9f;
+    std::array<float, 4> flat{};                  // out of doors the ground is flat there: about x z, so far to each side
+    std::function<float(float, float)> mountains; // how far off they are from the middle of their ring, by angle and height; none: a ring far away
+    std::function<float(float)> skyline;          // how high they are, by angle
     std::function<bool(float, float)> grows;      // whether grass does, at x z
     std::function<float(float, float)> ground;    // how high the ground is there
     std::vector<Patch> patches;
@@ -78,6 +84,7 @@ struct Room {
     V3 hearth;                                    // where a fire would be
     float hearthOut = 30;                         // its light: so much further on z
     std::vector<Door> doors;
+    std::vector<Thing> things;
 };
 
 // The camera of one of the game's views.
@@ -96,3 +103,4 @@ void relieve(Room& room, const struct Atlas& atlas);
 Room tavern();   // OBRG.KFG
 Room farm();     // CAB1.KFG
 Room cabin();    // the house on the farm, inside: CAB1.KFG too
+Room kennel();   // the shed south of the farm, and its pasture: NICH.KFG

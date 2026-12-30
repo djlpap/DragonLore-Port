@@ -267,6 +267,7 @@ struct Maker {
     // ---- made of pieces cut out of the views
     uint32_t dice = 4711;
     float shade = 1;      // of what is made next
+    bool whole = false;   // bars: a piece is one board, and lies whole on each wide side
     float roll() { dice = dice * 1664525u + 1013904223u; return float(dice >> 8) / 16777216.f; }
     float roll(float a, float b) { return a + (b - a) * roll(); }
     // A piece of a view for others to be made of, w x h units, its corners from the top left round.
@@ -307,11 +308,12 @@ struct Maker {
             const float t = L * float(j) / float(n), g = 1 + rough * (std::sin(t * 0.05f + w1) + 0.6f * std::sin(t * 0.13f + w2));
             const V3 at = a + d * t + s * (rough * wide * 0.7f * std::sin(t * 0.021f + w2));
             float along = 0;
+            const float lies = std::min(q.h, wide) * 0.98f, begins = w1 / 6 * (q.h - lies), over = w2 < 3 ? 1.f : -1.f;
             for (uint32_t i = 0; i < m; i++) {
                 const Flat f = c[i % c.size()], was = c[(i + c.size() - 1) % c.size()], next = c[(i + 1) % c.size()];
                 if (i) along += std::hypot(f[0] - was[0], f[1] - was[1]);
                 const V3 way = s * (next[1] - was[1]) - o * (next[0] - was[0]);
-                p.v.push_back({at + s * (f[0] * g) + o * (f[1] * g), unit(way), fold(from + t, q.w), fold(shift + along, q.h), 0, own});
+                p.v.push_back({at + s * (f[0] * g) + o * (f[1] * g), unit(way), fold(from + t, q.w), whole ? begins + lies * (0.5f + over * f[0] / wide) : fold(shift + along, q.h), 0, own});
                 if (j && i) { const uint32_t k = base + uint32_t(j) * m + i; p.tri.insert(p.tri.end(), {k - m - 1, k - m, k, k - m - 1, k, k - 1}); }
             }
         }

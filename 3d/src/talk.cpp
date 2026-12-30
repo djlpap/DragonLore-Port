@@ -14,6 +14,32 @@ bool Story::can(int location) const {
     return location >= 1 && size_t(location) <= world_.monsters.size() && !world_.dialogue.empty() && world_.monsterType(location) && world_.monsterClickScript(location);
 }
 
+bool Story::lies(int n) const { return world_.objectState(n) == 3; }
+bool Story::locked(int location, int door) const {
+    dl::Door d;
+    return world_.door(location, door, d) && d.state;
+}
+SDL_Surface* Story::icon(int n) const {
+    const auto b = res_.tryLoad("CURSOR.BIN");
+    if (!b || n < 1) return nullptr;
+    try {
+        const std::vector<dl::SpriteBank> all = dl::SpriteBank::loadCollection(*b);
+        if (size_t(n) > all.size() || !all[size_t(n - 1)].size()) return nullptr;
+        const dl::SpriteBank& bank = all[size_t(n - 1)];
+        if (bank[0].w < 1 || bank[0].h < 1) return nullptr;
+        const dl::Sprite& s = bank[0];
+        constexpr int MORE = 4;
+        SDL_Surface* out = SDL_CreateSurface(s.w * MORE, s.h * MORE, SDL_PIXELFORMAT_RGBA32);
+        if (!out) return nullptr;
+        for (int y = 0; y < s.h * MORE; y++)
+            for (int x = 0; x < s.w * MORE; x++) {
+                const uint8_t v = s.pixels[size_t(y / MORE * s.w + x / MORE)], *c = &bank.palette().rgb[size_t(v) * 3];
+                reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(out->pixels) + y * out->pitch)[x] = v ? 0xFF000000u | uint32_t(c[2]) << 16 | uint32_t(c[1]) << 8 | c[0] : 0;
+            }
+        return out;
+    } catch (const std::exception&) { return nullptr; }
+}
+
 void Story::begin(int location) {
     if (!can(location)) return;
     world_.location = location;

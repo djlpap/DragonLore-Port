@@ -1,6 +1,6 @@
-// Dragon Lore in 3D, a trial: the farm, the cabin on it and the tavern, to walk about in.
+// Dragon Lore in 3D, a trial: the farm, the cabin on it, the kennel and the tavern, to walk about in.
 //
-//   lore3d [FOLDER] [--place farm|tavern|cabin] [--again]
+//   lore3d [FOLDER] [--place farm|tavern|cabin|kennel] [--again]
 //                                FOLDER: with DRAGON1 and DRAGON2 (or CAB1.KFG and OBRG.KFG); without it: beside the
 //                                program, the current folder, those above them, and (Windows) the CD drives
 //   --again                      paints the place anew, even if it was kept from the last time
@@ -28,12 +28,13 @@ namespace {
 constexpr float PI = 3.14159265f;
 
 struct Place { const char *name, *title, *file; Room (*build)(); };
-constexpr Place PLACES[] = {{"farm", "the farm", "CAB1", farm}, {"tavern", "the tavern", "OBRG", tavern}, {"cabin", "the cabin", "CAB1", cabin}};
-constexpr int MANY = 3;
+constexpr Place PLACES[] = {{"farm", "the farm", "CAB1", farm}, {"tavern", "the tavern", "OBRG", tavern}, {"cabin", "the cabin", "CAB1", cabin}, {"kennel", "the kennel", "NICH", kennel}};
+constexpr int MANY = 4;
 // Where the farmer stands, as the game has it, and where he goes now and then.
 constexpr V3 HIS_PLACE{-107, 0, -996}, HIS_OTHER{-268, 0, -905};
 constexpr float HE_LOOKS = PI / 4;
-constexpr int HIS_FARM = 54;       // the place's number in the game
+constexpr int HIS_FARM = 54, HIS_DOOR = 2;       // the place's number in the game, and that of his cabin's door there
+constexpr int BOWL = 21;
 
 struct Options {
     std::string shot;
@@ -185,7 +186,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             if (!kept) {
                 painting = true;
                 large = views->readAll();
-                atlas = bake(room, views->shots, SIZE, [&](float f) { far = int(f * 100); });
+                atlas = bake(room, views->shots, views->things(room), SIZE, [&](float f) { far = int(f * 100); });
                 views->forget();
                 if (!file.empty() && !savePainting(file, mark.n, atlas, large)) std::fprintf(stderr, "Can't write %s: it will be painted again the next time\n", file.c_str());
             }
@@ -267,6 +268,19 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     atlas = {};
     const size_t others = room.blocks.size();
     const bool talker = farmer && story && story->can(HIS_FARM);
+    auto has = [&](int n) { return res.tryLoad(std::string(PLACES[n].file) + ".KFG").has_value(); };
+    // His cabin is locked until he has his bowl, as the script has it; not if the bowl can't be fetched.
+    const bool lockable = talker && story->lies(BOWL) + (story->held() == BOWL) && has(MANY - 1);
+    auto locked = [&] { return lockable && story->locked(HIS_FARM, HIS_DOOR); };
+    auto carry = [&] {
+        SDL_Surface* s = story && story->held() ? story->icon(story->held()) : nullptr;
+        gpu.carry(s), SDL_DestroySurface(s);
+        gpu.things(!story || room.things.empty() || !story->can(HIS_FARM) || story->lies(room.things[0].number));
+    };
+    carry();
+    std::string note;                        // what the program has to say, for some seconds
+    double noted = 0;
+    auto tell = [&](const std::string& t) { note = t, noted = 4; };
     Farmer::Mouth mouth;
     int face = 0;
     std::string caption;
@@ -286,8 +300,8 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     const std::vector<std::string> help = {
         "Mouse, or drag a finger on the right half: look   (click: catch the mouse, Esc: let it go)",
         "W A S D or arrows, or a finger on the left half: walk     Shift: run     Wheel: zoom",
-        std::string("Tab (hold): the game's own picture from the nearest spot") + (talker ? "     E, or a click or tap when near: talk to the farmer" : ""),
-        "1: the farm     2: the tavern     3: the cabin (or walk in at its door)",
+        std::string("Tab (hold): the game's own picture from the nearest spot") + (talker ? "     E, or a click or tap when near: talk to the farmer" : story && !room.things.empty() ? "     E, or a click or tap when near: take the bowl" : ""),
+        "1: the farm     2: the tavern     3: the cabin (or walk in at its door)     4: the kennel (or go through the farm's gate)",
         std::string("L: new light, or as the game painted it") + (room.outdoors ? "" : "     F: fire") + "     X: shadows     F11: full screen     H: this help",
         std::to_string(large) + " of " + std::to_string(shots.size()) + " pictures AI upscaled" + (large ? "" : " (tools/upscale.py makes them sharper)") + "     " + gpu.card(),
     };
@@ -302,10 +316,16 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     float speedX = 0, speedZ = 0, tall = look.tall, step = 0, glide = 0;
     int nearest = 0;
     Look from = look;
-    bool near = false;                       // to speak to him
+    bool near = false, before = false;       // to speak to him; the bowl lies before one
+    bool opens = false;                      // he goes to unlock his cabin
     auto speakTo = [&] {
         if (story && story->talking()) story->skip();
-        else if (near) story->begin(HIS_FARM), greet = 1, words(showHelp = false);
+        else if (near) {
+            const bool was = locked(), gives = story->held() == BOWL;
+            story->begin(HIS_FARM), greet = 1, words(showHelp = false);
+            opens = was && !locked();
+            if (gives) carry();
+        } else if (before) story->take(BOWL), carry(), before = false, words(showHelp = false), tell("You take the bowl.");
     };
     std::unique_ptr<SDL_Gamepad, void (*)(SDL_Gamepad*)> pad(nullptr, SDL_CloseGamepad);
     SDL_FingerID walking = 0, looking = 0;
@@ -361,7 +381,8 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
                 case SDLK_1:
                 case SDLK_2:
                 case SDLK_3:
-                    if (const int to = int(e.key.key - SDLK_1); to != which && res.tryLoad(std::string(PLACES[to].file) + ".KFG")) next = to, going = false;
+                case SDLK_4:
+                    if (const int to = int(e.key.key - SDLK_1); to != which && has(to)) next = to, going = false;
                     break;
                 case SDLK_E:
                 case SDLK_RETURN:
@@ -440,8 +461,13 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             look.eye = p;
             for (const Door& d : room.doors)
                 if (p.x > d.x0 && p.x < d.x1 && p.z > d.z0 && p.z < d.z1 && speedX * d.way.x + speedZ * d.way.z > 0.5f * room.eye) {
-                    next = int(std::find_if(PLACES, PLACES + MANY, [&](const Place& q) { return std::string(q.name) == d.to; }) - PLACES), going = false;
-                    arrive = {{p.x, d.z, look.yaw * 180 / PI, look.pitch * 180 / PI}};
+                    const int to = int(std::find_if(PLACES, PLACES + MANY, [&](const Place& q) { return std::string(q.name) == d.to; }) - PLACES);
+                    if (d.shut) { tell(d.shut); continue; }
+                    if (std::string(d.to) == "cabin" && locked()) { tell(story->held() == BOWL ? "The cabin is locked. The farmer is waiting for his bowl." : "The cabin is locked. The farmer has the key, and wants a bowl."); continue; }
+                    if (!has(to)) { tell(std::string("The way to ") + PLACES[to].title + " needs " + PLACES[to].file + ".KFG, which isn't here."); continue; }
+                    next = to, going = false;
+                    if (d.x < 1e8f) arrive = {{d.x, d.z, d.yaw, 0}};
+                    else arrive = {{p.x, d.z, look.yaw * 180 / PI, look.pitch * 180 / PI}};
                 }
             // While he talks one looks at him more closely, as the game does; from further away, that a face looks as it should.
             look.tall += ((story && story->talking() ? closer(life, look.eye, tall) : tall) - look.tall) * (story && life.talks ? 1 - std::exp(-dt * 3) : ease);
@@ -471,17 +497,25 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
                     life.loud = 0, life.jaw *= std::exp(-dt * 20), life.brow *= std::exp(-dt * 5);
                     if (face) gpu.mouth(mouth, face = 0);
                 }
-                say(life.talks ? story->words() : near && !showHelp ? "E: talk to the farmer" : "", life.talks);
+                if (opens && !life.talks) opens = false, tell("He takes the bowl and unlocks the cabin for you.");
             }
             life.step(dt, look.eye);
             room.blocks[others].x0 = life.at.x, room.blocks[others].z0 = life.at.z;
             const auto points = life.now(*farmer, room.ground);
             gpu.stand(points, life.at);
         }
+        if (story) {
+            before = false;
+            for (const Thing& t : room.things) {
+                const float x = t.at.x - look.eye.x, z = t.at.z - look.eye.z;
+                before = before || (story->can(HIS_FARM) && story->lies(t.number) && !comparing && std::sqrt(x * x + z * z) < 3.1f * room.eye && std::fabs(turnTo(look.yaw, std::atan2(x, z))) < 0.6f);
+            }
+            noted -= passed;
+            say(life.talks ? story->words() : noted > 0 ? note : showHelp ? "" : near ? story->held() == BOWL ? "E: give the farmer the bowl" : "E: talk to the farmer" : before ? "E: take the bowl" : "", life.talks);
+        }
         gpu.draw(look);
     }
-    if (story) story->stop();
-    if (talker) say("", false);
+    if (story) story->stop(), say("", false);
     std::error_code ec;
     if (next >= 0 && (o.again || !fs::exists(o.kept(next), ec))) {
         SDL_Surface* s = write({std::string("One moment: ") + PLACES[next].title + " is being painted from your pictures. (Only this once.)"});
@@ -502,7 +536,7 @@ int run(int argc, char** argv) {
         if (a == "--shot") o.shot = next, i++;
         else if (a == "--place") {
             for (which = 0; which < MANY && std::string(next) != PLACES[which].name;) which++;
-            if (which == MANY) throw std::runtime_error("--place: farm, tavern or cabin");
+            if (which == MANY) throw std::runtime_error("--place: farm, tavern, cabin or kennel");
             chosen = true, i++;
         } else if (a == "--size") std::sscanf(next, "%d,%d", &o.w, &o.h), i++;
         else if (a == "--at") {

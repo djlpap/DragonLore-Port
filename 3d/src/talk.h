@@ -19,6 +19,12 @@ public:
     void say(int who, int line);          // for tests: just this
     void skip();                          // to the next line
     void stop();
+    // Things to take along, by their number in the game.
+    bool lies(int n) const;               // still where it lay
+    void take(int n) { world_.hold(n); }
+    int held() const { return world_.held; }          // what one carries; 0: nothing
+    SDL_Surface* icon(int n) const;       // the game's small picture of it; null: there is none. The caller destroys it
+    bool locked(int location, int door) const;
     bool talking() const { return !lines_.empty(); }
 
     void step(double seconds, float gain);    // gain: how loud he is from here
