@@ -12,8 +12,9 @@
 constexpr int BONES = 16;
 // Every bone's turn about its joint (the axis, as long as the angle in radians), where the hips are, and how the kilt swings.
 // wood: whether he has the stick that he carves (0 to 1); jaw: how far his mouth is open;
-    // brow: how far his brows are up (less than 0: down).
-struct Stance { V3 turn[BONES]; V3 at; float swingX = 0, swingZ = 0, wood = 0, jaw = 0, brow = 0; };
+    // brow: how far his brows are up (less than 0: down);
+    // sink: how far his shoulders hang.
+struct Stance { V3 turn[BONES]; V3 at; float swingX = 0, swingZ = 0, wood = 0, jaw = 0, brow = 0, sink = 0; };
 Stance blend(const Stance& a, const Stance& b, float k);
 
 class Farmer {

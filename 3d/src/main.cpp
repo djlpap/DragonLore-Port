@@ -121,9 +121,11 @@ int speak(Story& story, Life& life, double seconds, float gain) {
     return int(std::min(1.f, life.jaw * 4) * 5 + 0.5f);
 }
 
+// While he talks he fills the picture from his head to his waist, in the middle.
+constexpr float HIS_MIDDLE = 130, HALF = 45;
 float closer(const Life& life, V3 eye, float tall) {
     const float x = life.at.x - eye.x, z = life.at.z - eye.z;
-    return std::min(tall, std::clamp(48 / std::max(1.f, std::sqrt(x * x + z * z)), 0.18f, 0.6f));
+    return std::clamp(HALF / std::max(1.f, std::sqrt(x * x + z * z)) * tall / 0.52f, 0.12f, 0.75f);     // (the wheel still counts)
 }
 
 // Everything at one place, until one leaves for another (returned: which; and where to begin there, if it was through a door) or quits (-1; in tests: -2 if it failed).
@@ -223,6 +225,8 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             }
             if (life.talks) {
                 look.tall = closer(life, look.eye, look.tall);
+                const float x = life.at.x - look.eye.x, z = life.at.z - look.eye.z;
+                look.yaw = std::atan2(x, z), look.pitch = std::atan2((room.ground ? room.ground(life.at.x, life.at.z) : 0) + HIS_MIDDLE - look.eye.y, std::sqrt(x * x + z * z));
                 gpu.mouth(mouth, face);
                 SDL_Surface* s = story->write(story->words(), true);
                 gpu.caption(s), SDL_DestroySurface(s);
@@ -266,7 +270,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     Farmer::Mouth mouth;
     int face = 0;
     std::string caption;
-    float greet = 0;                         // still to turn to him
+    float greet = 0;                         // one is turned to him while this is above 0; looking elsewhere uses it up
     auto say = [&](const std::string& t, bool bright) {
         if (t == caption) return;
         caption = t;
@@ -301,7 +305,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     bool near = false;                       // to speak to him
     auto speakTo = [&] {
         if (story && story->talking()) story->skip();
-        else if (near) story->begin(HIS_FARM), greet = 0.9f, words(showHelp = false);
+        else if (near) story->begin(HIS_FARM), greet = 1, words(showHelp = false);
     };
     std::unique_ptr<SDL_Gamepad, void (*)(SDL_Gamepad*)> pad(nullptr, SDL_CloseGamepad);
     SDL_FingerID walking = 0, looking = 0;
@@ -448,7 +452,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         look.shadows += ((wantShadows ? 1.f : 0.f) - look.shadows) * (1 - std::exp(-dt * 5));
         if (!wantShadows && look.shadows < 0.004f) look.shadows = 0;
         if (farmer) {
-            const V3 to{life.at.x - look.eye.x, life.at.y + 160 - look.eye.y, life.at.z - look.eye.z};
+            const V3 to{life.at.x - look.eye.x, life.at.y + HIS_MIDDLE - look.eye.y, life.at.z - look.eye.z};
             const float far = std::sqrt(to.x * to.x + to.z * to.z), aside = turnTo(look.yaw, std::atan2(to.x, to.z));
             if (talker) {
                 near = !comparing && far < 330 && std::fabs(aside) < 0.6f;
@@ -456,10 +460,10 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
                     if (far > 700) story->stop();
                     const int n = speak(*story, life, passed, std::clamp(1.25f - far / 700, 0.15f, 1.f));
                     if (n != face) gpu.mouth(mouth, face = n);
-                    if (greet > 0 && !comparing) {     // one looks him in the face, unless one looks elsewhere
-                        if (std::fabs(turnX) + std::fabs(turnY) > 0.01f) greet = 0;
-                        const float k = 1 - std::exp(-dt * 6);
-                        look.yaw += aside * k, look.pitch += (std::atan2(to.y, far) - look.pitch) * k, greet -= dt;
+                    if (greet > 0 && !comparing) {
+                        greet -= 2.5f * (std::fabs(turnX) + std::fabs(turnY));
+                        const float k = 1 - std::exp(-dt * 9);
+                        look.yaw += aside * k, look.pitch += (std::atan2(to.y, far) - look.pitch) * k;
                     }
                 }
                 life.talks = story->talking();
