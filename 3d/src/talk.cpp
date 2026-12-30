@@ -3,6 +3,24 @@
 #include <cmath>
 #include <cstdio>
 
+Voice::Voice() {
+    if (!SDL_WasInit(SDL_INIT_AUDIO)) return;
+    const SDL_AudioSpec as{SDL_AUDIO_U8, 1, 22222};
+    out_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &as, nullptr, nullptr);
+    if (out_) SDL_ResumeAudioStreamDevice(out_);
+}
+Voice::~Voice() { if (out_) SDL_DestroyAudioStream(out_); }
+void Voice::play(const dl::Pcm& p) {
+    if (!out_) return;
+    const SDL_AudioSpec as{SDL_AUDIO_U8, 1, p.rate};
+    SDL_ClearAudioStream(out_);
+    SDL_SetAudioStreamFormat(out_, &as, nullptr);
+    SDL_PutAudioStreamData(out_, p.samples.data(), int(p.samples.size()));
+    SDL_FlushAudioStream(out_);
+}
+void Voice::stop() { if (out_) SDL_ClearAudioStream(out_); }
+void Voice::gain(float g) { if (out_) SDL_SetAudioStreamGain(out_, g); }
+
 Growls::Growls(const dl::Resources& res, const dl::World& world, int type) {
     if (type < 1 || size_t(type) > world.typeSounds.size() || size_t(type) > world.monsterTypes.size()) return;
     const std::string name = world.monsterTypes[size_t(type - 1)].substr(0, 4) + ".SND";
@@ -20,28 +38,29 @@ Growls::Growls(const dl::Resources& res, const dl::World& world, int type) {
         for (const auto& c : anim) if (!c.sounds.empty()) cues_.back().push_back({c.frame, c.sounds[0]});
     }
 }
-Growls::~Growls() { if (voice_) SDL_DestroyAudioStream(voice_); }
-void Growls::step(double seconds, int anim, float gain) {
+void Growls::step(double seconds, int anim, float gain, float rest) {
     constexpr int FRAMES = 40;                    // of each animation of his, 25 a second
-    if (anim != anim_) anim_ = anim, clock_ = 0, frame_ = -1;
-    clock_ += seconds, at_ += seconds;
-    const int frame = int(clock_ * 25) % FRAMES;
+    if (anim != anim_) anim_ = anim, clock_ = rest_ = 0, frame_ = -1;
+    at_ += seconds;
+    seconds = std::min(seconds, 0.1);             // (held up: go on from there, don't hurry after it)
+    voice_.gain(gain);
+    if (rest_ > 0) rest_ -= seconds;
+    else clock_ += seconds;
+    if (clock_ * 25 >= FRAMES) {
+        clock_ = 0, frame_ = -1;
+        dice_ = dice_ * 1103515245u + 12345u;
+        rest_ = double(rest) * (0.35 + 0.65 * double(dice_ >> 16 & 1023) / 1023);
+    }
+    const int frame = rest_ > 0 ? -1 : int(clock_ * 25);
     if (anim >= 1 && size_t(anim) <= cues_.size())
-        for (int guard = 0; frame_ != frame && guard < FRAMES; guard++) {
-            frame_ = (frame_ + 1) % FRAMES;
+        while (frame_ < frame) {
+            frame_++;
             for (const auto& [at, sound] : cues_[size_t(anim - 1)]) {
                 if (at != frame_ || sound < 1 || size_t(sound) > sounds_.size() || sounds_[size_t(sound - 1)].samples.empty()) continue;
-                const dl::Pcm& p = sounds_[size_t(sound - 1)];
                 now_ = sound, at_ = 0;
-                if (voice_) SDL_DestroyAudioStream(voice_), voice_ = nullptr;
-                const SDL_AudioSpec as{SDL_AUDIO_U8, 1, p.rate};
-                if (SDL_WasInit(SDL_INIT_AUDIO) && (voice_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &as, nullptr, nullptr))) {
-                    SDL_SetAudioStreamGain(voice_, gain);
-                    SDL_PutAudioStreamData(voice_, p.samples.data(), int(p.samples.size())), SDL_FlushAudioStream(voice_), SDL_ResumeAudioStreamDevice(voice_);
-                }
+                voice_.play(sounds_[size_t(sound - 1)]);
             }
         }
-    if (voice_) SDL_SetAudioStreamGain(voice_, gain);
     float sum = 0;
     if (now_) {
         const dl::Pcm& p = sounds_[size_t(now_ - 1)];
@@ -116,7 +135,7 @@ void Story::stop() {
 }
 
 void Story::start() {
-    if (voice_) SDL_DestroyAudioStream(voice_), voice_ = nullptr;
+    voice_.stop();
     lips_ = {}, levels_.clear(), at_ = length_ = 0, next_ = 0, counter_ = 0, picture_ = -1, loud_ = 0, closed_ = true;
     if (lines_.empty()) return;
     const Line l = lines_.front();
@@ -144,19 +163,14 @@ void Story::start() {
             std::nth_element(all.begin(), all.begin() + std::ptrdiff_t(all.size() * 9 / 10), all.end());
             const float top = std::max(4.f, all[all.size() * 9 / 10]);
             for (float& v : levels_) v = std::min(1.2f, v / top);
-            const SDL_AudioSpec as{SDL_AUDIO_U8, 1, pcm.rate};
-            if (SDL_WasInit(SDL_INIT_AUDIO) && (voice_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &as, nullptr, nullptr))) {
-                SDL_PutAudioStreamData(voice_, pcm.samples.data(), int(pcm.samples.size()));
-                SDL_FlushAudioStream(voice_);
-                SDL_ResumeAudioStreamDevice(voice_);
-            }
+            voice_.play(pcm);
         } catch (const std::exception& e) { std::fprintf(stderr, "A voice: %s\n", e.what()); }
 }
 
 void Story::step(double seconds, float gain) {
     if (lines_.empty()) return;
     at_ += seconds;
-    if (voice_) SDL_SetAudioStreamGain(voice_, std::clamp(gain, 0.f, 1.f));
+    voice_.gain(std::clamp(gain, 0.f, 1.f));
     const size_t level = size_t(at_ * 60);
     const float now = level < levels_.size() ? levels_[level] : 0;
     loud_ += (now - loud_) * float(1 - std::exp(-seconds * (now > loud_ ? 40 : 16)));

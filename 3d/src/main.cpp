@@ -547,7 +547,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             const V3 to{watch.at.x - look.eye.x, 0, watch.at.z - look.eye.z};
             const float far = length(to);
             facing = guards() && !watch.leaves() && !comparing && far < 380 && std::fabs(turnTo(look.yaw, std::atan2(to.x, to.z))) < 0.6f;
-            if (growls) growls->step(passed, watch.anger() > 0.4f ? SNARLS : watch.walks() ? WALKS : 0, std::clamp(1.1f - far / 900, 0.f, 1.f)), watch.growl = watch.anger() > 0.4f ? growls->loud() : 0;
+            if (growls) growls->step(passed, watch.anger() > 0.4f ? SNARLS : watch.walks() ? WALKS : 0, std::clamp(1.1f - far / 900, 0.f, 1.f), watch.anger() > 0.4f ? 2.4f : 0.f), watch.growl = watch.anger() > 0.4f ? growls->loud() : 0;
             watch.step(dt, look.eye), block();
             if (!comparing) keepOut(room, look.eye);     // (he may turn towards one)
             gpu.stand(watch.now(*dog, room.ground), watch.at);

@@ -10,22 +10,40 @@
 #include <memory>
 #include <string>
 
+// One sound at a time. The loudspeaker stays open from the start to the end: to open it anew can hold up the whole
+// program for a good part of a second.
+class Voice {
+public:
+    Voice();
+    ~Voice();
+    Voice(const Voice&) = delete;
+    Voice& operator=(const Voice&) = delete;
+    void play(const dl::Pcm& p);                  // instead of what is still heard
+    void stop();
+    void gain(float g);
+
+private:
+    SDL_AudioStream* out_ = nullptr;
+};
+
 // What an animal is heard to do: the sounds that the game plays with what it does (SD\*.SND).
 class Growls {
 public:
     Growls(const dl::Resources& res, const dl::World& world, int type);
-    ~Growls();
-    // anim: which of its animations it is in, 0: it is quiet; gain: how loud it is from here.
-    void step(double seconds, int anim, float gain);
+    // anim: which of its animations it is in, 0: it is quiet; gain: how loud it is from here; rest: how many seconds
+    // it pauses at the most before it does the same again.
+    void step(double seconds, int anim, float gain, float rest);
     float loud() const { return loud_; }          // now, 0 to 1
 
 private:
     std::vector<dl::Pcm> sounds_;
     std::vector<std::vector<std::pair<int, int>>> cues_;     // of each animation: the frame, the sound
     double clock_ = 0, at_ = 0;                   // since its animation began, and since the sound did
+    double rest_ = 0;
+    uint32_t dice_ = 4242;
     int anim_ = 0, frame_ = -1, now_ = 0;
     float loud_ = 0;
-    SDL_AudioStream* voice_ = nullptr;
+    Voice voice_;
 };
 
 // What has happened so far. It goes with the player from place to place.
@@ -70,6 +88,6 @@ private:
     int counter_ = 0, picture_ = -1;
     float loud_ = 0;
     bool closed_ = true;
-    SDL_AudioStream* voice_ = nullptr;
+    Voice voice_;
     void start();
 };
