@@ -10,7 +10,8 @@ scripts, dialogue and characters work in `dlview walk`; combat is not ported yet
 
 ## Build
 
-Needs CMake 3.16+, a C++17 compiler and SDL2.
+Needs CMake 3.16+, a C++17 compiler and SDL2. The commands below are for this folder; from the one above, `--target sdl` builds the same (see the
+main README), with the same options.
 
 Linux:
 ```bash

@@ -201,8 +201,14 @@ Five pictures are damaged on the CD. One lacks its first bytes, a stone by the m
 If some of the game's files are missing `convert.py` names them and leaves out what needs them: sounds are silent, a
 door without its film is a cut, a place that isn't there can't be gone to, and the farmer doesn't talk unless all he needs is there.
 
-To change the program you also need [cc65](https://github.com/cc65/cc65): `make` builds those seven, and
-`make GAME=/path/to/the/CD` all of it.
+To change the program you also need [cc65](https://github.com/cc65/cc65). From the folder above, with CMake:
+
+```bash
+cmake -S . -B build
+cmake --build build --target x16
+```
+
+This builds those seven and puts them here. `make` here does the same without CMake, and `make GAME=/path/to/the/CD` makes all the game's files too.
 
 ## Running
 

@@ -16,6 +16,23 @@ CD archives `DRAGON1` / `DRAGON2`, or loose files extracted from them.
 | `tools/` | Python reference decoders and research tools |
 | `tools/verify/` | Checks: the original decompressor run under an emulator, and C++-vs-Python output hashes |
 
+## Building
+
+With [CMake](https://cmake.org) 3.16 or newer, from this folder:
+```bash
+cmake -S . -B build
+```
+Then what you want: the PC port, which needs a C++17 compiler and SDL2, into `build/port`:
+```bash
+cmake --build build --target sdl
+```
+or the Commander X16's program, which needs [cc65](https://cc65.github.io), into `x16`, beside the converter that makes the game's files:
+```bash
+cmake --build build --target x16
+```
+Where CMake uses make, `make sdl` and `make x16` in `build` do the same. Each needs only its own tools. For how to get them, and Windows, see
+[`port/README.md`](port/README.md#build) and [`x16/README.md`](x16/README.md#making-it).
+
 ## Status
 
 - Reading the CD archives, with the same fallback to loose files on disk as the game.
