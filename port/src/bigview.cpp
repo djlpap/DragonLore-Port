@@ -43,16 +43,20 @@ void Pack::read(const std::string& path) {
     file = path;
     pictures.clear();
     std::ifstream in(path, std::ios::binary);
-    constexpr size_t kHead = 16, kEntries = 16384, kEntry = 24;
-    std::vector<uint8_t> d(kHead + kEntries * kEntry);
-    if (!in.read(reinterpret_cast<char*>(d.data()), std::streamsize(d.size())) || std::memcmp(d.data(), "DLUPSCALED 1\0\0\0", kHead)) return;
+    constexpr size_t kHead = 16, kEntry = 24;
+    std::vector<uint8_t> d(kHead);
+    if (!in.read(reinterpret_cast<char*>(d.data()), std::streamsize(kHead))) return;
+    const bool people = !std::memcmp(d.data(), "DLUPSCALED P\0\0\0", kHead);
+    if (!people && std::memcmp(d.data(), "DLUPSCALED 1\0\0\0", kHead)) return;
+    d.resize(kHead + (people ? 65536 : 16384) * kEntry);
+    if (!in.read(reinterpret_cast<char*>(d.data() + kHead), std::streamsize(d.size() - kHead))) return;
     auto number = [&](size_t p, int bytes) {
         uint64_t v = 0;
         for (int i = bytes; i-- > 0;) v = v << 8 | d[p + size_t(i)];
         return v;
     };
     for (size_t p = kHead; p < d.size() && d[p]; p += kEntry) {
-        std::string name;
+        std::string name = !people ? "" : number(p + 10, 2) ? "LP\\" : "MO\\";
         for (size_t i = 0; i < 8 && d[p + i]; i++) name += char(d[p + i]);
         pictures[{name, int(number(p + 8, 2))}] = {path, number(p + 16, 8), uint32_t(number(p + 12, 4))};
     }
@@ -63,9 +67,9 @@ Place Pack::find(const std::string& location, size_t node) const {
     return it == pictures.end() ? Place() : it->second;
 }
 
-std::vector<uint32_t> load(const Place& place, const std::vector<uint32_t>& small) {
+std::vector<uint8_t> read(const Place& place, int& w, int& h) {
     std::ifstream in(place.file, std::ios::binary);
-    if (!in || small.size() != size_t(kW * kH)) return {};
+    if (!in) return {};
     std::vector<uint8_t> d;
     if (place.size) {
         if (place.size > 16u << 20) return {};
@@ -73,16 +77,24 @@ std::vector<uint32_t> load(const Place& place, const std::vector<uint32_t>& smal
         in.seekg(std::streamoff(place.at));
         if (!in.read(reinterpret_cast<char*>(d.data()), std::streamsize(d.size()))) return {};
     } else d.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    int w = 0, h = 0, n = 0;
+    int n = 0;
     std::unique_ptr<stbi_uc, void (*)(void*)> px(stbi_load_from_memory(d.data(), int(d.size()), &w, &h, &n, 3), stbi_image_free);
-    if (!px || w != kFileW || h != kFileH) return {};
+    if (!px) return {};
+    return std::vector<uint8_t>(px.get(), px.get() + size_t(w) * size_t(h) * 3);
+}
+
+std::vector<uint32_t> load(const Place& place, const std::vector<uint32_t>& small) {
+    if (small.size() != size_t(kW * kH)) return {};
+    int w = 0, h = 0;
+    const std::vector<uint8_t> px = read(place, w, h);
+    if (px.empty() || w != kFileW || h != kFileH) return {};
     // Of this view? Seen small it must look like it: another release's files may have another view here.
     long off = 0;
     for (int y = 0; y < kH; y++)
         for (int x = 0; x < kW; x++) {
             int sum[3] = {0, 0, 0};
             for (int j = 0; j < N; j++) {
-                const stbi_uc* p = px.get() + (size_t(y * N + j) * kFileW + size_t(x * N)) * 3;
+                const stbi_uc* p = px.data() + (size_t(y * N + j) * kFileW + size_t(x * N)) * 3;
                 for (int i = 0; i < N * 3; i++) sum[i % 3] += p[i];
             }
             uint32_t s = small[size_t(y * kW + x)];
@@ -100,7 +112,7 @@ std::vector<uint32_t> load(const Place& place, const std::vector<uint32_t>& smal
         const int w3 = int(std::lround(1024 * (-0.5 * f * f + 0.5 * f * f * f)));
         const int w1 = 1024 - w0 - w2 - w3;
         const stbi_uc* r[4];
-        for (int k = 0; k < 4; k++) r[k] = px.get() + size_t(std::clamp(v0 - 1 + k, 0, kFileH - 1)) * kFileW * 3;
+        for (int k = 0; k < 4; k++) r[k] = px.data() + size_t(std::clamp(v0 - 1 + k, 0, kFileH - 1)) * kFileW * 3;
         uint32_t* o = &out[size_t(y) * kBigW];
         for (int x = 0; x < kBigW; x++) {
             int c[3];

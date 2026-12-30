@@ -1,6 +1,7 @@
 // Draws the room with SDL3's GPU calls (Vulkan).
 #pragma once
 #include "bake.h"
+#include "farmer.h"
 #include <SDL3/SDL.h>
 #include <memory>
 
@@ -21,6 +22,9 @@ public:
     // window may be null: then only shot() has the picture. Throws std::runtime_error with what is wrong.
     Gpu(SDL_Window* window, const Room& room, const Atlas& atlas);
     ~Gpu();
+    // Out of doors: the farmer, to be drawn wherever his points are now; none: he isn't there. f must stay.
+    void figure(const Farmer& f);
+    void stand(const std::vector<Farmer::Point>& points, V3 at);
     void original(const Picture& p);                       // the picture `compare` shows
     void text(const SDL_Surface* s);                       // drawn at the bottom left; null: none
     void draw(const Look& look);                           // to the window

@@ -14,5 +14,6 @@ void main() {
     float open = glow[0].w > 0.0 ? mix(1.0, Sunshine(at, vec3(0, 1, 0), Turn(gl_FragCoord.xy)), glow[0].w) : 1.0;
     float back = pow(max(dot(normalize(at - eye.xyz), sun.xyz), 0.0), 3.0);
     vec3 l = Daylight(n.y, max(dot(n, sun.xyz), 0.0) * open) + vec3(0.9, 1.0, 0.35) * back * open * up_ * 0.8;
+    l *= mix(1.0, BesideMan(at), glow[0].w);
     colour = vec4(Far(tint * l * mix(0.55, 1.15, up_), at, 0.0), 1.0);
 }

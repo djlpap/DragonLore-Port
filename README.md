@@ -169,7 +169,7 @@ These print what is in a file; most take the extracted files as arguments.
 | `actors.py` | Where a location's character stands in each view | `python3 tools/actors.py game/CAB1.KFG game/VARIABLE.MON game/TMP.GAM` |
 | `ambience.py` | A location's music and background sounds | `python3 tools/ambience.py game/AMBI.BIN game/TMP.GAM game/SD CAB1` |
 | `combat.py` | A fight with a location's character (by number, see `dlview locations`), blow by blow | `python3 tools/combat.py game 54 --weapon 2` |
-| `upscale.py` | All views enlarged 4 times by a small AI model on your own computer, for the port's Scaling: AI upscaled (see [below](#ai-upscaled-views)) | `python3 tools/upscale.py game` |
+| `upscale.py` | All views enlarged 4 times by a small AI model on your own computer, for the port's Scaling: AI upscaled; with `--people` the characters, for the [3D trial](3d/README.md) (see [below](#ai-upscaled-views)) | `python3 tools/upscale.py game` |
 
 The decoders themselves are in
 `cryo.py` (HNM, KFG, sprites, the HSQ codec) and `hnm4.py` (the cutscene video format), for use
@@ -207,6 +207,12 @@ python3 upscale.py --better --only CAB1 OBRG
 the whole game. It uses a graphics card (Vulkan) by itself if there is one that is faster; `--cpu` keeps it from that. Its pictures go to
 `UPSCALED2.DAT`, which the port takes first, and what isn't in it comes from `UPSCALED.DAT`: so one can do the favourite places with it, or a
 night's worth at a time. Deleting `UPSCALED2.DAT` goes back.
+
+The characters can be enlarged too, outlines and talking heads with them. For now only the [3D trial](3d/README.md) uses them, for the farmer's skin:
+```bash
+python3 upscale.py --only FARM0001
+```
+They go to a file of their own, `UPPEOPLE.DAT` (`UPPEOPLE2.DAT` with `--better`). His 387 pictures took 6 minutes; `--people` does every character.
 
 The pictures come from the game's: please don't share them.
 

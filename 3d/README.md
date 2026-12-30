@@ -19,6 +19,8 @@ folder:
 
 On Windows it also looks at the CD drives. A folder with just `CAB1.KFG` (the farm and the cabin) or `OBRG.KFG` (the tavern) is enough. If `UPSCALED2.DAT` or
 `UPSCALED.DAT` is there too ([AI upscaled views](../README.md#ai-upscaled-views)), it takes those sharper pictures. It begins at the farm; `--place tavern` or `--place cabin` begins there.
+The farmer stands in front of his house if `MO\FARM0001.HNM` is there (and `LP\FARM0001.LIP`, for his face); without them the farm is empty.
+`UPPEOPLE.DAT`, his pictures upscaled, makes his skin sharper: `python3 upscale.py --only FARM0001`, some minutes.
 Walk into the cabin's door to go in, and into it again to come out.
 
 | | |
@@ -35,7 +37,7 @@ Walk into the cabin's door to go in, and into it again to come out.
 
 The first time, a place is painted from your pictures: some seconds, for the farm perhaps half a minute. The painting
 is then kept beside the program, in `farm.painted`, `cabin.painted` and `tavern.painted` (about 40 MB each), and from then on
-it opens in about a second. Nothing is written anywhere else. If the program's folder can't be written to, it paints each time.
+it opens in about a second. The farmer is kept too, in `farmer.painted` (about 12 MB). Nothing is written anywhere else. If the program's folder can't be written to, it paints each time.
 
 It is painted again by itself if the pictures change (say, once you have upscaled them), if a newer version of the program
 paints differently, or if the file is damaged; and with `--again`. The files can be deleted at any time. They are made of the
@@ -67,6 +69,9 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
 - `cabin.cpp`: the same house inside, in the farm's own places, with what stands in it (about 290,000 triangles).
 - `tavern.cpp`: the room's walls, timbers, roof, tables and so on, in patches (about 500,000 triangles, far more than
   the original's); where the candles are, and what one bumps into.
+- `farmer.cpp`: the farmer. The game has him as 136 pictures of walking, from eight sides, and one of his face close to. How his
+  bones move and where the camera stood were measured from those, and are numbers in the program. On your computer his body is then
+  cut out of all the outlines, his arms, neck and feet are run together into one skin (about 316,000 triangles), and it is painted from the pictures.
 - `views.cpp`: the pictures, read with the port's own code, and the camera of each.
 - `bake.cpp`: finds which pictures see each spot of each patch, and takes the sharpest. What none sees well is
   made of pieces of the same stuff that a picture does show (table wood, timber, rubble, paving, plaster), following its
@@ -78,7 +83,7 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
 - `gpu.cpp` and `shaders/`: draws it with SDL3's GPU calls: light in high range with 4x smoothing, candles and fire that
   light what is near them, the sun through the windows with haze and dust in it, green glass, and glow.
 - Shadows (`shaders/shadow.glsl`): each candle, the fire and the sun have a picture of how far off everything is, made once
-  at the start, as only the flames move. Their edges are sharp near the thing and soften further off, and sway with the flame.
+  at the start, as only the flames move; the farmer has a small one of his own, made anew for each picture. Their edges are sharp near the thing and soften further off, and sway with the flame.
 
 - `shaders/land.frag` and `land.glsl`: the farm's own light: a low evening sun with soft shadows, haze, drifting clouds, a pond that
   mirrors what is round it, and wind in leaves and grass. `grass.vert` makes the grass, only near the camera.
@@ -93,7 +98,10 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
   sky is made up. One can't walk beyond the fence.
 - The farm needs up to 3 GB of memory while it is being painted (2 GB without upscaled pictures).
 - It takes about 200 MB of the graphics card's memory.
-- Nobody is in, and the tavern's door doesn't open.
+- The farmer only stands and carves, strolls a few steps when nobody is near, and looks at whoever comes: one can't talk to him yet.
+  His neck is longer than in the game's pictures, where his beard lies on his chest. The stick he carves, the top of his head and what his arms
+  always cover are guesses.
+- Nobody else is in, and the tavern's door doesn't open.
 
 For tests: `--shot FILE.bmp [--size W,H] [--at X,Z,YAW,PITCH] [--view N] [--old]` draws one picture without a
 window, and `--walk` checks the way round the place. `--place farm|tavern|cabin` says which.

@@ -43,6 +43,13 @@ struct Pack {
     void read(const std::string& path);   // the entries; none if it isn't such a file
     Place find(const std::string& location, size_t node) const;   // file "" if it isn't there
 };
+// UPPEOPLE.DAT (upscale.py --people): characters. "DLUPSCALED P", room for 65536 entries whose u16 0 is 0 for MO\*.HNM, 1 for
+// LP\*.LIP; find them as MO\FARM0001 and the frame. A picture is the frame's own w x h, 4 times as large, and below it, as large
+// again, the character's outline: white inside.
+constexpr const char* kPeople = "UPPEOPLE.DAT";
+constexpr const char* kPeople2 = "UPPEOPLE2.DAT";
+// A picture as it is in the file, 3 bytes a pixel; empty if there is none.
+std::vector<uint8_t> read(const Place& place, int& w, int& h);
 // Reads a large picture for the view `small`; empty if there is none, or it isn't of this view.
 std::vector<uint32_t> load(const Place& place, const std::vector<uint32_t>& small);
 

@@ -3,7 +3,7 @@
 Scaling: AI upscaled.
 
     python3 -m pip install numpy pillow ncnn
-    python3 tools/upscale.py [FOLDER...] [--out FOLDER] [--only NAME...] [--better [--cpu]]
+    python3 tools/upscale.py [FOLDER...] [--out FOLDER] [--only NAME...] [--people] [--better [--cpu]]
 
 FOLDER is where DRAGON1 and DRAGON2 are, or the *.KFG files taken out of them; without one, the current folder, this
 file's folder and (on Windows) the CD drives are searched. The pictures go to one file, UPSCALED.DAT, in the first of them
@@ -11,13 +11,17 @@ file's folder and (on Windows) the CD drives are searched. The pictures go to on
 It can be stopped at any time (Ctrl+C) and carries on from there when started again. Pictures in a folder UPSCALED, as the
 first version of this program made them, are moved into the file.
 
+--people does the characters instead of the views: every picture of them walking, standing and fighting (MO\\*.HNM) and of their faces
+when they talk (LP\\*.LIP), each with its outline. They go to a file of their own, UPPEOPLE.DAT. So far the 3D trial (3d/) uses them, for the
+farmer's skin: --only FARM0001 does just him. (--only takes places and characters.)
+
 The model is Real-ESRGAN's realesr-general-wdn-x4v3 (Xintao Wang, BSD 3-Clause), 5 MB, fetched from its GitHub page the
 first time and kept in the folder .cache/dragonlore of your home folder. It runs on the processor; no graphics card is
 needed. What it makes comes from your copy of the game: please don't share it.
 
 --better takes a larger model, RealESRGAN_x4plus by the same author (64 MB), for cleaner edges and more texture. It is some 20 times as
 much work: it uses a graphics card if that turns out faster (--cpu: never). Its pictures go to a file of their own,
-UPSCALED2.DAT, which the port takes first; what isn't in it comes from UPSCALED.DAT. So one can do a few places with it (--only)
+UPSCALED2.DAT (UPPEOPLE2.DAT), which the port takes first; what isn't in it comes from UPSCALED.DAT. So one can do a few places with it (--only)
 and compare, and deleting UPSCALED2.DAT goes back.
 
 The model alone invents a little and loses thin things (a tree trunk in the village), so half of what its picture, seen
@@ -41,9 +45,9 @@ import archive
 import cryo
 
 RELEASES = 'https://github.com/xinntao/Real-ESRGAN/releases/download/'
-# where it is, its size, its hash; the file its pictures go to
-FAST = ('v0.2.5.0/realesr-general-wdn-x4v3.pth', '5 MB', '1641f8c4464b9f097c9fdda5589273713f67cf59f3d909e0bd688f0cee269dca', 'UPSCALED.DAT')
-BETTER = ('v0.1.0/RealESRGAN_x4plus.pth', '64 MB', '4fa0d38905f75ac06eb49a7951b426670021be3018265fd191d2125df9d682f1', 'UPSCALED2.DAT')
+# where it is, its size, its hash; the files its pictures go to: views, characters
+FAST = ('v0.2.5.0/realesr-general-wdn-x4v3.pth', '5 MB', '1641f8c4464b9f097c9fdda5589273713f67cf59f3d909e0bd688f0cee269dca', 'UPSCALED.DAT', 'UPPEOPLE.DAT')
+BETTER = ('v0.1.0/RealESRGAN_x4plus.pth', '64 MB', '4fa0d38905f75ac06eb49a7951b426670021be3018265fd191d2125df9d682f1', 'UPSCALED2.DAT', 'UPPEOPLE2.DAT')
 CACHE = os.path.join(os.path.expanduser('~'), '.cache', 'dragonlore')
 FOLDER, QUALITY = 'UPSCALED', 88
 EDGE = 10       # pixels added around the picture, so that its edges come out as well as the rest
@@ -61,6 +65,7 @@ class Pack:
     view from 1, u16 0, u32 size, u64 offset}, then the pictures. An entry is written after its picture, so
     that a stop at any moment leaves a whole file."""
     MAGIC, ENTRY, ROOM = b'DLUPSCALED 1'.ljust(16, b'\0'), struct.Struct('<8sHHIQ'), 16384
+    KINDS = ['']        # a name's folder is the third number
 
     def __init__(self, path):
         self.path = path
@@ -78,10 +83,10 @@ class Pack:
             if len(d) < table:      # stopped while it was being begun
                 self.write(0, self.MAGIC + bytes(table))
                 d = bytes(table)
-            for name, view, _, size, at in self.ENTRY.iter_unpack(d):
+            for name, view, kind, size, at in self.ENTRY.iter_unpack(d):
                 if not name[0]:
                     break
-                self.entries[name.rstrip(b'\0').decode('ascii'), view - 1] = at, size
+                self.entries[self.KINDS[kind] + name.rstrip(b'\0').decode('ascii'), view - 1] = at, size
                 self.end = max(self.end, at + size)
 
     def lock(self):
@@ -109,8 +114,9 @@ class Pack:
             return
         if len(self.entries) >= self.ROOM:
             sys.exit(f'{self.path} is full.')
+        folder = name[:name.rfind('\\') + 1]
         self.write(self.end, data)
-        self.write(len(self.MAGIC) + self.ENTRY.size * len(self.entries), self.ENTRY.pack(name.encode('ascii'), n + 1, 0, len(data), self.end))
+        self.write(len(self.MAGIC) + self.ENTRY.size * len(self.entries), self.ENTRY.pack(name[len(folder):].encode('ascii'), n + 1, self.KINDS.index(folder), len(data), self.end))
         self.entries[name, n] = self.end, len(data)
         self.end += len(data)
 
@@ -118,6 +124,13 @@ class Pack:
         at, size = self.entries[name, n]
         self.f.seek(at)
         return self.f.read(size)
+
+
+class PeoplePack(Pack):
+    """UPPEOPLE.DAT or UPPEOPLE2.DAT: the same with room for 65536 entries, whose third number is 0 for a file of MO\\, 1 for one of LP\\. A picture
+    is the frame's own part of the screen, 4 times as large, the colours carried on beyond the outline; and below it, as large again,
+    the outline: white where the character is, black where not."""
+    MAGIC, ROOM, KINDS = b'DLUPSCALED P'.ljust(16, b'\0'), 65536, ['MO\\', 'LP\\']
 
 
 def take_in(pack, folder):
@@ -263,7 +276,7 @@ def model(which, cpu=True, trial=None):
     """The model, ready to run: on the processor, or (else None) on a graphics card, if not cpu and it does `trial` (a view) right,
     and faster."""
     os.makedirs(CACHE, exist_ok=True)
-    where, size, sha256, _ = which
+    where, size, sha256 = which[:3]
     source = os.path.join(CACHE, where.split('/')[-1])
     target = source[:-4]
     data = b''
@@ -348,6 +361,55 @@ def finish(small, big):
     return f.getvalue()
 
 
+def filled(small, inside):
+    """small with the colours at the outline carried on outwards, so that the model sees no edge there."""
+    small, done = np.where(inside[..., None], small, 0).astype('f4'), inside.astype('f4')
+    for _ in range(small.shape[0] + small.shape[1]):
+        if done.all():
+            break
+        a, b = np.pad(small, ((1, 1), (1, 1), (0, 0))), np.pad(done, 1)
+        around = [(slice(1 + y, a.shape[0] - 1 + y), slice(1 + x, a.shape[1] - 1 + x)) for y in (-1, 0, 1) for x in (-1, 0, 1) if x or y]
+        count = sum(b[k] for k in around)
+        new = (done == 0) & (count > 0)
+        small[new] = (sum(a[k] for k in around)[new] / count[new][:, None])
+        done[new] = 1
+    return small
+
+
+def finish_person(small, big, outline):
+    big = kept(small, big).clip(0, 255)
+    under = np.repeat(outline.mean(2, keepdims=True), 3, 2).clip(0, 255)
+    f = io.BytesIO()
+    Image.fromarray(np.concatenate([big, under]).round().astype('u1')).save(f, 'JPEG', quality=QUALITY)
+    return f.getvalue()
+
+
+class Views:
+    """A location's views, to be enlarged."""
+    def __init__(self, data):
+        self.kfg = cryo.Kfg(data)
+        self.wanted = range(len(self.kfg.nodes))
+
+    def small(self, n):
+        return picture(self.kfg, n), None
+
+
+class Person:
+    """A character's pictures."""
+    def __init__(self, data):
+        self.film = cryo.Hnm(data)
+        self.table = np.zeros((256, 3), 'f4')
+        for i, rgb in self.film.palette.items():
+            self.table[i] = rgb
+        self.wanted = [n for n in range(len(self.film)) if cryo.u16(self.film.raw_frame(n), 2) & 0x1FF and self.film.raw_frame(n)[4]]
+
+    def small(self, n):
+        """The picture, and where in it the character is; None if there is nobody."""
+        _, _, w, h, pixels = self.film.frame(n)
+        a = np.frombuffer(pixels, 'u1').reshape(h, w)
+        return (filled(self.table[a], a != 0), a != 0) if a.any() else (None, None)
+
+
 def picture(kfg, n):
     """View n (from 0) as the game shows it, 200 x 320 x 3; None if the file has only part of it."""
     palette, background, overlays = kfg.view(n)
@@ -368,8 +430,27 @@ def picture(kfg, n):
     return table[px]
 
 
-def locations(folders):
-    """{name: how to read its file}, the archives first as in the port."""
+def characters(folders, boxes):
+    """{MO\\name or LP\\name: how to read its file}, the same."""
+    found = {}
+    for box in boxes:
+        for name in box.entries:
+            if re.fullmatch(r'MO\\[A-Z0-9_]{1,8}\.HNM|LP\\[A-Z0-9_]{1,8}\.LIP', name):
+                found.setdefault(name[:-4], lambda b=box, n=name: b.read(n))
+    for folder in folders:
+        try:
+            within = {f.upper(): os.path.join(folder, f) for f in sorted(os.listdir(folder))}
+        except OSError:
+            continue
+        for kind, end in (('MO', 'HNM'), ('LP', 'LIP')):
+            for f in sorted(os.listdir(within[kind])) if os.path.isdir(within.get(kind, '')) else []:
+                if re.fullmatch('[A-Z0-9_]{1,8}[.]' + end, f.upper()):
+                    found.setdefault(kind + '\\' + f[:-4].upper(), lambda p=os.path.join(within[kind], f): open(p, 'rb').read())
+    return found
+
+
+def locations(folders, boxes):
+    """{name: how to read its file}, the archives first as in the port. They are added to boxes."""
     found = {}
     for want in ('DRAGON2', 'DRAGON1', '.KFG'):
         for folder in folders:
@@ -386,6 +467,7 @@ def locations(folders):
                 elif f.upper() == want:
                     box = archive.Archive(path)
                     print('Found', path)
+                    boxes.append(box)
                     for name in box.entries:
                         if name.endswith('.KFG'):
                             found.setdefault(name[:-4], lambda b=box, n=name: b.read(n))
@@ -397,17 +479,17 @@ def clock(seconds):
     return f'{m // 60} h {m % 60:02d} min' if m >= 60 else f'{max(m, 1)} min'
 
 
-def opened(folder, name):
+def opened(folder, name, kind):
     """The file in that folder, begun if it isn't there; None if one can't write there (a CD)."""
     try:
         os.makedirs(folder, exist_ok=True)
-        return Pack(os.path.join(folder, name))
+        return kind(os.path.join(folder, name))
     except OSError:
         return None
 
 
-def store(pack, waiting):
-    name, n, made = waiting[0]
+def store(waiting):
+    pack, name, n, made = waiting[0]
     pack.add(name, n, made.result())
     waiting.popleft()
 
@@ -417,43 +499,56 @@ def main():
     p.add_argument('folders', nargs='*', metavar='FOLDER')
     p.add_argument('--out', metavar='FOLDER')
     p.add_argument('--only', nargs='+', metavar='NAME', default=[])
+    p.add_argument('--people', action='store_true')
     p.add_argument('--better', action='store_true')
     p.add_argument('--cpu', action='store_true')
     o = p.parse_args()
     folders = o.folders or [os.getcwd(), os.path.dirname(os.path.abspath(__file__))]
     if not o.folders and os.name == 'nt':
         folders += [d + ':\\' for d in 'DEFGHIJKLMNOPQRSTUVWXYZ']
-    found = locations(list(dict.fromkeys(folders)))
-    only = {n.upper().removesuffix('.KFG') for n in o.only}
-    if only - set(found):
-        sys.exit('Not found: ' + ', '.join(sorted(only - set(found))))
-    if not found:
+    folders, boxes = list(dict.fromkeys(folders)), []
+    places = locations(folders, boxes)
+    people = characters(folders, boxes)
+    if o.only:
+        only = {re.sub(r'\.(KFG|HNM|LIP)$', '', n.upper().replace('/', '\\')) for n in o.only}
+        wanted = {n for n in [*places, *people] if n in only or n.split('\\')[-1] in only}
+        if missing := only - wanted - {n.split('\\')[-1] for n in wanted}:
+            sys.exit('Not found: ' + ', '.join(sorted(missing)))
+    else:
+        wanted = set(people if o.people else places)
+    if not wanted:
         sys.exit("The game wasn't found. Put this program beside DRAGON1 and DRAGON2, or name their folder:\n"
                  '    python3 upscale.py FOLDER')
     which = BETTER if o.better else FAST
-    pack = None
-    for f in [o.out] if o.out else folders + [os.getcwd()]:
-        pack = pack or opened(f, which[3])
-    if not pack:
-        sys.exit("Can't write there: choose a folder with --out FOLDER")
-    out = os.path.dirname(os.path.abspath(pack.path))
-    if which is FAST:
-        take_in(pack, os.path.join(out, FOLDER))
+    out, packs = None, {}
+    for kind, name in ((Pack, which[3]), (PeoplePack, which[4])):
+        if wanted.isdisjoint(places if kind is Pack else people):
+            continue
+        for f in [out] if out else [o.out] if o.out else folders + [os.getcwd()]:
+            packs[kind] = packs.get(kind) or opened(f, name, kind)
+        if not packs[kind]:
+            sys.exit("Can't write there: choose a folder with --out FOLDER")
+        out = os.path.dirname(os.path.abspath(packs[kind].path))
+    if which is FAST and Pack in packs:
+        take_in(packs[Pack], os.path.join(out, FOLDER))
 
-    todo, views = [], 0
-    for name in sorted(only or found):
+    todo, pictures = [], 0
+    for name in sorted(wanted):
+        pack, what, read = (packs[Pack], Views, places[name]) if name in places else (packs[PeoplePack], Person, people[name])
         try:
-            kfg = cryo.Kfg(found[name]())
+            all_ = what(read()).wanted
         except (OSError, ValueError, IndexError, struct.error) as e:
             print(f'{name}: not readable, left out ({e})')
             continue
-        views += len(kfg.nodes)
-        missing = [n for n in range(len(kfg.nodes)) if (name, n) not in pack.entries]
+        pictures += len(all_)
+        missing = [n for n in all_ if (name, n) not in pack.entries]
         if missing:
-            todo.append((name, missing))
-    count = sum(len(m) for _, m in todo)
-    print(f'{len(only or found)} locations, {views} views; {views - count} done before, {count} to do.')
-    print('The pictures go to', os.path.abspath(pack.path))
+            todo.append((name, missing, pack, lambda w=what, r=read: w(r())))
+    count = sum(len(m) for _, m, _, _ in todo)
+    many = sum(n in places for n in wanted)
+    print(', '.join(t for t in (f'{many} locations' * (many > 0), f"{len(wanted) - many} files of characters" * (many < len(wanted)), f'{pictures} pictures') if t)
+          + f'; {pictures - count} done before, {count} to do.')
+    print('The pictures go to', ' and '.join(os.path.abspath(p.path) for p in packs.values()))
     if not count:
         return
     need, free = count * 200_000, shutil.disk_usage(out).free
@@ -461,8 +556,8 @@ def main():
         sys.exit(f'They need up to {need / 1e9:.1f} GB, and only {free / 1e9:.1f} GB is free there.')
     trial = None
     if o.better and not o.cpu:
-        kfg = cryo.Kfg(found[todo[0][0]]())
-        trial = next((v for v in (picture(kfg, n) for n in range(len(kfg.nodes))) if v is not None), None)
+        what = todo[0][3]()
+        trial = next((v for v in (what.small(n)[0] for n in todo[0][1]) if v is not None), None)
     net, card = model(which, trial is None, trial)
     print('You can stop with Ctrl+C at any time, and start it again later to carry on.\n', flush=True)
 
@@ -470,10 +565,10 @@ def main():
     workers = concurrent.futures.ThreadPoolExecutor(2)
     waiting = collections.deque()
     try:
-        for name, missing in todo:
-            kfg = cryo.Kfg(found[name]())
+        for name, missing, pack, begin in todo:
+            what = begin()
             for n in missing:
-                small = picture(kfg, n)
+                small, inside = what.small(n)
                 if small is None:
                     skipped += 1
                 else:
@@ -484,26 +579,33 @@ def main():
                         except Exception:       # (nothing came)
                             pass
                         if big is None or not alike(small, big):
-                            print(f'\nThe graphics card failed at {name} view {n + 1}: the processor goes on. (Started again, the card is tried again.)')
+                            print(f'\nThe graphics card failed at {name} {n + 1}: the processor goes on. (Started again, the card is tried again.)')
                             big = card = None
-                    waiting.append((name, n, workers.submit(finish, small, enlarged(net, small) if big is None else big)))
+                    big = enlarged(net, small) if big is None else big
+                    if inside is None:
+                        made = workers.submit(finish, small, big)
+                    else:
+                        outline = np.repeat(inside[..., None] * np.float32(255), 3, 2)
+                        made = workers.submit(finish_person, small, big, enlarged(net, outline))
+                    waiting.append((pack, name, n, made))
                     if len(waiting) > 3:
-                        store(pack, waiting)
+                        store(waiting)
                 done += 1
                 left = (time.time() - began) / done * (count - done)
-                print(f'\r{name:<5} {done} of {count} ({done * 100 // count}%), about {clock(left)} left     ', end='', flush=True)
+                print(f'\r{name:<11} {done} of {count} ({done * 100 // count}%), about {clock(left)} left     ', end='', flush=True)
         while waiting:
-            store(pack, waiting)
+            store(waiting)
     except KeyboardInterrupt:
         print('\nStopping...')
         while waiting:
-            store(pack, waiting)
+            store(waiting)
         print('Start it again to carry on from here.')
         return
     finally:
         workers.shutdown()
     print(f'\nDone, in {clock(time.time() - began)}.' + (f' {skipped} views have only part of a picture and stay as they are.' if skipped else ''))
-    print("In the game press F1, then Picture, and choose Scaling: AI upscaled.")
+    if Pack in packs:
+        print("In the game press F1, then Picture, and choose Scaling: AI upscaled.")
 
 
 if __name__ == '__main__':

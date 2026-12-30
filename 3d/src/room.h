@@ -15,7 +15,7 @@
 enum Stuff : uint8_t { kNone, kWood, kEdge, kTimber, kBoard, kPlaster, kRubble, kPaving, kClay, kIron, kStone, kThatch, kGrass, kDryStone, kEarth, kReed, kCloth, STUFFS };
 enum Material : uint8_t { kPainted, kGlass, kWax, kFlame, kSky,
     // out of doors:
-    kGround, kWater, kBark, kBlade, kLeaf, kFar, kDome };
+    kGround, kWater, kBark, kBlade, kLeaf, kFar, kDome, kBody };
 
 struct Vertex { V3 p, n; float u = 0, v = 0, sway = 0, shade = 1; };   // u, v: in units on the patch; in the texture once packed. sway: how much the wind moves it, to 1;
 // shade: darker (out of doors)
@@ -66,6 +66,7 @@ struct Room {
     float high = 100;                             // nothing that casts shadows is higher
     float water = -1e9f;
     std::function<bool(float, float)> grows;      // whether grass does, at x z
+    std::function<float(float, float)> ground;    // how high the ground is there
     std::vector<Patch> patches;
     std::vector<Candle> candles;
     std::vector<Block> blocks;

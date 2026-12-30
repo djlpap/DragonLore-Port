@@ -12,5 +12,6 @@ struct Mark {
 Mark programMark();   // the parts of this program that a painting hangs on
 
 // file: UTF-8. load: false if there is none, it is of something else, or it is damaged.
-bool loadPainting(const std::string& file, uint64_t mark, Atlas& atlas, int& large);
-bool savePainting(const std::string& file, uint64_t mark, const Atlas& atlas, int large);
+// more: whatever else belongs to it.
+bool loadPainting(const std::string& file, uint64_t mark, Atlas& atlas, int& large, std::vector<uint8_t>* more = nullptr);
+bool savePainting(const std::string& file, uint64_t mark, const Atlas& atlas, int large, const std::vector<uint8_t>& more = {});

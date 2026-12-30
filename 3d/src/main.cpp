@@ -9,6 +9,7 @@
 //                                (--view -1: all of the game's views, FILE1.bmp and so on; the same with more than one --at)
 //   --walk                       walks round the place by itself, and says whether it got stuck
 #include "cache.h"
+#include "farmer.h"
 #include "gpu.h"
 #include "views.h"
 #include <SDL3/SDL_main.h>
@@ -28,6 +29,9 @@ constexpr float PI = 3.14159265f;
 struct Place { const char *name, *title, *file; Room (*build)(); };
 constexpr Place PLACES[] = {{"farm", "the farm", "CAB1", farm}, {"tavern", "the tavern", "OBRG", tavern}, {"cabin", "the cabin", "CAB1", cabin}};
 constexpr int MANY = 3;
+// Where the farmer stands, as the game has it, and where he goes now and then.
+constexpr V3 HIS_PLACE{-107, 0, -996}, HIS_OTHER{-268, 0, -905};
+constexpr float HE_LOOKS = PI / 4;
 
 struct Options {
     std::string shot;
@@ -36,6 +40,7 @@ struct Options {
     bool old = false, walk = false, flat = false, again = false;
     std::string keep;   // the folder for what is painted, the program's own; "": none
     double when = 3;
+    std::string farmer() const { return keep.empty() ? "" : keep + "farmer.painted"; }
     std::string kept(int place) const { return keep.empty() ? "" : keep + PLACES[place].name + ".painted"; }
 };
 
@@ -135,6 +140,8 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     const Uint64 start = SDL_GetTicks();
     std::unique_ptr<Views> views;
     Atlas atlas;
+    std::unique_ptr<Farmer> farmer;
+    Life life(HIS_PLACE, HE_LOOKS, HIS_OTHER);
     int large = 0;
     float detail = 0;
     std::string wrong;
@@ -160,6 +167,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
                 if (!file.empty() && !savePainting(file, mark.n, atlas, large)) std::fprintf(stderr, "Can't write %s: it will be painted again the next time\n", file.c_str());
             }
             relieve(room, atlas);
+            if (!which && !o.old) farmer = Farmer::make(res, o.farmer(), o.again);
         } catch (const std::exception& e) { wrong = e.what(); }
         done = true;
     });
@@ -179,8 +187,16 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     std::printf("%zu triangles, detail %.2f\n", triangles, double(detail));
     std::printf("%zu views, %d of them AI upscaled; %s in %.1f s\n", shots.size(), large, kept ? "painted before; ready" : "painted", double(SDL_GetTicks() - start) / 1000);
 
+    if (farmer) std::printf("the farmer: %zu triangles, %d of his 137 pictures AI upscaled%s\n", farmer->tri.size() / 3, farmer->large, farmer->kept ? "; painted before" : "");
+
     if (!shot.empty()) {
         Gpu gpu(nullptr, room, atlas);
+        if (farmer) {
+            gpu.figure(*farmer);
+            for (double t = 0; t < o.when; t += 1 / 60.) life.step(1 / 60.f, look.eye);
+            const auto points = life.now(*farmer, room.ground);
+            gpu.stand(points, life.at);
+        }
         look.seconds = o.when, look.fresh = o.old ? 0.f : 1.f;
         const size_t dot = shot.rfind('.');
         const int all = view < 0 ? int(shots.size()) : o.at.size() > 1 ? int(o.at.size()) : 0;
@@ -212,6 +228,8 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     gpu_ = std::make_unique<Gpu>(window.get(), room, atlas);
     Gpu& gpu = *gpu_;
     atlas = {};
+    const size_t others = room.blocks.size();
+    if (farmer) gpu.figure(*farmer), farmer->atlas = {}, room.blocks.push_back({life.at.x, life.at.z, 0, 0, 24});
     SDL_SetWindowTitle(window.get(), ("Dragon Lore in 3D: " + std::string(place.title)).c_str());
 
     const std::vector<std::string> help = {
@@ -364,6 +382,12 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         look.fire += ((wantFire ? 1.f : 0.f) - look.fire) * (1 - std::exp(-dt * 3));
         look.shadows += ((wantShadows ? 1.f : 0.f) - look.shadows) * (1 - std::exp(-dt * 5));
         if (!wantShadows && look.shadows < 0.004f) look.shadows = 0;
+        if (farmer) {
+            life.step(dt, look.eye);
+            room.blocks[others].x0 = life.at.x, room.blocks[others].z0 = life.at.z;
+            const auto points = life.now(*farmer, room.ground);
+            gpu.stand(points, life.at);
+        }
         gpu.draw(look);
     }
     std::error_code ec;

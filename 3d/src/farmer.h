@@ -1,0 +1,70 @@
+// The farmer: a jointed figure in the shape and the skin that the game's pictures of him show.
+//
+// The game has him as pictures: walking, 17 of a double step, from each of eight sides (MO\FARM0001.HNM), and his face close to, when he
+// talks (LP\FARM0001.LIP). They were rendered from a 3D model that is lost, with one camera; farmer.cpp has how that model's
+// bones moved, measured from the pictures. His body is then hewn out of the outlines of all 136, and painted with them.
+#pragma once
+#include "bake.h"
+#include "resources.h"
+#include <functional>
+#include <memory>
+
+constexpr int BONES = 16;
+// Every bone's turn about its joint (the axis, as long as the angle in radians), where the hips are, and how the kilt swings.
+// wood: whether he has the stick that he carves (0 to 1).
+struct Stance { V3 turn[BONES]; V3 at; float swingX = 0, swingZ = 0, wood = 0; };
+Stance blend(const Stance& a, const Stance& b, float k);
+
+class Farmer {
+public:
+    // Null if his pictures aren't there. keep: where what is made is kept ("": nowhere); again: made anew all the same.
+    static std::unique_ptr<Farmer> make(const dl::Resources& res, const std::string& keep, bool again);
+
+    static Stance walking(float phase);    // 0 to 1: two steps
+    static Stance carving(float phase);    // standing with knife and wood
+    static float stride();                 // how far a double step takes him, in his own units (he is 167 high)
+
+    struct Point { V3 p, n; };
+    // Where every point of him is: x to his right, y up from the ground, z ahead.
+    std::vector<Point> pose(const Stance& s) const;
+
+    struct Place { float u, v; };
+    std::vector<Place> places;             // of his points, in the atlas
+    std::vector<uint32_t> tri;
+    Atlas atlas;
+    int large = 0;                         // how many of his pictures were AI upscaled ones
+    bool kept = false;
+
+    struct Bone { int a, b; float w; int to[2]; float much[2]; };    // w: how much it goes with b; much: with others that its part runs over into
+
+private:
+    struct Part { int first, around, along, x, y, w, h; };
+    std::vector<Point> rest_;
+    std::vector<Bone> bones_;
+    std::vector<Part> parts_;
+    void build();
+    void hew(const struct Film& film);
+    void paint(const struct Film& film);
+    void smooth();
+    void fuse();
+    std::vector<uint8_t> pack() const;     // what was hewn, to keep it
+    bool unpack(const std::vector<uint8_t>& d);
+    std::vector<Point> posed(const Stance& s, float neck = 0) const;
+};
+
+// What he does when nobody plays with him: he stands and carves, walks a few steps now and then, and turns to whoever comes near.
+class Life {
+public:
+    V3 at;                                 // where he stands, y the ground
+    float yaw = 0;                         // where he looks: 0 along z, more to the right
+    Life(V3 home, float homeYaw, V3 other) : at(home), yaw(homeYaw), spots_{home, other}, yaws_{homeYaw, homeYaw} {}
+    void step(float dt, V3 you);
+    // His points, in the room.
+    std::vector<Farmer::Point> now(const Farmer& f, const std::function<float(float, float)>& ground);
+
+private:
+    V3 spots_[2];
+    float yaws_[2];
+    int to_ = 0;
+    float clock_ = 0, waited_ = 0, phase_ = 0, going_ = 0, turning_ = 0, headYaw_ = 0, headPitch_ = 0;
+};

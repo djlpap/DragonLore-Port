@@ -2,6 +2,7 @@
 //   window[0]: the ground's place in the texture: u = x * x + y, v = z * z + w
 //   window[1]: x: how high the water is; y: 1 while its mirror picture is drawn; zw: 1 / the picture's size
 //   window[2]: xyz: 1 / how much the sun's shadow picture spans, to the side, up, and away
+//   light[0]: where the farmer stands, w: whether he is there; light[1]: his own shadow picture's middle on the sun's, and how much larger it is
 #include "scene.glsl"
 float Hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float Noise(vec2 p) {

@@ -594,6 +594,7 @@ Room farm() {
     r.uses = [](V3 p, int) { return p.x > -100 && p.x < 600 && p.z < -1300 && p.z > -1800 ? 0 : 1; };   // (not those in the house: cabin.cpp)
     r.doors = {{-46, FRONT, 86, FRONT + 60, {0, 0, -1}, "cabin", FRONT - 95}};
     r.outdoors = true, r.eye = 136.3f, r.high = 640;
+    r.ground = [shore = m.shore](float x, float z) { Farm f; f.shore = shore; return f.ground(x, z); };
     r.start = {110, 0, 215}, r.startYaw = 181, r.startPitch = 2;
     r.round = {{110, 0, 215}, {30, 0, -1100}, {-300, 0, -1080}, {-700, 0, -1300}, {-700, 0, -2100}, {300, 0, -2150}, {1300, 0, -2100}, {2350, 0, -1900}, {2300, 0, -1300}, {1500, 0, -1500},
                {1120, 0, -1150}, {1080, 0, -700}, {700, 0, -700}, {700, 0, 300}, {-900, 0, 250}, {-2000, 0, 0}, {-2200, 0, -900}, {-1200, 0, -900}, {110, 0, -100}};

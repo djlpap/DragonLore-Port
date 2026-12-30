@@ -4,7 +4,7 @@
 #include "land.glsl"
 layout(set = 2, binding = 0) uniform sampler2D paint;
 #include "sunlight.glsl"
-layout(set = 2, binding = 3) uniform sampler2D mirror;   // the scene as the pond shows it
+layout(set = 2, binding = 5) uniform sampler2D mirror;   // the scene as the pond shows it
 layout(location = 0) in vec3 at;
 layout(location = 1) in vec3 normal;
 layout(location = 2) in vec2 uv;
@@ -83,7 +83,8 @@ void main() {
     vec3 l = Daylight(m.y, max(face, 0.0) * open);
     if (thin > 0.0) l += vec3(1.1, 1.15, 0.35) * thin * max(-face, 0.0) * open * sun.w;                       // the sun shines through leaves
     if (material == 7 || thin > 0.0) l *= mix(0.55, 1.0, smoothstep(-136.0, -95.0, at.y) * 0.5 + 0.5);        // (darker near the ground)
-    if (material == 0) l = mix(l, vec3(1.0), 0.35);                                                            // (these have their own light painted in)
+    if (material == 0 || material == 12) l = mix(l, vec3(1.0), 0.35);                                                            // (these have their own light painted in)
+    if (material == 5) l *= mix(1.0, BesideMan(at), glow[0].w);
     c *= mix(vec3(1.0), l, fresh);
     if (thin > 0.0) c += vec3(0.20, 0.17, 0.10) * pow(max(dot(m, normalize(sun.xyz + v)), 0.0), 30.0) * open * fresh;
     colour = vec4(Far(c, at, haze), 1.0);

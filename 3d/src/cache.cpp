@@ -30,7 +30,7 @@ Mark programMark() {
 
 namespace {
 constexpr int ROWS = 64;   // in one band; the bands are packed each by itself, side by side
-struct Head { char name[8]; uint64_t mark; int32_t size, large, bands, spare; };
+struct Head { char name[8]; uint64_t mark; int32_t size, large, bands, more; };
 constexpr char NAME[8] = {'D', 'L', '3', 'D', 'P', 'N', 'T', '1'};
 
 // The colours as QOI packs them (a run, one had lately, or a small step from the last), then the alphas: steps, and
@@ -121,11 +121,11 @@ template <class F> void spread(size_t n, F f) {
 }
 }  // namespace
 
-bool loadPainting(const std::string& file, uint64_t mark, Atlas& atlas, int& large) {
+bool loadPainting(const std::string& file, uint64_t mark, Atlas& atlas, int& large, std::vector<uint8_t>* more) {
     std::ifstream in(fs::u8path(file), std::ios::binary);
     Head h{};
     if (!in.read(reinterpret_cast<char*>(&h), sizeof h) || std::memcmp(h.name, NAME, 8) || h.mark != mark) return false;
-    if (h.size < 1 || h.size > 16384 || h.bands != (h.size + ROWS - 1) / ROWS) return false;
+    if (h.more < 0 || h.more > 1 << 28 || h.size < 1 || h.size > 16384 || h.bands != (h.size + ROWS - 1) / ROWS) return false;
     struct Band { uint64_t bytes, sum; };
     std::vector<Band> bands(static_cast<size_t>(h.bands));
     if (!in.read(reinterpret_cast<char*>(bands.data()), std::streamsize(bands.size() * sizeof(Band)))) return false;
@@ -136,6 +136,14 @@ bool loadPainting(const std::string& file, uint64_t mark, Atlas& atlas, int& lar
         d[i].resize(size_t(bands[i].bytes));
         if (!in.read(reinterpret_cast<char*>(d[i].data()), std::streamsize(d[i].size()))) return false;
     }
+    std::vector<uint8_t> rest(size_t(h.more) + 8 * (h.more > 0));
+    if (h.more) {   // with its sum after it
+        if (!in.read(reinterpret_cast<char*>(rest.data()), std::streamsize(rest.size()))) return false;
+        Mark m;
+        m.add(rest.data(), size_t(h.more));
+        if (std::memcmp(&rest[size_t(h.more)], &m.n, 8)) return false;
+        rest.resize(size_t(h.more));
+    }
     std::vector<uint32_t> px(wide * wide);
     std::atomic<bool> good{true};
     spread(d.size(), [&](size_t i) {
@@ -145,14 +153,15 @@ bool loadPainting(const std::string& file, uint64_t mark, Atlas& atlas, int& lar
     });
     if (!good) return false;
     atlas.size = h.size, atlas.px = std::move(px), large = h.large;
+    if (more) *more = std::move(rest);
     return true;
 }
 
-bool savePainting(const std::string& file, uint64_t mark, const Atlas& atlas, int large) {
+bool savePainting(const std::string& file, uint64_t mark, const Atlas& atlas, int large, const std::vector<uint8_t>& more) {
     const size_t wide = size_t(atlas.size);
     Head h{};
     std::memcpy(h.name, NAME, 8);
-    h.mark = mark, h.size = atlas.size, h.large = large, h.bands = (atlas.size + ROWS - 1) / ROWS;
+    h.mark = mark, h.size = atlas.size, h.large = large, h.bands = (atlas.size + ROWS - 1) / ROWS, h.more = int32_t(more.size());
     std::vector<std::vector<uint8_t>> d(static_cast<size_t>(h.bands));
     std::vector<uint64_t> table(d.size() * 2);
     spread(d.size(), [&](size_t i) {
@@ -169,6 +178,12 @@ bool savePainting(const std::string& file, uint64_t mark, const Atlas& atlas, in
         out.write(reinterpret_cast<const char*>(&h), sizeof h);
         out.write(reinterpret_cast<const char*>(table.data()), std::streamsize(table.size() * 8));
         for (const auto& b : d) out.write(reinterpret_cast<const char*>(b.data()), std::streamsize(b.size()));
+        if (!more.empty()) {
+            Mark m;
+            m.add(more.data(), more.size());
+            out.write(reinterpret_cast<const char*>(more.data()), std::streamsize(more.size()));
+            out.write(reinterpret_cast<const char*>(&m.n), 8);
+        }
         out.close();
         if (!out) { fs::remove(part, ec); return false; }
     }
