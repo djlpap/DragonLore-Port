@@ -27,10 +27,20 @@ On Windows it also looks at the CD drives. A folder with just `CAB1.KFG` (the fa
 | Wheel | zoom |
 | Tab, held | the game's own picture from the nearest spot, to compare |
 | L | new light, or as the game painted it |
-| 1, 2 | to the farm, to the tavern (it paints it first: some seconds, for the farm perhaps half a minute) |
+| 1, 2 | to the farm, to the tavern |
 | F | the hearth's fire, in the tavern |
 | X | shadows on or off (off is quicker on a slow graphics card) |
 | F11, H, Esc | full screen, help, quit |
+
+The first time, a place is painted from your pictures: some seconds, for the farm perhaps half a minute. The painting
+is then kept on your computer, about 40 MB a place, and from then on it opens in about a second:
+
+- Windows: `%APPDATA%\DragonLore-Port\lore3d`
+- Linux: `~/.local/share/DragonLore-Port/lore3d`
+
+It is painted again by itself if the pictures change (say, once you have upscaled them), if a newer version of the program
+paints differently, or if the file is damaged; and with `--again`. The files can be deleted at any time. They are made of the
+game's pictures, so don't pass them on.
 
 A gamepad's sticks work too (A compares), and on a touch screen the left half walks and the right half looks.
 
@@ -54,7 +64,7 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
 
 - `farm.cpp`: the house, fence, gate, cart, pond and ground, where two or more pictures' lines of sight cross. The trees and
   plants are grown by the program where the pictures have them, of bark, planks and leaves cut out of a picture. About
-  940,000 triangles.
+  990,000 triangles.
 - `tavern.cpp`: the room's walls, timbers, roof, tables and so on, in patches (about 500,000 triangles, far more than
   the original's); where the candles are, and what one bumps into.
 - `views.cpp`: the pictures, read with the port's own code, and the camera of each.
@@ -64,6 +74,7 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
   out. Then dark joints and cracks sink into the floor, the walls and the hearth. A blurred copy of the brightness is kept beside the colours.
   Out of doors, trees stand before everything: there it takes what most of the pictures of a spot agree on. The mountains
   are a ring far off, taken along it from the spot with the clearest sight of them.
+- `cache.cpp`: keeps the painted texture, packed, with a number that says what it was painted from and by.
 - `gpu.cpp` and `shaders/`: draws it with SDL3's GPU calls: light in high range with 4x smoothing, candles and fire that
   light what is near them, the sun through the windows with haze and dust in it, green glass, and glow.
 - Shadows (`shaders/shadow.glsl`): each candle, the fire and the sun have a picture of how far off everything is, made once
@@ -80,7 +91,7 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
 - The farm's trees have the right place and size, but not the same branches as in the pictures; higher up than those reach, the
   sky is made up. One can't walk beyond the fence, nor into the house yet.
 - The farm needs up to 3 GB of memory while it is being painted (2 GB without upscaled pictures).
-- It takes some seconds to start, and about 200 MB of the graphics card's memory.
+- It takes about 200 MB of the graphics card's memory.
 - Nobody is in, and the door doesn't open.
 
 For tests: `--shot FILE.bmp [--size W,H] [--at X,Z,YAW,PITCH] [--view N] [--old]` draws one picture without a

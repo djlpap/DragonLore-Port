@@ -1,12 +1,14 @@
 // Dragon Lore in 3D, a trial: the farm and the tavern, to walk about in.
 //
-//   lore3d [FOLDER] [--place farm|tavern]
+//   lore3d [FOLDER] [--place farm|tavern] [--again]
 //                                FOLDER: with DRAGON1 and DRAGON2 (or CAB1.KFG and OBRG.KFG); without it: beside the
 //                                program, the current folder, those above them, and (Windows) the CD drives
+//   --again                      paints the place anew, even if it was kept from the last time
 // For tests:
 //   --shot FILE.bmp [--size W,H] [--at X,Z,YAW,PITCH] [--old] [--flat] [--time S] [--view N]   one picture, no window
 //                                (--view -1: all of the game's views, FILE1.bmp and so on; the same with more than one --at)
 //   --walk                       walks round the place by itself, and says whether it got stuck
+#include "cache.h"
 #include "gpu.h"
 #include "views.h"
 #include <SDL3/SDL_main.h>
@@ -31,7 +33,8 @@ struct Options {
     std::string shot;
     int w = 1280, h = 720, view = 0;
     std::vector<std::array<float, 4>> at;
-    bool old = false, walk = false, flat = false;
+    bool old = false, walk = false, flat = false, again = false;
+    std::string keep;   // the folder for what is painted; "": none
     double when = 3;
 };
 
@@ -129,18 +132,32 @@ int visit(int which, const Options& o, const dl::Resources& res, std::unique_ptr
 
     constexpr int SIZE = 6144;
     const Uint64 start = SDL_GetTicks();
-    std::vector<Shot> shots;
+    std::unique_ptr<Views> views;
     Atlas atlas;
     int large = 0;
     float detail = 0;
     std::string wrong;
     std::atomic<int> far{0};
-    std::atomic<bool> done{false};
+    std::atomic<bool> done{false}, painting{false};
+    bool kept = false;
     std::thread work([&] {   // (so that the window goes on answering)
         try {
-            shots = views(res, place.file, room, large);
+            views = std::make_unique<Views>(res, place.file, room);
             detail = pack(room, SIZE);
-            atlas = bake(room, shots, SIZE, [&](float f) { far = int(f * 100); });
+            // Painted before, from the same pictures by the same program?
+            Mark mark = programMark();
+            views->mark(mark);
+            mark.add(SIZE);
+            for (const Patch& p : room.patches) mark.add(p.x), mark.add(p.y), mark.add(p.pw), mark.add(p.ph);
+            const std::string file = o.keep.empty() ? "" : o.keep + place.file + ".painted";
+            kept = !file.empty() && !o.again && loadPainting(file, mark.n, atlas, large);
+            if (!kept) {
+                painting = true;
+                large = views->readAll();
+                atlas = bake(room, views->shots, SIZE, [&](float f) { far = int(f * 100); });
+                views->forget();
+                if (!file.empty() && !savePainting(file, mark.n, atlas, large)) std::fprintf(stderr, "Can't write %s\n", file.c_str());
+            }
             relieve(room, atlas);
         } catch (const std::exception& e) { wrong = e.what(); }
         done = true;
@@ -149,30 +166,17 @@ int visit(int which, const Options& o, const dl::Resources& res, std::unique_ptr
     while (!done) {
         SDL_Delay(30);
         if (!window) continue;
-        SDL_SetWindowTitle(window.get(), ("Dragon Lore in 3D: painting " + std::string(place.title) + " from your pictures, " + std::to_string(far) + "%").c_str());
+        SDL_SetWindowTitle(window.get(), (painting ? "Dragon Lore in 3D: painting " + std::string(place.title) + " from your pictures, " + std::to_string(far) + "% (only this once)" : "Dragon Lore in 3D: to " + std::string(place.title)).c_str());
         for (SDL_Event e; SDL_PollEvent(&e);) leave = leave || e.type == SDL_EVENT_QUIT || (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE);
     }
     work.join();
     if (!wrong.empty()) throw std::runtime_error(wrong);
     if (leave) return -1;
-    if (shots.size() > 60)   // (so many that those kept to compare with are made half as large)
-        for (Shot& s : shots) {
-            Picture& p = s.picture;
-            if (p.w < 640) continue;
-            Picture q{p.w / 2, p.h / 2, std::vector<uint32_t>(size_t(p.w / 2) * size_t(p.h / 2))};
-            for (int y = 0; y < q.h; y++)
-                for (int x = 0; x < q.w; x++) {
-                    const uint32_t* c = &p.px[size_t(y) * 2 * size_t(p.w) + size_t(x) * 2];
-                    uint32_t m = 0;
-                    for (int k = 0; k < 32; k += 8) m |= ((c[0] >> k & 255) + (c[1] >> k & 255) + (c[p.w] >> k & 255) + (c[p.w + 1] >> k & 255)) / 4 << k;
-                    q.px[size_t(y) * size_t(q.w) + size_t(x)] = m;
-                }
-            p = std::move(q);
-        }
+    const std::vector<Shot>& shots = views->shots;
     size_t triangles = 0;
     for (const Patch& p : room.patches) triangles += p.tri.size() / 3;
     std::printf("%zu triangles, detail %.2f\n", triangles, double(detail));
-    std::printf("%zu views, %d of them AI upscaled; painted in %.1f s\n", shots.size(), large, double(SDL_GetTicks() - start) / 1000);
+    std::printf("%zu views, %d of them AI upscaled; %s in %.1f s\n", shots.size(), large, kept ? "painted before; ready" : "painted", double(SDL_GetTicks() - start) / 1000);
 
     if (!shot.empty()) {
         Gpu gpu(nullptr, room, atlas);
@@ -309,7 +313,7 @@ int visit(int which, const Options& o, const dl::Resources& res, std::unique_ptr
                 const float d = length(c.eye - look.eye) + 150 * std::fabs(turnTo(look.yaw, c.yaw()));
                 if (d < best) best = d, nearest = int(i);
             }
-            gpu.original(shots[size_t(nearest)].picture);
+            gpu.original(views->picture(size_t(nearest)));
             from = look, comparing = true, glide = 0;
         }
         if (comparing) {
@@ -355,7 +359,7 @@ int visit(int which, const Options& o, const dl::Resources& res, std::unique_ptr
         gpu.draw(look);
     }
     if (next >= 0) {
-        SDL_Surface* s = write({std::string("One moment: ") + PLACES[next].title + " is being painted from your pictures."});
+        SDL_Surface* s = write({std::string("One moment: ") + PLACES[next].title + " is on its way. (The first time it is painted from your pictures.)"});
         gpu.text(s), SDL_DestroySurface(s);
         gpu.draw(look);
     }
@@ -386,12 +390,14 @@ int run(int argc, char** argv) {
         else if (a == "--old") o.old = true;
         else if (a == "--flat") o.flat = true;
         else if (a == "--walk") o.walk = true;
+        else if (a == "--again") o.again = true;
         else dirs.push_back(a);
     }
     if (o.w < 16 || o.h < 16 || o.w > 8192 || o.h > 8192) throw std::runtime_error("--size: 16 to 8192");
     if (!o.shot.empty()) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
     if (!SDL_Init(o.walk ? 0 : o.shot.empty() ? SDL_INIT_VIDEO | SDL_INIT_GAMEPAD : SDL_INIT_VIDEO)) throw std::runtime_error(SDL_GetError());
 
+    if (char* p = SDL_GetPrefPath("DragonLore-Port", "lore3d")) o.keep = p, SDL_free(p);
     dl::Resources res;
     std::unique_ptr<SDL_Window, void (*)(SDL_Window*)> window(nullptr, SDL_DestroyWindow);
     std::unique_ptr<Gpu> gpu;   // (it goes before its window)

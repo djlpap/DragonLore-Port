@@ -34,6 +34,7 @@ struct Patch {
     bool front = false;          // painted only where it looks towards the door, not to the sides
     float relief = 0;            // how far its dark joints and cracks lie under the rest
     bool robust = false;         // where the views differ, what most of them show: the others have something before it
+    bool one = false;            // all from one view, that which has it best: small and far off, it would only blur
     bool loose = false;          // it isn't just where the views have it (a tree): it hides nothing from them
     int from = 0;                // a piece cut out of this view (from 1), for others to be made of: it has no surface of its own
     float quad[8] = {};          // its corners there, from the top left round to the right (320 x 200)
@@ -42,6 +43,7 @@ struct Patch {
 };
 
 struct Candle { V3 flame; float size; };          // where the flame is
+struct Veil { V3 at; float wide, high; bool tree = false; };   // a plant the views have before things: an egg-shaped space
 struct Block { float x0, z0, x1, z1; float r; };  // one cannot walk there: r 0: a box; else round, about x0 z0
 
 // How the views of a place were taken: in a view's pixels; turn: how much further to the right all look, in radians.
@@ -62,6 +64,7 @@ struct Room {
     std::vector<Patch> patches;
     std::vector<Candle> candles;
     std::vector<Block> blocks;
+    std::vector<Veil> veils;
     float x0 = 0, z0 = 0, x1 = 0, z1 = 0;         // the walls
     float floor = 0;
     std::vector<std::array<float, 4>> windows;    // those the sun comes in at, in the left wall: z from and to, y from and to

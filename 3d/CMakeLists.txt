@@ -14,9 +14,19 @@ find_package(Threads REQUIRED)
 # What reads the game's files, from the port.
 set(DL_PORT ${CMAKE_CURRENT_SOURCE_DIR}/../port/src)
 add_executable(lore3d
-  src/main.cpp src/gpu.cpp src/bake.cpp src/tavern.cpp src/farm.cpp src/views.cpp
+  src/main.cpp src/gpu.cpp src/bake.cpp src/tavern.cpp src/farm.cpp src/views.cpp src/cache.cpp
   ${DL_PORT}/kfg.cpp ${DL_PORT}/codecs.cpp ${DL_PORT}/resources.cpp ${DL_PORT}/bigview.cpp)
 set_target_properties(lore3d PROPERTIES WIN32_EXECUTABLE ON)   # (no console window)
+# A painting that was kept is good for as long as nothing changes that it hangs on.
+set(painter "")
+foreach(f src/bake.cpp src/bake.h src/room.h src/math3.h src/maker.h src/farm.cpp src/tavern.cpp src/views.cpp src/cache.cpp ${DL_PORT}/kfg.cpp ${DL_PORT}/codecs.cpp ${DL_PORT}/bigview.cpp)
+  get_filename_component(f ${f} ABSOLUTE BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
+  file(SHA256 ${f} sum)
+  string(APPEND painter ${sum})
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${f})
+endforeach()
+string(SHA256 painter "${painter}")
+set_source_files_properties(src/cache.cpp PROPERTIES COMPILE_DEFINITIONS "DL3D_PAINTER=\"${painter}\"")
 target_include_directories(lore3d PRIVATE src ${DL_PORT})
 if(MSVC)
   target_compile_options(lore3d PRIVATE /W4)

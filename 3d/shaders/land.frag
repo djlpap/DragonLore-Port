@@ -70,7 +70,7 @@ void main() {
         vec3 s = (dFdx(h) * a + dFdy(h) * b) * sign(area) / max(abs(area), 1e-5);
         m = normalize(n - clamp(s, -1.0, 1.0) * 0.5 * fresh * smoothstep(700.0, 60.0, far));
     } else if (material == 8) c = mix(c, vec3(0.055, 0.062, 0.020) * shade, 0.45) * 0.72, thin = 0.55, haze = 1.0;                           // long leaves
-    else if (material == 9) c = mix(c, vec3(0.050, 0.060, 0.022) * shade, 0.55), thin = 0.75, haze = 1.0;                             // the trees' leaves
+    else if (material == 9) c = mix(c, vec3(0.050, 0.060, 0.022) * shade, 0.55), thin = 0.75, haze = 0.6;                             // the trees' leaves
     else {                                                                                                    // walls and roof, as painted
         float h = dot(c, vec3(0.4)) / (pow(t.a, 2.2) + 0.02);
         vec3 dx = dFdx(at), dy = dFdy(at), a = cross(dy, n), b = cross(n, dx);

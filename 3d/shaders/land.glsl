@@ -34,11 +34,12 @@ float Banks(vec3 p, int n) {
 // The evening sky in direction d: long banks of cloud, lit yellow from below.
 vec3 Sky(vec3 d) {
     d = normalize(d);
-    vec3 p = vec3(d.xz * 3.0 + vec2(eye.w * 0.0045, -eye.w * 0.003), d.y * 12.0);
-    float a = Banks(p, 4), b = Banks(p * vec3(2.1, 2.1, 1.9) + a * 2.4, 5);
-    float thick = smoothstep(0.30, 0.50, a * 0.6 + b * 0.42), lit = smoothstep(0.46, 0.74, b * 0.75 + a * 0.35);
-    vec3 blue = mix(vec3(0.17, 0.22, 0.20), vec3(0.10, 0.145, 0.15), smoothstep(0.1, 0.8, d.y));
-    vec3 cloud = mix(mix(vec3(0.10, 0.115, 0.085), vec3(0.36, 0.33, 0.17), smoothstep(0.0, 0.5, lit)), vec3(0.90, 0.78, 0.35), smoothstep(0.42, 0.95, lit));
-    cloud += vec3(0.8, 0.55, 0.2) * pow(max(dot(d, sun.xyz), 0.0), 6.0) * lit * 0.6;
+    vec3 p = vec3(d.xz * 2.2 + vec2(eye.w * 0.0045, -eye.w * 0.003), d.y * 13.0);
+    float a = Banks(p, 4), b = Banks(p * vec3(1.9, 1.9, 1.5) + a * 1.1, 6);
+    float thick = smoothstep(0.26, 0.46, a * 0.7 + b * 0.32), lit = smoothstep(0.30, 0.72, b * 0.85 + a * 0.2);
+    vec3 blue = mix(vec3(0.20, 0.25, 0.22), vec3(0.11, 0.155, 0.155), smoothstep(0.1, 0.8, d.y));
+    vec3 cloud = mix(mix(vec3(0.095, 0.105, 0.075), vec3(0.30, 0.28, 0.15), smoothstep(0.0, 0.55, lit)), vec3(0.82, 0.71, 0.33), smoothstep(0.45, 1.0, lit));
+    cloud = mix(cloud, vec3(0.70, 0.62, 0.30), 0.45 * smoothstep(0.24, 0.05, d.y));                           // brighter low down
+    cloud += vec3(0.8, 0.55, 0.2) * pow(max(dot(d, sun.xyz), 0.0), 6.0) * lit * 0.5;
     return mix(blue, cloud, thick);
 }

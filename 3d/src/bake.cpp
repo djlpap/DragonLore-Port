@@ -163,7 +163,7 @@ void fill(std::vector<Texel>& t, int w, int h) {
 struct Kind { float along, across; V3 dark; };
 constexpr Kind KIND[STUFFS] = {{0, 0, {}}, {24, 20, {16, 6.5f, 4}}, {16, 11, {16, 6.5f, 4}}, {44, 13, {15, 9, 5}}, {30, 13, {15, 7, 4}}, {24, 24, {16, 13.5f, 9}},
                                {34, 34, {15, 12, 7.5f}}, {40, 40, {14, 12, 8}}, {0, 0, {}}, {0, 0, {}},
-                               {60, 44, {9, 7, 4}}, {60, 60, {9, 8, 4}}, {0, 0, {}}};   // (none of clay and iron: they are smooth)
+                               {60, 44, {9, 7, 4}}, {60, 60, {9, 8, 4}}, {90, 90, {1, 1, 1}}};   // (none of clay and iron: they are smooth)
 
 // Whether a view's colour can be this stuff's own (0 to 255).
 bool own(Stuff s, V3 c) {
@@ -177,8 +177,8 @@ bool own(Stuff s, V3 c) {
     case kWood: case kEdge: return !green && (g < 0.66f || (b > 0.80f && g < 0.88f));   // (its shine is pale, but no yellow)
     case kTimber: case kBoard: return !green && (g < 0.70f || r < 24);
     case kClay: return !green && r > 60 && g > 0.70f && b < 0.86f;
-    case kStone: return !green && g > 0.72f && b < 0.92f && b > 0.44f && r < 190;
-    case kThatch: return b < 0.80f && g > 0.72f;
+    case kStone: return r < 48 ? !(g > 1.08f && b < 0.6f) : c.y <= c.x * 1.05f && g > 0.68f && b < 0.96f && b > 0.44f && r < 165;   // (its joints are of any dark colour)
+    case kThatch: return b < (r > 60 ? 0.62f : 0.80f) && g > 0.72f && r < 200;
     case kGrass: return b > 0.66f && g > 0.80f;                     // (no leaf before it, no wood)
     case kIron: return !green && !(r > 48 && b < 0.84f);
     default: return true;
@@ -399,50 +399,62 @@ void sky(std::vector<Texel>& t, const std::vector<uint8_t>& seen, int w, int h) 
 
 // The mountains, all round: of each direction, the spot whose picture is most like what most spots show there, so that
 // what stands before them (trees, the house) is left out, and nothing is mixed. The patch goes all the way round.
-std::vector<Texel> backdrop(const Patch& p, const std::vector<Shot>& shots, const std::vector<std::vector<float>>& nearest, int DW, int DH) {
+std::vector<Texel> backdrop(const Patch& p, const std::vector<Shot>& shots, const std::vector<std::vector<float>>& nearest, int DW, int DH, const std::vector<std::vector<float>>& treed, int VW, int VH,
+                            const std::function<void(size_t, const std::function<void(size_t)>&)>& spread) {
     const int w = p.pw, h = p.ph;
     const V3 a = p.v.front().p, b = p.v.back().p;   // the seam at its top, and at its foot
     const V3 mid = p.plain;
     const float from = std::atan2(a.x - mid.x, a.z - mid.z), R = std::sqrt((a.x - mid.x) * (a.x - mid.x) + (a.z - mid.z) * (a.z - mid.z));
     std::vector<std::vector<Texel>> spot;
-    for (size_t s = 0; s < shots.size(); s++) {
-        if (!s || length(shots[s].camera.eye - shots[s - 1].camera.eye) > 1) spot.emplace_back(size_t(w) * h);
-        std::vector<Texel>& t = spot.back();
+    std::vector<size_t> first;   // each spot's first view
+    for (size_t s = 0; s < shots.size(); s++)
+        if (!s || length(shots[s].camera.eye - shots[s - 1].camera.eye) > 1) first.push_back(s), spot.emplace_back(size_t(w) * h);
+    spread(first.size(), [&](size_t f) {
+    for (size_t s = first[f]; s < (f + 1 < first.size() ? first[f + 1] : shots.size()); s++) {
+        std::vector<Texel>& t = spot[f];
         for (int i = 0; i < w; i++) {
             const float A = from + 6.2831853f * float(i) / float(w - 1);
             for (int j = 0; j < h; j++) {
                 float x, y, z;
                 if (!shots[s].camera.see({mid.x + R * std::sin(A), a.y + (b.y - a.y) * float(j) / float(h - 1), mid.z + R * std::cos(A)}, x, y, z)) continue;
-                const float rim = std::min({x, 320 - x, y, 200 - y});
+                float rim = std::min({x, 320 - x, y, 200 - y});
+                if (rim >= 1 && !treed.empty() && treed[s][size_t(y * float(VH) / 200) * size_t(VW) + size_t(x * float(VW) / 320)] < z) rim = std::max(1.f, rim * 0.01f);   // (a tree is there: only if nothing else shows it)
                 Texel& q = t[size_t(j) * w + i];
                 if (rim < 1 || rim <= q.w) continue;
                 if (nearest[s][size_t(std::min(DH - 1, int(y * float(DH) / 200))) * DW + size_t(std::min(DW - 1, int(x * float(DW) / 320)))] < z * 0.5f) continue;
                 const V3 c = sample(shots[s].picture, x, y);
-                if (c.z < 0.66f * c.y && c.x < 130) continue;   // (a branch, or leaves)
+                if (c.z < 0.74f * c.y && c.x < 120) continue;   // (a branch, or leaves)
                 q = {c.x, c.y, c.z, rim};
             }
         }
     }
+    });
     std::vector<Texel> mean(size_t(w) * h);
+    spread(size_t(h), [&](size_t row) {
     std::vector<float> l;
-    for (size_t i = 0; i < mean.size(); i++)
+    for (size_t i = row * size_t(w); i < (row + 1) * size_t(w); i++)
         for (int c = 0; c < 3; c++) {
             l.clear();
-            for (const auto& t : spot) if (t[i].w > 0) l.push_back(c == 0 ? t[i].r : c == 1 ? t[i].g : t[i].b);
+            for (const auto& t : spot) if (t[i].w > 1.6f) l.push_back(c == 0 ? t[i].r : c == 1 ? t[i].g : t[i].b);
+            if (l.size() < 2) {
+                l.clear();
+                for (const auto& t : spot) if (t[i].w > 0) l.push_back(c == 0 ? t[i].r : c == 1 ? t[i].g : t[i].b);
+            }
             if (l.size() < 2) continue;
             std::nth_element(l.begin(), l.begin() + long(l.size() / 2), l.end());
             (c == 0 ? mean[i].r : c == 1 ? mean[i].g : mean[i].b) = l[l.size() / 2], mean[i].w = 1;
         }
+    });
     // How far each is off, round about; and the least.
     std::vector<uint8_t> best(mean.size(), 255);
     std::vector<float> least(mean.size(), 1e9f);
-    std::vector<std::vector<Texel>> local;
+    std::vector<std::vector<Texel>> local(spot.size());
     std::vector<std::vector<float>> whole(spot.size(), std::vector<float>(size_t(w)));
-    for (size_t s = 0; s < spot.size(); s++) {
+    spread(spot.size(), [&](size_t s) {
         std::vector<Texel> off(mean.size());
         for (size_t i = 0; i < off.size(); i++) {
             const Texel &q = spot[s][i], &m = mean[i];
-            off[i].r = q.w > 0 && m.w > 0 ? std::fabs(q.r - m.r) + std::fabs(q.g - m.g) + std::fabs(q.b - m.b) : 200;
+            off[i].r = q.w > 0 && m.w > 0 ? std::fabs(q.r - m.r) + std::fabs(q.g - m.g) + std::fabs(q.b - m.b) + (q.w > 1.6f ? 0 : 50) : 200;
         }
         off = blur(off, w, h, 14, 14);
         for (int i = 0; i < w; i++) {
@@ -450,8 +462,8 @@ std::vector<Texel> backdrop(const Patch& p, const std::vector<Shot>& shots, cons
             for (int j = h / 4; j < h; j++) sum += off[size_t(j) * w + i].r;
             whole[s][size_t(i)] = sum / float(h - h / 4);
         }
-        local.push_back(std::move(off));
-    }
+        local[s] = std::move(off);
+    });
     // Along the ring one spot serves as long as it does well: every change is dear.
     std::vector<uint8_t> main(static_cast<size_t>(w));
     {
@@ -522,6 +534,29 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, int size, const std
         nearest[s] = std::move(d);
     });
     if (progress) progress(0.1f);
+    // From where on a plant that the model has elsewhere than leaf by leaf stands before things.
+    constexpr int VW = 160, VH = 100;
+    std::vector<std::vector<float>> veiled(room.veils.empty() ? 0 : shots.size()), treed(veiled.size());   // (treed: trees too)
+    spread(veiled.size(), [&](size_t s) {
+        const Camera& c = shots[s].camera;
+        veiled[s].assign(size_t(VW) * VH, 1e9f), treed[s] = veiled[s];
+        const float S = std::sin(c.yaw()), C = std::cos(c.yaw());
+        for (const Veil& q : room.veils) {
+            const V3 e = c.eye - q.at, o{e.x / q.wide, e.y / q.high, e.z / q.wide};
+            for (int y = 0; y < VH; y++)
+                for (int x = 0; x < VW; x++) {
+                    const float a = ((float(x) + 0.5f) * 320 / VW - c.lens.cx) / c.lens.fx, b = -((float(y) + 0.5f) * 200 / VH - c.lens.cy) / c.lens.fy;
+                    const V3 d{(a * C + S) / q.wide, b / q.high, (C - a * S) / q.wide};   // (one unit of z a step)
+                    const float A = dot(d, d), B = dot(o, d), D = B * B - A * (dot(o, o) - 1);
+                    if (D <= 0) continue;
+                    const float in = (-B - std::sqrt(D)) / A, out = (-B + std::sqrt(D)) / A;
+                    if (out <= 0) continue;
+                    const size_t i = size_t(y) * VW + size_t(x);
+                    treed[s][i] = std::min(treed[s][i], std::max(in, 0.f));
+                    if (!q.tree) veiled[s][i] = std::min(veiled[s][i], std::max(in, 0.f));
+                }
+        }
+    });
 
     Atlas out;
     out.size = size;
@@ -550,10 +585,29 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, int size, const std
         std::vector<Texel> t(size_t(p.pw) * p.ph);
         std::vector<uint8_t> well(t.size(), 0), alien(t.size(), 0);
         float seen = 0;
+        size_t only = shots.size();
+        if (p.one && !filling) {
+            std::vector<double> worth(shots.size(), 0.0);
+            for (size_t q = 0; q + 2 < p.tri.size(); q += 3) {
+                const Vertex &a = p.v[p.tri[q]], &b = p.v[p.tri[q + 1]], &c = p.v[p.tri[q + 2]];
+                const V3 at = (a.p + b.p + c.p) * (1 / 3.f);
+                for (size_t s = 0; s < shots.size(); s++) {
+                    float px, py, z;
+                    if (!shots[s].camera.see(at, px, py, z)) continue;
+                    const V3 d = shots[s].camera.eye - at;
+                    const float far = length(d), slant = dot(a.n, d) / far;
+                    if (slant < 0.1f || nearest[s][size_t(py * float(DH) / 200) * size_t(DW) + size_t(px * float(DW) / 320)] < z * 0.96f - 8) continue;
+                    if (own(p.stuff, sample(shots[s].picture, px, py))) worth[s] += length(cross(b.p - a.p, c.p - a.p)) * slant / (far * far) * 1e4f;
+                }
+            }
+            only = size_t(std::max_element(worth.begin(), worth.end()) - worth.begin());
+        }
+        auto paint = [&](int top, int foot) {   // its rows from top to before foot
+        size_t many = 0;
         std::vector<size_t> able;
         struct Vote { V3 c; float w, sharp; };
         std::vector<Vote> votes;
-        for (size_t q = 0; q + 2 < p.tri.size() && !filling && (p.material == kPainted || p.material == kSky || p.material == kGround || p.material == kWater); q += 3) {
+        for (size_t q = 0; q + 2 < p.tri.size() && (p.material == kPainted || p.material == kSky || p.material == kGround || p.material == kWater); q += 3) {
             const Vertex* v[3];
             float x[3], y[3];
             for (int i = 0; i < 3; i++) {
@@ -567,13 +621,15 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, int size, const std
             if (p.front && std::fabs(across.x) > 0.6f) continue;
             // (a pixel over its edges, so that no line is left between two)
             int x0 = std::max(0, int(std::floor(std::min({x[0], x[1], x[2]})))), x1 = std::min(p.pw - 1, int(std::ceil(std::max({x[0], x[1], x[2]}))));
-            int y0 = std::max(0, int(std::floor(std::min({y[0], y[1], y[2]})))), y1 = std::min(p.ph - 1, int(std::ceil(std::max({y[0], y[1], y[2]}))));
+            int y0 = std::max(top, int(std::floor(std::min({y[0], y[1], y[2]})))), y1 = std::min(foot - 1, int(std::ceil(std::max({y[0], y[1], y[2]}))));
+            if (y0 > y1) continue;
             const float edge = 1.0f / std::sqrt(std::fabs(whole));
             // The views that can show any of it at all.
             const V3 middle = (v[0]->p + v[1]->p + v[2]->p) * (1 / 3.f);
             const float about = std::max({length(v[0]->p - middle), length(v[1]->p - middle), length(v[2]->p - middle)});
             able.clear();
             for (size_t s = 0; s < shots.size(); s++) {
+                if (only < shots.size() && s != only) continue;
                 const Camera& c = shots[s].camera;
                 const V3 d = middle - c.eye;
                 const float S = std::sin(c.yaw()), C = std::cos(c.yaw()), side = d.x * C - d.z * S, z = d.x * S + d.z * C;
@@ -603,32 +659,44 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, int size, const std
                         const float rim = std::min({px, 320 - px, py, 200 - py}) / 14;
                         float w = p.material == kSky ? 1 : slant / (far * far) * 1e4f;
                         w = w * w * w * std::clamp(rim, 0.02f, 1.f);
+                        const bool behind = p.robust && !veiled.empty() && veiled[s][size_t(py * VH / 200) * VW + size_t(px * VW / 320)] < z;
+                        if (behind) w *= 0.002f;
                         const V3 c = sample(shots[s].picture, px, py);
                         if (p.strict && !own(p.stuff, c)) { refused += w; continue; }
                         // (a view's pixel drawn out over many units shows nothing any more)
-                        const float clear = std::clamp((shots[s].camera.lens.fx / far * slant - 0.07f) / 0.08f, 0.f, 1.f) * (p.robust && p.solid ? std::clamp((slant - 0.2f) / 0.2f, 0.f, 1.f) : 1.f);   // (nor one from far aside)
-                        if (p.robust) { votes.push_back({c, w, clear}); continue; }
+                        const float clear = std::clamp((shots[s].camera.lens.fx / far * slant - 0.07f) / 0.08f, 0.f, 1.f) * (p.robust && p.solid ? std::clamp((slant - (p.stuff == kStone ? 0.32f : 0.2f)) / 0.2f, 0.f, 1.f) : 1.f);   // (nor one from far aside)
+                        if (p.robust) { votes.push_back({c, w, behind ? 0 : clear}); continue; }
                         sharp = std::max(sharp, clear);
                         o.r += c.x * w, o.g += c.y * w, o.b += c.z * w, o.w += w;
                     }
                     if (votes.size() > 24) std::nth_element(votes.begin(), votes.begin() + 24, votes.end(), [](const Vote& a, const Vote& b) { return a.w > b.w; }), votes.resize(24);
                     if (!votes.empty()) {   // the one the others are most like, and those like it
-                        float least = 1e18f;
+                        float least = 1e18f, most = 0;
                         V3 mid;
+                        for (const Vote& a : votes) most = std::max(most, a.w);
                         for (const Vote& a : votes) {
                             float off = 0;
                             for (const Vote& b : votes) off += std::cbrt(b.w) * std::min(90.f, length(a.c - b.c));
                             if (off < least) least = off, mid = a.c;
                         }
                         for (const Vote& a : votes) {
-                            const float k = a.w * std::clamp(1.6f - length(a.c - mid) / 45, 0.f, 1.f);
+                            const float k = a.w * (a.w / most) * std::clamp(1.6f - length(a.c - mid) / 45, 0.f, 1.f);
                             if (k <= 0) continue;
                             o.r += a.c.x * k, o.g += a.c.y * k, o.b += a.c.z * k, o.w += k, sharp = std::max(sharp, a.sharp);
                         }
                     }
                     alien[size_t(j) * p.pw + i] = refused > o.w * 4;
-                    if (o.w > 0) o.r /= o.w, o.g /= o.w, o.b /= o.w, o.w = 1, seen++, well[size_t(j) * p.pw + i] = uint8_t(sharp * 255);
+                    if (o.w > 0) o.r /= o.w, o.g /= o.w, o.b /= o.w, o.w = 1, many++, well[size_t(j) * p.pw + i] = uint8_t(sharp * 255);
                 }
+        }
+        return many;
+        };
+        if (!filling) {
+            const int bands = size_t(p.pw) * size_t(p.ph) > 400000 ? workers * 4 : 1;   // (a large one: by all together)
+            std::atomic<size_t> many{0};
+            if (bands == 1) many = paint(0, p.ph);
+            else spread(size_t(bands), [&](size_t b) { many += paint(int(p.ph * long(b) / bands), int(p.ph * long(b + 1) / bands)); });
+            seen = float(many);
         }
         if (p.from && !filling)   // a piece out of a view
             for (const Shot& s : shots)
@@ -641,7 +709,7 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, int size, const std
                             t[size_t(j) * p.pw + i] = {c.x, c.y, c.z, 1}, well[size_t(j) * p.pw + i] = 255, seen++;
                         }
         if (p.material == kFar && !filling) {
-            t = backdrop(p, shots, nearest, DW, DH);
+            t = backdrop(p, shots, nearest, DW, DH, treed, VW, VH, spread);
             for (size_t i = 0; i < t.size(); i++) if (t[i].w > 0) well[i] = 255, seen++;
         }
         if (p.strict && !filling) {   // the rims of what was refused have some of its colour
