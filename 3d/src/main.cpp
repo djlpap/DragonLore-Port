@@ -10,6 +10,7 @@
 //   --walk                       walks round the place by itself, and says whether it got stuck
 #include "cache.h"
 #include "farmer.h"
+#include "talk.h"
 #include "gpu.h"
 #include "views.h"
 #include <SDL3/SDL_main.h>
@@ -32,6 +33,7 @@ constexpr int MANY = 3;
 // Where the farmer stands, as the game has it, and where he goes now and then.
 constexpr V3 HIS_PLACE{-107, 0, -996}, HIS_OTHER{-268, 0, -905};
 constexpr float HE_LOOKS = PI / 4;
+constexpr int HIS_FARM = 54;       // the place's number in the game
 
 struct Options {
     std::string shot;
@@ -40,6 +42,7 @@ struct Options {
     bool old = false, walk = false, flat = false, again = false;
     std::string keep;   // the folder for what is painted, the program's own; "": none
     double when = 3;
+    int line = 0;       // in tests: that the farmer says
     std::string farmer() const { return keep.empty() ? "" : keep + "farmer.painted"; }
     std::string kept(int place) const { return keep.empty() ? "" : keep + PLACES[place].name + ".painted"; }
 };
@@ -105,8 +108,26 @@ SDL_Surface* write(const std::vector<std::string>& lines) {
 
 float turnTo(float from, float to) { return std::remainder(to - from, 2 * PI); }
 
+// The next moment of what he says, on his face. Which of the mouth's pictures it takes.
+int speak(Story& story, Life& life, double seconds, float gain) {
+    story.step(seconds, gain);
+    // The game's pictures of him are in fives: the mouth closed, half open, open... with other brows in each.
+    static constexpr float OPEN[] = {0, 0.55f, 0.85f, 1, 0.75f}, BROW[] = {0, -0.45f, 0.75f, 0, 0, 0, 0.25f, 0.45f, -0.35f};
+    const int n = std::max(0, story.picture());
+    const float open = std::clamp(OPEN[n % 5] * (0.25f + 0.75f * story.loud()), 0.f, 1.f);
+    life.loud = story.loud();
+    life.jaw += (open - life.jaw) * float(1 - std::exp(-seconds * 22));
+    life.brow += (BROW[std::min(n / 5, 8)] - life.brow) * float(1 - std::exp(-seconds * 7));
+    return int(std::min(1.f, life.jaw * 4) * 5 + 0.5f);
+}
+
+float closer(const Life& life, V3 eye, float tall) {
+    const float x = life.at.x - eye.x, z = life.at.z - eye.z;
+    return std::min(tall, std::clamp(48 / std::max(1.f, std::sqrt(x * x + z * z)), 0.18f, 0.6f));
+}
+
 // Everything at one place, until one leaves for another (returned: which; and where to begin there, if it was through a door) or quits (-1; in tests: -2 if it failed).
-int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive, const dl::Resources& res, std::unique_ptr<SDL_Window, void (*)(SDL_Window*)>& window, std::unique_ptr<Gpu>& gpu_) {
+int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive, const dl::Resources& res, Story* story, std::unique_ptr<SDL_Window, void (*)(SDL_Window*)>& window, std::unique_ptr<Gpu>& gpu_) {
     Look look;
     const std::string& shot = o.shot;
     const int w = o.w, h = o.h, view = o.view;
@@ -193,7 +214,19 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         Gpu gpu(nullptr, room, atlas);
         if (farmer) {
             gpu.figure(*farmer);
-            for (double t = 0; t < o.when; t += 1 / 60.) life.step(1 / 60.f, look.eye);
+            const Farmer::Mouth mouth = o.line && story ? farmer->mouth() : Farmer::Mouth();
+            if (o.line && story) story->say(1, o.line), life.talks = true;
+            int face = -1;
+            for (double t = 0; t < o.when; t += 1 / 60.) {
+                if (life.talks) face = speak(*story, life, 1 / 60., 0);
+                life.step(1 / 60.f, look.eye);
+            }
+            if (life.talks) {
+                look.tall = closer(life, look.eye, look.tall);
+                gpu.mouth(mouth, face);
+                SDL_Surface* s = story->write(story->words(), true);
+                gpu.caption(s), SDL_DestroySurface(s);
+            }
             const auto points = life.now(*farmer, room.ground);
             gpu.stand(points, life.at);
         }
@@ -229,13 +262,27 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     Gpu& gpu = *gpu_;
     atlas = {};
     const size_t others = room.blocks.size();
-    if (farmer) gpu.figure(*farmer), farmer->atlas = {}, room.blocks.push_back({life.at.x, life.at.z, 0, 0, 24});
+    const bool talker = farmer && story && story->can(HIS_FARM);
+    Farmer::Mouth mouth;
+    int face = 0;
+    std::string caption;
+    float greet = 0;                         // still to turn to him
+    auto say = [&](const std::string& t, bool bright) {
+        if (t == caption) return;
+        caption = t;
+        SDL_Surface* s = t.empty() ? nullptr : story->write(t, bright);
+        gpu.caption(s), SDL_DestroySurface(s);
+    };
+    if (farmer) gpu.figure(*farmer);
+    if (talker) mouth = farmer->mouth();
+    if (farmer) farmer->atlas = {};
+    if (farmer) room.blocks.push_back({life.at.x, life.at.z, 0, 0, 62});
     SDL_SetWindowTitle(window.get(), ("Dragon Lore in 3D: " + std::string(place.title)).c_str());
 
     const std::vector<std::string> help = {
         "Mouse, or drag a finger on the right half: look   (click: catch the mouse, Esc: let it go)",
         "W A S D or arrows, or a finger on the left half: walk     Shift: run     Wheel: zoom",
-        "Tab (hold): the game's own picture from the nearest spot",
+        std::string("Tab (hold): the game's own picture from the nearest spot") + (talker ? "     E, or a click or tap when near: talk to the farmer" : ""),
         "1: the farm     2: the tavern     3: the cabin (or walk in at its door)",
         std::string("L: new light, or as the game painted it") + (room.outdoors ? "" : "     F: fire") + "     X: shadows     F11: full screen     H: this help",
         std::to_string(large) + " of " + std::to_string(shots.size()) + " pictures AI upscaled" + (large ? "" : " (tools/upscale.py makes them sharper)") + "     " + gpu.card(),
@@ -251,8 +298,15 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     float speedX = 0, speedZ = 0, tall = look.tall, step = 0, glide = 0;
     int nearest = 0;
     Look from = look;
+    bool near = false;                       // to speak to him
+    auto speakTo = [&] {
+        if (story && story->talking()) story->skip();
+        else if (near) story->begin(HIS_FARM), greet = 0.9f, words(showHelp = false);
+    };
     std::unique_ptr<SDL_Gamepad, void (*)(SDL_Gamepad*)> pad(nullptr, SDL_CloseGamepad);
     SDL_FingerID walking = 0, looking = 0;
+    Uint64 tapped = 0;
+    float strayed = 0;
     float walkX = 0, walkY = 0, pushX = 0, pushY = 0;
     Uint64 last = SDL_GetTicksNS();
 
@@ -263,7 +317,9 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             switch (e.type) {
             case SDL_EVENT_QUIT: going = false; break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
-                if (e.button.which != SDL_TOUCH_MOUSEID && !caught) caught = SDL_SetWindowRelativeMouseMode(window.get(), true);
+                if (e.button.which == SDL_TOUCH_MOUSEID) break;
+                if (caught) speakTo();
+                else caught = SDL_SetWindowRelativeMouseMode(window.get(), true);
                 break;
             case SDL_EVENT_WINDOW_FOCUS_LOST:
                 if (caught) SDL_SetWindowRelativeMouseMode(window.get(), false), caught = false;
@@ -274,19 +330,23 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             case SDL_EVENT_MOUSE_WHEEL: tall = std::clamp(tall * (1 - e.wheel.y * 0.08f), 0.15f, 0.75f); break;
             case SDL_EVENT_FINGER_DOWN:
                 if (e.tfinger.x < 0.5f && !walking) walking = e.tfinger.fingerID, walkX = e.tfinger.x, walkY = e.tfinger.y;
-                else if (!looking) looking = e.tfinger.fingerID;
+                else if (!looking) looking = e.tfinger.fingerID, tapped = SDL_GetTicks(), strayed = 0;
                 break;
             case SDL_EVENT_FINGER_MOTION:
                 if (e.tfinger.fingerID == walking) pushX = std::clamp((e.tfinger.x - walkX) * 9, -1.f, 1.f), pushY = std::clamp((walkY - e.tfinger.y) * 6, -1.f, 1.f);
-                else if (e.tfinger.fingerID == looking) turnX += e.tfinger.dx * 3.2f, turnY -= e.tfinger.dy * 2;
+                else if (e.tfinger.fingerID == looking) turnX += e.tfinger.dx * 3.2f, turnY -= e.tfinger.dy * 2, strayed += std::fabs(e.tfinger.dx) + std::fabs(e.tfinger.dy);
                 break;
             case SDL_EVENT_FINGER_UP:
             case SDL_EVENT_FINGER_CANCELED:
                 if (e.tfinger.fingerID == walking) walking = 0, pushX = pushY = 0;
-                if (e.tfinger.fingerID == looking) looking = 0;
+                if (e.tfinger.fingerID == looking) {
+                    looking = 0;
+                    if (e.type == SDL_EVENT_FINGER_UP && SDL_GetTicks() - tapped < 300 && strayed < 0.02f) speakTo();
+                }
                 break;
             case SDL_EVENT_GAMEPAD_ADDED: if (!pad) pad.reset(SDL_OpenGamepad(e.gdevice.which)); break;
             case SDL_EVENT_GAMEPAD_REMOVED: if (pad && SDL_GetGamepadID(pad.get()) == e.gdevice.which) pad.reset(); break;
+            case SDL_EVENT_GAMEPAD_BUTTON_DOWN: if (e.gbutton.button == SDL_GAMEPAD_BUTTON_WEST) speakTo(); break;
             case SDL_EVENT_KEY_DOWN:
                 if (e.key.repeat) break;
                 switch (e.key.key) {
@@ -299,6 +359,9 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
                 case SDLK_3:
                     if (const int to = int(e.key.key - SDLK_1); to != which && res.tryLoad(std::string(PLACES[to].file) + ".KFG")) next = to, going = false;
                     break;
+                case SDLK_E:
+                case SDLK_RETURN:
+                case SDLK_SPACE: speakTo(); break;
                 case SDLK_L: wantLight = !wantLight; break;
                 case SDLK_F: wantFire = !wantFire; break;
                 case SDLK_X: wantShadows = !wantShadows; break;
@@ -311,7 +374,8 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             }
         }
         const Uint64 now = SDL_GetTicksNS();
-        const float dt = std::min(0.05f, float(double(now - last) / 1e9));
+        const double passed = double(now - last) / 1e9;
+        const float dt = std::min(0.05f, float(passed));
         last = now;
         look.seconds += double(dt);
         if (showHelp && (shown += double(dt)) > 14) words(showHelp = false);   // (not if H called it up)
@@ -375,7 +439,8 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
                     next = int(std::find_if(PLACES, PLACES + MANY, [&](const Place& q) { return std::string(q.name) == d.to; }) - PLACES), going = false;
                     arrive = {{p.x, d.z, look.yaw * 180 / PI, look.pitch * 180 / PI}};
                 }
-            look.tall += (tall - look.tall) * ease;
+            // While he talks one looks at him more closely, as the game does; from further away, that a face looks as it should.
+            look.tall += ((story && story->talking() ? closer(life, look.eye, tall) : tall) - look.tall) * (story && life.talks ? 1 - std::exp(-dt * 3) : ease);
         }
         look.fresh += ((wantLight ? 1.f : 0.f) - look.fresh) * (1 - std::exp(-dt * 5));
         if (!wantLight && look.fresh < 0.004f) look.fresh = 0;
@@ -383,6 +448,27 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         look.shadows += ((wantShadows ? 1.f : 0.f) - look.shadows) * (1 - std::exp(-dt * 5));
         if (!wantShadows && look.shadows < 0.004f) look.shadows = 0;
         if (farmer) {
+            const V3 to{life.at.x - look.eye.x, life.at.y + 160 - look.eye.y, life.at.z - look.eye.z};
+            const float far = std::sqrt(to.x * to.x + to.z * to.z), aside = turnTo(look.yaw, std::atan2(to.x, to.z));
+            if (talker) {
+                near = !comparing && far < 330 && std::fabs(aside) < 0.6f;
+                if (story->talking()) {
+                    if (far > 700) story->stop();
+                    const int n = speak(*story, life, passed, std::clamp(1.25f - far / 700, 0.15f, 1.f));
+                    if (n != face) gpu.mouth(mouth, face = n);
+                    if (greet > 0 && !comparing) {     // one looks him in the face, unless one looks elsewhere
+                        if (std::fabs(turnX) + std::fabs(turnY) > 0.01f) greet = 0;
+                        const float k = 1 - std::exp(-dt * 6);
+                        look.yaw += aside * k, look.pitch += (std::atan2(to.y, far) - look.pitch) * k, greet -= dt;
+                    }
+                }
+                life.talks = story->talking();
+                if (!life.talks) {
+                    life.loud = 0, life.jaw *= std::exp(-dt * 20), life.brow *= std::exp(-dt * 5);
+                    if (face) gpu.mouth(mouth, face = 0);
+                }
+                say(life.talks ? story->words() : near && !showHelp ? "E: talk to the farmer" : "", life.talks);
+            }
             life.step(dt, look.eye);
             room.blocks[others].x0 = life.at.x, room.blocks[others].z0 = life.at.z;
             const auto points = life.now(*farmer, room.ground);
@@ -390,6 +476,8 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         }
         gpu.draw(look);
     }
+    if (story) story->stop();
+    if (talker) say("", false);
     std::error_code ec;
     if (next >= 0 && (o.again || !fs::exists(o.kept(next), ec))) {
         SDL_Surface* s = write({std::string("One moment: ") + PLACES[next].title + " is being painted from your pictures. (Only this once.)"});
@@ -419,6 +507,7 @@ int run(int argc, char** argv) {
             i++;
         }
         else if (a == "--time") o.when = std::atof(next), i++;
+        else if (a == "--line") o.line = std::atoi(next), i++;
         else if (a == "--view") o.view = std::atoi(next), i++;
         else if (a == "--old") o.old = true;
         else if (a == "--flat") o.flat = true;
@@ -445,9 +534,11 @@ int run(int argc, char** argv) {
             if (!window) throw std::runtime_error(SDL_GetError());
         }
     }
+    if (window && !SDL_InitSubSystem(SDL_INIT_AUDIO)) std::fprintf(stderr, "No sound: %s\n", SDL_GetError());
+    std::unique_ptr<Story> story(o.walk ? nullptr : new Story(res));
     while (which >= 0) {
         std::vector<std::array<float, 4>> arrive;
-        which = visit(which, o, arrive, res, window, gpu), o.at = arrive;
+        which = visit(which, o, arrive, res, story.get(), window, gpu), o.at = arrive;
     }
     gpu.reset();
     return which == -2 ? 1 : 0;

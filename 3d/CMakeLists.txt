@@ -14,7 +14,8 @@ find_package(Threads REQUIRED)
 # What reads the game's files, from the port.
 set(DL_PORT ${CMAKE_CURRENT_SOURCE_DIR}/../port/src)
 add_executable(lore3d
-  src/main.cpp src/gpu.cpp src/bake.cpp src/tavern.cpp src/farm.cpp src/cabin.cpp src/views.cpp src/cache.cpp src/farmer.cpp
+  src/main.cpp src/gpu.cpp src/bake.cpp src/tavern.cpp src/farm.cpp src/cabin.cpp src/views.cpp src/cache.cpp src/farmer.cpp src/talk.cpp
+  ${DL_PORT}/world.cpp ${DL_PORT}/script.cpp ${DL_PORT}/dialogue.cpp ${DL_PORT}/sound.cpp ${DL_PORT}/sprite.cpp ${DL_PORT}/save.cpp ${DL_PORT}/combat.cpp
   ${DL_PORT}/kfg.cpp ${DL_PORT}/hnm.cpp ${DL_PORT}/codecs.cpp ${DL_PORT}/resources.cpp ${DL_PORT}/bigview.cpp)
 set_target_properties(lore3d PROPERTIES WIN32_EXECUTABLE ON)   # (no console window)
 # A painting that was kept is good for as long as nothing changes that it hangs on.

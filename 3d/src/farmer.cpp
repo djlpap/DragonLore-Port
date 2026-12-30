@@ -402,6 +402,22 @@ std::vector<Farmer::Point> Farmer::posed(const Stance& st, float neck) const {
     const V3 held = k.one(L_HAND, k.rest[L_HAND] + V3{1.8f, -7, 0});
     spread(4, [&](size_t n) { for (size_t i = o.size() * n / 4; i < o.size() * (n + 1) / 4; i++) o[i] = k.both(rest_[i], bones_[i]); });
     for (size_t i = stick; i < o.size(); i++) o[i].p = mix(held, o[i].p, st.wood);
+    if (st.brow != 0)
+        for (const auto& [i, much] : brows_) {
+            const float x = (rest_[i].p.x - resting(HEAD).x - SKULL_X) / 6;       // (down: towards the nose; up: the outer ends more)
+            Point r = rest_[i];
+            r.p.y += st.brow * much * (st.brow > 0 ? 0.75f + 0.35f * std::min(1.f, x * x) : 1.1f - 0.5f * std::min(1.f, x * x));
+            o[i] = k.both(r, bones_[i]);
+        }
+    if (st.jaw > 0) {            // about a line through its joints, before his ears
+        const V3 joint = resting(HEAD) + V3{SKULL_X, 8.5f, 0};
+        for (const auto& [i, much] : jaw_) {
+            const float a = st.jaw * much, c = std::cos(a), s = std::sin(a);
+            const Point& r = rest_[i];
+            const V3 d = r.p - joint;
+            o[i] = k.both({joint + V3{d.x, d.y * c - d.z * s, d.z * c + d.y * s}, {r.n.x, r.n.y * c - r.n.z * s, r.n.z * c + r.n.y * s}}, bones_[i]);
+        }
+    }
     return o;
 }
 
@@ -956,7 +972,7 @@ void Farmer::paint(const Film& film) {
 Stance blend(const Stance& a, const Stance& b, float k) {
     Stance s;
     for (int i = 0; i < BONES; i++) s.turn[i] = mix(a.turn[i], b.turn[i], k);
-    s.at = mix(a.at, b.at, k), s.swingX = a.swingX + (b.swingX - a.swingX) * k, s.swingZ = a.swingZ + (b.swingZ - a.swingZ) * k, s.wood = a.wood + (b.wood - a.wood) * k;
+    s.at = mix(a.at, b.at, k), s.swingX = a.swingX + (b.swingX - a.swingX) * k, s.swingZ = a.swingZ + (b.swingZ - a.swingZ) * k, s.wood = a.wood + (b.wood - a.wood) * k, s.jaw = a.jaw + (b.jaw - a.jaw) * k, s.brow = a.brow + (b.brow - a.brow) * k;
     return s;
 }
 
@@ -999,13 +1015,22 @@ std::vector<uint8_t> Farmer::pack() const {
     std::vector<uint8_t> d;
     auto add = [&](const void* p, size_t n) { d.insert(d.end(), static_cast<const uint8_t*>(p), static_cast<const uint8_t*>(p) + n); };
     add(rest_.data(), rest_.size() * sizeof(Point)), add(places.data(), places.size() * sizeof(Place)), add(bones_.data(), bones_.size() * sizeof(Bone));
+    for (const Part& p : parts_) {          // where each is on the skin
+        const int32_t at[4] = {p.x, p.y, p.w, p.h};
+        add(at, sizeof at);
+    }
     return d;
 }
 bool Farmer::unpack(const std::vector<uint8_t>& d) {
     const size_t a = rest_.size() * sizeof(Point), b = rest_.size() * sizeof(Place), c = bones_.size() * sizeof(Bone);
-    if (d.size() != a + b + c) return false;
+    if (d.size() != a + b + c + parts_.size() * 16) return false;
     places.resize(rest_.size());
     std::memcpy(static_cast<void*>(rest_.data()), d.data(), a), std::memcpy(static_cast<void*>(places.data()), d.data() + a, b), std::memcpy(static_cast<void*>(bones_.data()), d.data() + a + b, c);
+    for (size_t i = 0; i < parts_.size(); i++) {
+        int32_t at[4];
+        std::memcpy(at, d.data() + a + b + c + i * 16, 16);
+        parts_[i].x = at[0], parts_[i].y = at[1], parts_[i].w = at[2], parts_[i].h = at[3];
+    }
     return true;
 }
 
@@ -1031,15 +1056,81 @@ std::unique_ptr<Farmer> Farmer::make(const dl::Resources& res, const std::string
         }
     std::vector<uint8_t> more;
     f->kept = !keep.empty() && !again && loadPainting(keep, mark.n, f->atlas, f->large, &more) && f->unpack(more);
-    if (f->kept) return f;
+    if (f->kept) {
+        f->findFace();
+        return f;
+    }
 
     const std::unique_ptr<dl::Hnm> talks(face ? new dl::Hnm(*face) : nullptr);
     const Film film = readFilm(walks, talks.get(), packs);
     f->large = film.large;
     f->hew(film);
     f->paint(film);
+    f->findFace();
     if (!keep.empty() && !savePainting(keep, mark.n, f->atlas, f->large, f->pack())) std::fprintf(stderr, "Can't write %s\n", keep.c_str());
     return f;
+}
+
+// ---------------------------------------------------------------- how he talks
+
+// His face is always the same picture; the skin moves, as a real one does.
+constexpr float LIPS = 3.7f, LIPS_UP = 0.03f, MOUTH = 3.4f;     // the line between them, and half its width
+float lipsAt(float x) { return LIPS + LIPS_UP * x * x; }
+
+void Farmer::findFace() {
+    jaw_.clear(), brows_.clear();
+    const Part& p = parts_[1];
+    const V3 joint = resting(HEAD);
+    auto from = [](float v, float a, float b) { const float q = std::clamp((v - a) / (b - a), 0.f, 1.f); return q * q * (3 - 2 * q); };
+    for (uint32_t i = uint32_t(p.first); i < uint32_t(p.first + p.along * (p.around + 1)); i++) {
+        const V3 d = rest_[i].p - joint;
+        // All of his beard below the mouth, and a little of his cheeks: sharp at his lips, stretched beside them.
+        const float x = std::fabs(d.x - SKULL_X), line = lipsAt(x), soft = 0.16f + 2.6f * from(x, MOUTH * 0.45f, MOUTH * 1.7f);
+        const float much = from(d.y, line + soft, line - soft) * from(d.z, 1, 7) * (1 - 0.35f * from(x, 5, 9.5f)) * (1 - bones_[i].much[0]);
+        if (much > 0.002f) jaw_.push_back({i, much});
+        const float up = from(d.y, 12.6f, 14.1f) * from(d.y, 19.5f, 15.2f) * from(d.z, 3, 8) * from(x, 9.5f, 7);
+        if (up > 0.002f) brows_.push_back({i, up});
+    }
+}
+
+Farmer::Mouth Farmer::mouth() const {
+    constexpr int STEPS = 6;
+    Mouth out;
+    if (atlas.px.empty()) return out;
+    struct At { int x, y; float much; };
+    std::vector<At> at;
+    const Part& p = parts_[1];
+    const size_t row = size_t(p.around) + 1;
+    const V3 joint = resting(HEAD);
+    int x0 = atlas.size, y0 = atlas.size, x1 = 0, y1 = 0;
+    for (int y = 0, j = 0; y < p.h; y++) {
+        const float v = (float(p.y + y) + 0.5f) / float(atlas.size);
+        while (j + 2 < p.along && places[size_t(p.first) + size_t(j + 1) * row].v <= v) j++;
+        const float a = places[size_t(p.first) + size_t(j) * row].v, b = places[size_t(p.first) + size_t(j + 1) * row].v, t = std::clamp((v - a) / (b - a), 0.f, 1.f);
+        for (int x = 0; x < p.w; x++) {
+            const float u = float(x) / float(p.w - 1) * float(p.around);
+            const int i = std::min(int(u), p.around - 1);
+            const size_t q = size_t(p.first) + size_t(j) * row + size_t(i);
+            const V3 d = mix(mix(rest_[q].p, rest_[q + 1].p, u - float(i)), mix(rest_[q + row].p, rest_[q + row + 1].p, u - float(i)), t) - joint;
+            const float side = std::fabs(d.x - SKULL_X), off = std::fabs(d.y - lipsAt(side)), much = std::clamp((0.24f - off) / 0.12f, 0.f, 1.f) * std::clamp((MOUTH - side) / 1.2f, 0.f, 1.f);
+            if (d.z < 3 || much <= 0) continue;
+            at.push_back({p.x + x, p.y + y, much});
+            x0 = std::min(x0, p.x + x), x1 = std::max(x1, p.x + x + 1), y0 = std::min(y0, p.y + y), y1 = std::max(y1, p.y + y + 1);
+        }
+    }
+    if (at.empty()) return out;
+    out.x = x0, out.y = y0, out.w = x1 - x0, out.h = y1 - y0;
+    std::vector<uint32_t> own;
+    for (int y = y0; y < y1; y++) own.insert(own.end(), atlas.px.begin() + y * atlas.size + x0, atlas.px.begin() + y * atlas.size + x1);
+    out.px.assign(STEPS, own);
+    for (int n = 1; n < STEPS; n++)
+        for (const At& a : at) {
+            uint32_t& to = out.px[size_t(n)][size_t(a.y - y0) * size_t(out.w) + size_t(a.x - x0)];
+            const float k = a.much * float(n) / float(STEPS - 1);
+            auto b = [&](int shift, float dark) { return uint32_t(float(to >> shift & 255) * (1 - k) + dark * k + 0.5f) << shift; };
+            to = 0xFF000000u | b(0, 44) | b(8, 20) | b(16, 17);
+        }
+    return out;
 }
 
 // ---------------------------------------------------------------- what he does
@@ -1049,6 +1140,8 @@ void Life::step(float dt, V3 you) {
     const float far = length(d);
     const bool near = far < 430;
     clock_ += dt;
+    talk_ += ((talks ? 1.f : 0.f) - talk_) * (1 - std::exp(-dt * 4)), work_ += dt * (1 - talk_);
+    stress_ += ((talks ? loud : 0.f) - stress_) * (1 - std::exp(-dt * 6));
     // Now and then to the other of his two spots, if nobody is about.
     const V3 way{spots_[to_].x - at.x, 0, spots_[to_].z - at.z};
     const bool there = length(way) < 6;
@@ -1057,7 +1150,7 @@ void Life::step(float dt, V3 you) {
     const bool walks = !near && !there;
     const float want = near ? std::atan2(d.x, d.z) : walks ? std::atan2(way.x, way.z) : yaws_[to_], off = std::remainder(want - yaw, 2 * PI);
     // He turns on the spot, with small steps, once it is worth it; the rest his head does.
-    const bool turns = std::fabs(off) > (turning_ > 0.05f || walks ? 0.03f : 0.6f) && (near || walks || std::fabs(off) > 0.05f);
+    const bool turns = std::fabs(off) > (turning_ > 0.05f || walks ? 0.03f : talks ? 0.2f : 0.6f) && (near || walks || std::fabs(off) > 0.05f);
     auto go = [&](float& v, float to, float speed) { v += std::clamp(to - v, -speed * dt, speed * dt); };
     go(turning_, turns ? 1.f : 0.f, 3.5f);
     yaw += std::clamp(off, -1.9f * dt, 1.9f * dt) * turning_;
@@ -1076,11 +1169,18 @@ void Life::step(float dt, V3 you) {
 
 std::vector<Farmer::Point> Life::now(const Farmer& f, const std::function<float(float, float)>& ground) {
     const float g = going_ * going_ * (3 - 2 * going_), t = std::max(g, 0.55f * turning_);
-    const Stance walk = Farmer::walking(phase_), carve = Farmer::carving(clock_ / 2.8f - std::floor(clock_ / 2.8f));
+    const Stance walk = Farmer::walking(phase_), carve = Farmer::carving(work_ / 2.8f - std::floor(work_ / 2.8f));
     Stance s = blend(carve, walk, g);
     for (int i : {R_THIGH, R_SHIN, R_FOOT, L_THIGH, L_SHIN, L_FOOT}) s.turn[i] = mix(carve.turn[i], walk.turn[i], t);
     s.turn[HEAD] = s.turn[HEAD] + V3{headPitch_ * (1 - g), headYaw_ * 0.8f, 0};
     s.turn[TORSO].y += headYaw_ * 0.2f;
+    if (talk_ > 0.001f) {        // he nods with what he stresses, and the knife goes with it
+        s.turn[HEAD] = s.turn[HEAD] + V3{0.05f * std::sin(clock_ * 1.7f) + 0.13f * stress_ - 0.03f, 0.07f * std::sin(clock_ * 1.13f), 0.05f * std::sin(clock_ * 0.83f + 1)} * talk_;
+        s.turn[TORSO] = s.turn[TORSO] + V3{0.02f * std::sin(clock_ * 0.9f), 0.04f * std::sin(clock_ * 0.71f), 0} * talk_;
+        s.turn[R_FORE] = s.turn[R_FORE] + V3{-0.22f * stress_ - 0.05f * std::sin(clock_ * 1.31f), 0, 0} * talk_;
+        s.turn[L_FORE] = s.turn[L_FORE] + V3{0.12f - 0.08f * stress_, 0, 0} * talk_;
+    }
+    s.jaw = 0.10f * jaw, s.brow = brow;
     std::vector<Farmer::Point> p = f.pose(s);
     float low = 1e9f;
     for (const auto& q : p) low = std::min(low, q.p.y);

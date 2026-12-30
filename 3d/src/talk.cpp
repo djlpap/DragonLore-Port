@@ -1,0 +1,151 @@
+#include "talk.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+Story::Story(const dl::Resources& res) : res_(res) {
+    try { world_ = dl::World::load(res); } catch (const std::exception& e) { std::fprintf(stderr, "Nobody will talk: %s\n", e.what()), world_ = dl::World(); }
+    if (const auto b = res.tryLoad("FONT.SPR"))
+        try { font_ = std::make_unique<dl::SpriteBank>(dl::Span(*b)); } catch (const std::exception&) {}
+}
+Story::~Story() { stop(); }
+
+bool Story::can(int location) const {
+    return location >= 1 && size_t(location) <= world_.monsters.size() && !world_.dialogue.empty() && world_.monsterType(location) && world_.monsterClickScript(location);
+}
+
+void Story::begin(int location) {
+    if (!can(location)) return;
+    world_.location = location;
+    const dl::ScriptResult r = dl::runScript(world_.clickScripts, world_.monsterClickScript(location), world_);
+    const bool idle = lines_.empty();
+    for (const auto& e : r.events)
+        if (e.kind == 'S') lines_.push_back({e.a, e.b});
+    if (idle && !lines_.empty()) start();
+}
+void Story::say(int who, int line) {
+    stop(), lines_.push_back({who, line}), start();
+}
+void Story::skip() {
+    if (lines_.empty()) return;
+    lines_.pop_front();
+    start();
+}
+void Story::stop() {
+    lines_.clear();
+    start();
+}
+
+void Story::start() {
+    if (voice_) SDL_DestroyAudioStream(voice_), voice_ = nullptr;
+    lips_ = {}, levels_.clear(), at_ = length_ = 0, next_ = 0, counter_ = 0, picture_ = -1, loud_ = 0, closed_ = true;
+    if (lines_.empty()) return;
+    const Line l = lines_.front();
+    if (l.who < 1 || size_t(l.who) > world_.dialogue.size() || l.line < 1 || size_t(l.line) > world_.dialogue[size_t(l.who - 1)].size()) {
+        lines_.pop_front(), start();
+        return;
+    }
+    const dl::DialogueLine& d = world_.dialogue[size_t(l.who - 1)][size_t(l.line - 1)];
+    length_ = 1.5 + 0.06 * double(d.text.size());      // (time to read it, if there is no voice)
+    if (const auto b = res_.tryLoad(world_.voiceFile(d.voice, ".PLS")))
+        try { lips_ = dl::readLipSync(*b); } catch (const std::exception&) {}
+    if (const auto b = res_.tryLoad(world_.voiceFile(d.voice)))
+        try {
+            const dl::Pcm pcm = dl::decodeVoc(*b);
+            if (pcm.rate <= 0 || pcm.samples.empty()) return;
+            length_ = double(pcm.samples.size()) / pcm.rate + 0.25;
+            const size_t each = size_t(std::max(1, pcm.rate / 60));
+            for (size_t i = 0; i < pcm.samples.size(); i += each) {
+                float sum = 0, n = 0;
+                for (size_t k = i; k < std::min(i + each, pcm.samples.size()); k++) sum += float((pcm.samples[k] - 128) * (pcm.samples[k] - 128)), n++;
+                levels_.push_back(std::sqrt(sum / n));
+            }
+            // As loud as this voice mostly is when it is loud: 1.
+            std::vector<float> all = levels_;
+            std::nth_element(all.begin(), all.begin() + std::ptrdiff_t(all.size() * 9 / 10), all.end());
+            const float top = std::max(4.f, all[all.size() * 9 / 10]);
+            for (float& v : levels_) v = std::min(1.2f, v / top);
+            const SDL_AudioSpec as{SDL_AUDIO_U8, 1, pcm.rate};
+            if (SDL_WasInit(SDL_INIT_AUDIO) && (voice_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &as, nullptr, nullptr))) {
+                SDL_PutAudioStreamData(voice_, pcm.samples.data(), int(pcm.samples.size()));
+                SDL_FlushAudioStream(voice_);
+                SDL_ResumeAudioStreamDevice(voice_);
+            }
+        } catch (const std::exception& e) { std::fprintf(stderr, "A voice: %s\n", e.what()); }
+}
+
+void Story::step(double seconds, float gain) {
+    if (lines_.empty()) return;
+    at_ += seconds;
+    if (voice_) SDL_SetAudioStreamGain(voice_, std::clamp(gain, 0.f, 1.f));
+    const size_t level = size_t(at_ * 60);
+    const float now = level < levels_.size() ? levels_[level] : 0;
+    loud_ += (now - loud_) * float(1 - std::exp(-seconds * (now > loud_ ? 40 : 16)));
+    const Line l = lines_.front();
+    const double each = double(200 / (lips_.fps ? std::max(1, int(lips_.fps)) : 15)) / 200;     // (the game's clock has whole ticks)
+    while (next_ < lips_.frames.size() && double(next_) * each <= at_) {
+        const auto [mouth, variant] = lips_.frames[next_++];
+        if (mouth) closed_ = mouth == 2;
+        if (size_t(l.who) <= world_.heads.size())
+            if (const int f = dl::lipFrame(world_.heads[size_t(l.who - 1)], uint32_t(mouth) | uint32_t(variant) << 8, counter_); f >= 0) picture_ = f;
+    }
+    if (at_ >= length_) skip();
+}
+
+std::string Story::words() const {
+    if (lines_.empty()) return "";
+    const Line l = lines_.front();
+    return world_.dialogue[size_t(l.who - 1)][size_t(l.line - 1)].text;
+}
+
+SDL_Surface* Story::write(const std::string& text, bool bright) const {
+    constexpr int MORE = 4, WIDE = 300;
+    auto glyph = [&](char c) -> const dl::Sprite* {      // as the game picks them (0x1638c)
+        const uint8_t u = uint8_t(c);
+        const size_t g = u == 0xE1 ? 0x87 : u == 0xA8 ? 0x88 : u == 0xAD ? 0x89 : u >= 0x20 ? size_t(u - 0x20) : 0;
+        return font_ && g < font_->size() ? &(*font_)[g] : nullptr;
+    };
+    auto width = [&](const std::string& t) {
+        int w = 0;
+        for (char c : t) if (const dl::Sprite* s = glyph(c)) w += s->w; else if (!font_) w += 8;
+        return w;
+    };
+    std::vector<std::string> rows{""};
+    for (size_t i = 0; i < text.size();) {
+        const size_t to = std::min(text.find(' ', i), text.size());
+        const std::string word = text.substr(i, to - i);
+        i = to + 1;
+        if (word.empty()) continue;
+        const std::string both = rows.back().empty() ? word : rows.back() + " " + word;
+        if (!rows.back().empty() && width(both) > WIDE) rows.push_back(word);
+        else rows.back() = both;
+    }
+    int wide = 0;
+    for (const std::string& r : rows) wide = std::max(wide, width(r));
+    const int w = wide + 12, h = int(rows.size()) * 12 + 8;
+    std::vector<uint32_t> px(size_t(w * h), 0x78000000u);          // (a dark ground, to be read before anything)
+    const uint32_t ink = bright ? 0xFF3CE6FFu : 0xFFAAD7EBu;       // yellow, as the game has it; what the program says in its own colour
+    for (size_t r = 0; r < rows.size(); r++) {
+        int x = (w - width(rows[r])) / 2;
+        const int y = 4 + int(r) * 12;
+        for (char c : rows[r])
+            if (const dl::Sprite* s = glyph(c)) {
+                for (int j = 0; j < s->h; j++)
+                    for (int i = 0; i < s->w; i++)
+                        if (const uint8_t v = s->pixels[size_t(j * s->w + i)]; v && x + i < w && y + j < h) px[size_t((y + j) * w + x + i)] = v == 1 ? 0xFF000000u : ink;
+                x += s->w;
+            }
+    }
+    SDL_Surface* out = SDL_CreateSurface(w * MORE, h * MORE, SDL_PIXELFORMAT_RGBA32);
+    if (!out) return nullptr;
+    for (int y = 0; y < h * MORE; y++)
+        for (int x = 0; x < w * MORE; x++) reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(out->pixels) + y * out->pitch)[x] = px[size_t(y / MORE * w + x / MORE)];
+    if (!font_)      // (the game's letters aren't there)
+        if (SDL_Renderer* r = SDL_CreateSoftwareRenderer(out)) {
+            SDL_SetRenderDrawColor(r, 255, 230, 60, 255);
+            SDL_SetRenderScale(r, MORE, MORE);
+            for (size_t i = 0; i < rows.size(); i++) SDL_RenderDebugText(r, float(w - width(rows[i])) / 2, 6 + 12 * float(i), rows[i].c_str());
+            SDL_RenderPresent(r), SDL_DestroyRenderer(r);
+        }
+    return out;
+}

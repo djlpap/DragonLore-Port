@@ -21,6 +21,10 @@ On Windows it also looks at the CD drives. A folder with just `CAB1.KFG` (the fa
 `UPSCALED.DAT` is there too ([AI upscaled views](../README.md#ai-upscaled-views)), it takes those sharper pictures. It begins at the farm; `--place tavern` or `--place cabin` begins there.
 The farmer stands in front of his house if `MO\FARM0001.HNM` is there (and `LP\FARM0001.LIP`, for his face); without them the farm is empty.
 `UPPEOPLE.DAT`, his pictures upscaled, makes his skin sharper: `python3 upscale.py --only FARM0001`, some minutes.
+
+Walk up to him and press E to hear what he has to say, in the game's words and as its script has it. For that the game's own files `TMP.GAM`,
+`DRAGENG.BIN`, `CONDCLIC.MON`, `VARIABLE.*` and `FONT.SPR` have to be there, and `LE\VOXAF*` (`.VOC` and `.PLS`) for his voice and how his
+mouth moves with it. Without the voices there are only the words.
 Walk into the cabin's door to go in, and into it again to come out.
 
 | | |
@@ -28,6 +32,7 @@ Walk into the cabin's door to go in, and into it again to come out.
 | Mouse (click to catch it, Esc lets it go) | look |
 | W A S D or the arrows | walk; with Shift, run |
 | Wheel | zoom |
+| E, Space or a click; a tap; a controller's X | near the farmer: talk to him. Again: his next words, or no more |
 | Tab, held | the game's own picture from the nearest spot, to compare |
 | L | new light, or as the game painted it |
 | 1, 2, 3 | to the farm, to the tavern, to the cabin |
@@ -69,6 +74,8 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
 - `cabin.cpp`: the same house inside, in the farm's own places, with what stands in it (about 290,000 triangles).
 - `tavern.cpp`: the room's walls, timbers, roof, tables and so on, in patches (about 500,000 triangles, far more than
   the original's); where the candles are, and what one bumps into.
+- `talk.cpp`: what he says and when, his voice, the words on the screen. When his mouth opens is in the game's files; his face stays the same
+  picture and the model's jaw, lips and brows move.
 - `farmer.cpp`: the farmer. The game has him as 136 pictures of walking, from eight sides, and one of his face close to. How his
   bones move and where the camera stood were measured from those, and are numbers in the program. On your computer his body is then
   cut out of all the outlines, his arms, neck and feet are run together into one skin (about 316,000 triangles), and it is painted from the pictures.
@@ -98,7 +105,7 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
   sky is made up. One can't walk beyond the fence.
 - The farm needs up to 3 GB of memory while it is being painted (2 GB without upscaled pictures).
 - It takes about 200 MB of the graphics card's memory.
-- The farmer only stands and carves, strolls a few steps when nobody is near, and looks at whoever comes: one can't talk to him yet.
+- The farmer only stands and carves, strolls a few steps when nobody is near, looks at whoever comes, and talks. There are no things to find and carry yet, so he asks for his bowl and gets no further than reminding you of it.
   His neck is longer than in the game's pictures, where his beard lies on his chest. The stick he carves, the top of his head and what his arms
   always cover are guesses.
 - Nobody else is in, and the tavern's door doesn't open.

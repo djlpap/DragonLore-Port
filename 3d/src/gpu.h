@@ -25,6 +25,8 @@ public:
     // Out of doors: the farmer, to be drawn wherever his points are now; none: he isn't there. f must stay.
     void figure(const Farmer& f);
     void stand(const std::vector<Farmer::Point>& points, V3 at);
+    void mouth(const Farmer::Mouth& m, int n);             // the farmer's: the n-th
+    void caption(const SDL_Surface* s);                    // drawn in the middle, at the bottom; null: none
     void original(const Picture& p);                       // the picture `compare` shows
     void text(const SDL_Surface* s);                       // drawn at the bottom left; null: none
     void draw(const Look& look);                           // to the window

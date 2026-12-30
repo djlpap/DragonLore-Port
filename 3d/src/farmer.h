@@ -11,8 +11,9 @@
 
 constexpr int BONES = 16;
 // Every bone's turn about its joint (the axis, as long as the angle in radians), where the hips are, and how the kilt swings.
-// wood: whether he has the stick that he carves (0 to 1).
-struct Stance { V3 turn[BONES]; V3 at; float swingX = 0, swingZ = 0, wood = 0; };
+// wood: whether he has the stick that he carves (0 to 1); jaw: how far his mouth is open;
+    // brow: how far his brows are up (less than 0: down).
+struct Stance { V3 turn[BONES]; V3 at; float swingX = 0, swingZ = 0, wood = 0, jaw = 0, brow = 0; };
 Stance blend(const Stance& a, const Stance& b, float k);
 
 class Farmer {
@@ -35,6 +36,10 @@ public:
     int large = 0;                         // how many of his pictures were AI upscaled ones
     bool kept = false;
 
+    // His skin about the mouth, from closed (0) to open: dark between the lips. The atlas has to be there still, and may go then.
+    struct Mouth { int x = 0, y = 0, w = 0, h = 0; std::vector<std::vector<uint32_t>> px; };
+    Mouth mouth() const;
+
     struct Bone { int a, b; float w; int to[2]; float much[2]; };    // w: how much it goes with b; much: with others that its part runs over into
 
 private:
@@ -42,6 +47,8 @@ private:
     std::vector<Point> rest_;
     std::vector<Bone> bones_;
     std::vector<Part> parts_;
+    std::vector<std::pair<uint32_t, float>> jaw_, brows_;     // the points that go with his jaw and his brows, and how much
+    void findFace();
     void build();
     void hew(const struct Film& film);
     void paint(const struct Film& film);
@@ -59,6 +66,9 @@ public:
     float yaw = 0;                         // where he looks: 0 along z, more to the right
     Life(V3 home, float homeYaw, V3 other) : at(home), yaw(homeYaw), spots_{home, other}, yaws_{homeYaw, homeYaw} {}
     void step(float dt, V3 you);
+    // While he talks: he stops his work and turns to you. How far his mouth is open, his brows and how loud he is now.
+    bool talks = false;
+    float jaw = 0, brow = 0, loud = 0;
     // His points, in the room.
     std::vector<Farmer::Point> now(const Farmer& f, const std::function<float(float, float)>& ground);
 
@@ -66,5 +76,5 @@ private:
     V3 spots_[2];
     float yaws_[2];
     int to_ = 0;
-    float clock_ = 0, waited_ = 0, phase_ = 0, going_ = 0, turning_ = 0, headYaw_ = 0, headPitch_ = 0;
+    float clock_ = 0, waited_ = 0, phase_ = 0, going_ = 0, turning_ = 0, headYaw_ = 0, headPitch_ = 0, talk_ = 0, work_ = 0, stress_ = 0;
 };

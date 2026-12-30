@@ -37,8 +37,8 @@ struct Gpu::Parts {
     SDL_GPUGraphicsPipeline *solid = nullptr, *glass = nullptr, *flame = nullptr, *small = nullptr, *last = nullptr, *over = nullptr, *lastShot = nullptr, *overShot = nullptr, *shadow = nullptr, *mirrored = nullptr, *grass = nullptr;
     SDL_GPUBuffer *points = nullptr, *corners = nullptr;
     Uint32 solids = 0, glasses = 0, flames = 0;       // indices, one after the other
-    SDL_GPUTexture *paint = nullptr, *was = nullptr, *words = nullptr;
-    int wasW = 0, wasH = 0, wordsW = 0, wordsH = 0;
+    SDL_GPUTexture *paint = nullptr, *was = nullptr, *words = nullptr, *said = nullptr;
+    int wasW = 0, wasH = 0, wordsW = 0, wordsH = 0, saidW = 0, saidH = 0;
     SDL_GPUTexture *lamps = nullptr, *sunlit = nullptr;   // how far off things are for each light
     SDL_GPUSampler *fine = nullptr, *plain = nullptr, *nearer = nullptr, *point = nullptr;
     struct Part { Uint32 first, count; V3 mid; float r; bool sun; };
@@ -66,7 +66,7 @@ struct Gpu::Parts {
         for (auto* p : {solid, glass, flame, small, last, over, lastShot, overShot, shadow, mirrored, grass}) if (p) SDL_ReleaseGPUGraphicsPipeline(dev, p);
         if (manUp) SDL_ReleaseGPUTransferBuffer(dev, manUp);
         for (auto* b : {points, corners, manPoints, manCorners}) if (b) SDL_ReleaseGPUBuffer(dev, b);
-        for (auto* t : {paint, was, words, lamps, sunlit, manPaint, manLit}) if (t) SDL_ReleaseGPUTexture(dev, t);
+        for (auto* t : {paint, was, words, said, lamps, sunlit, manPaint, manLit}) if (t) SDL_ReleaseGPUTexture(dev, t);
         for (auto* s : {fine, plain, nearer, point}) if (s) SDL_ReleaseGPUSampler(dev, s);
         if (window) SDL_ReleaseWindowFromGPUDevice(dev, window);
         SDL_DestroyGPUDevice(dev);
@@ -124,7 +124,7 @@ struct Gpu::Parts {
         return t;
     }
     // Bytes to a buffer or a texture.
-    void send(const void* from, Uint32 size, SDL_GPUBuffer* b, SDL_GPUTexture* t, int tw, int th, bool levels) {
+    void send(const void* from, Uint32 size, SDL_GPUBuffer* b, SDL_GPUTexture* t, int tw, int th, bool levels, int x = 0, int y = 0) {
         SDL_GPUTransferBufferCreateInfo i{};
         i.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, i.size = size;
         SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(dev, &i);
@@ -142,7 +142,7 @@ struct Gpu::Parts {
             SDL_GPUTextureTransferInfo l{};
             l.transfer_buffer = tb, l.pixels_per_row = Uint32(tw), l.rows_per_layer = Uint32(th);
             SDL_GPUTextureRegion r{};
-            r.texture = t, r.w = Uint32(tw), r.h = Uint32(th), r.d = 1;
+            r.texture = t, r.x = Uint32(x), r.y = Uint32(y), r.w = Uint32(tw), r.h = Uint32(th), r.d = 1;
             SDL_UploadToGPUTexture(pass, &l, &r, false);
         }
         SDL_EndGPUCopyPass(pass);
@@ -303,6 +303,11 @@ struct Gpu::Parts {
             const float k = std::max(1.f, std::floor(float(th) / 540));
             const float place[4] = {8 * k / float(tw), 1 - (float(wordsH) + 8) * k / float(th), float(wordsW) * k / float(tw), float(wordsH) * k / float(th)}, much[4] = {1, 0, 0, 0};
             lay(on, cmd, toShot ? overShot : over, {words}, place, much);
+        }
+        if (said) {              // four of its pixels to one of the game's, of which the screen is 280 high
+            const float k = std::min(float(th) / 280 / 4, float(tw) * 0.96f / float(saidW));
+            const float place[4] = {0.5f - float(saidW) * k / 2 / float(tw), 0.965f - float(saidH) * k / float(th), float(saidW) * k / float(tw), float(saidH) * k / float(th)}, much[4] = {1, 0, 0, 0};
+            lay(on, cmd, toShot ? overShot : over, {said}, place, much);
         }
         SDL_EndGPURenderPass(on);
     }
@@ -605,6 +610,18 @@ void Gpu::text(const SDL_Surface* s) {
     Parts& p = *p_;
     if (s) p.show(p.words, p.wordsW, p.wordsH, static_cast<const uint32_t*>(s->pixels), s->w, s->h);
     else if (p.words) SDL_ReleaseGPUTexture(p.dev, p.words), p.words = nullptr;
+}
+
+void Gpu::caption(const SDL_Surface* s) {
+    Parts& p = *p_;
+    if (s) p.show(p.said, p.saidW, p.saidH, static_cast<const uint32_t*>(s->pixels), s->w, s->h);
+    else if (p.said) SDL_ReleaseGPUTexture(p.dev, p.said), p.said = nullptr;
+}
+
+void Gpu::mouth(const Farmer::Mouth& m, int n) {
+    Parts& p = *p_;
+    if (!p.manPaint || n < 0 || size_t(n) >= m.px.size()) return;
+    p.send(m.px[size_t(n)].data(), Uint32(m.px[size_t(n)].size() * 4), nullptr, p.manPaint, m.w, m.h, true, m.x, m.y);
 }
 
 void Gpu::draw(const Look& look) {
