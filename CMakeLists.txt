@@ -3,8 +3,9 @@
 #   cmake -S . -B build
 #   cmake --build build --target sdl     the PC port (C++ and SDL2), into build/port
 #   cmake --build build --target x16     the Commander X16's program (cc65), into x16, beside convert.py
+#   cmake --build build --target 3d      the tavern in 3D, a trial (C++ and SDL3), into build/3d
 #
-# (With make as the generator: "make sdl" and "make x16", in build.) Each needs only its own tools: without
+# (With make as the generator: "make sdl", "make x16" and "make 3d", in build.) Each needs only its own tools: without
 # SDL2 the X16's can still be made, and without cc65 the PC's. port/ can also be built on its own.
 cmake_minimum_required(VERSION 3.16)
 project(dragonlore_all NONE)
@@ -32,6 +33,17 @@ elseif(NOT SDL2_FOUND)
 else()
   add_subdirectory(port)
   add_custom_target(sdl DEPENDS dragonlore dlview)
+endif()
+
+# ---- 3d: only made when asked for
+if(CMAKE_CXX_COMPILER)
+  find_package(SDL3 QUIET CONFIG)
+endif()
+if(NOT SDL3_FOUND)
+  dl_missing(3d "It needs a C++17 compiler and SDL3 (see 3d/README.md). Install them, delete the build folder and run cmake again.")
+else()
+  add_subdirectory(3d EXCLUDE_FROM_ALL)
+  add_custom_target(3d DEPENDS tavern3d)
 endif()
 
 # ---- x16: only made when asked for

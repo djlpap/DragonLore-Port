@@ -1,0 +1,32 @@
+// Draws the room with SDL3's GPU calls (Vulkan).
+#pragma once
+#include "bake.h"
+#include <SDL3/SDL.h>
+#include <memory>
+
+struct Look {                      // the camera, and what is on
+    V3 eye;
+    float yaw = 0, pitch = 0;      // to the right and up, in radians; 0: to the door
+    float tall = 0.52f;            // the view's half height, a unit away
+    float fresh = 1;               // the new light: 0 the room as the game's pictures have it
+    float fire = 1;
+    float bright = 1.5f;
+    double seconds = 0;
+    float compare = 0;             // how much of the original picture is laid over it
+};
+
+class Gpu {
+public:
+    // window may be null: then only shot() has the picture. Throws std::runtime_error with what is wrong.
+    Gpu(SDL_Window* window, const Room& room, const Atlas& atlas);
+    ~Gpu();
+    void original(const Picture& p);                       // the picture `compare` shows
+    void text(const SDL_Surface* s);                       // drawn at the bottom left; null: none
+    void draw(const Look& look);                           // to the window
+    SDL_Surface* shot(const Look& look, int w, int h);     // a picture of it
+    const char* card() const;
+
+private:
+    struct Parts;
+    std::unique_ptr<Parts> p_;
+};

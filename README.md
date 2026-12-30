@@ -13,6 +13,7 @@ CD archives `DRAGON1` / `DRAGON2`, or loose files extracted from them.
 | [`FORMATS.md`](FORMATS.md) | The game's file formats, with code addresses in `TALES.EXE` |
 | [`port/`](port/README.md) | C++/SDL2 port: file access, all decoders, and the `dlview` data viewer |
 | [`x16/`](x16/README.md) | The game for the Commander X16 (2 MB), and the converter that makes its files from your copy of the game |
+| [`3d/`](3d/README.md) | A trial: the tavern in 3D, to walk about in |
 | `tools/` | Python reference decoders and research tools |
 | `tools/verify/` | Checks: the original decompressor run under an emulator, and C++-vs-Python output hashes |
 
@@ -32,6 +33,9 @@ cmake --build build --target x16
 ```
 Where CMake uses make, `make sdl` and `make x16` in `build` do the same. Each needs only its own tools. For how to get them, and Windows, see
 [`port/README.md`](port/README.md#build) and [`x16/README.md`](x16/README.md#making-it).
+
+There is also a trial in 3D: the tavern, to walk about in ([3d/README.md](3d/README.md)). It needs SDL3, and
+is made with `cmake --build build --target 3d`.
 
 ## Status
 
@@ -211,8 +215,8 @@ The pictures come from the game's: please don't share them.
 ### Engine & Tools Source Code
 **DragonLore-Port** (including the C++ engine and Python tools) is licensed under the **GNU General Public License v3.0 (GPLv3)**. See the [LICENSE](LICENSE) file for details.
 
-### Third-Party Libraries (SDL2)
-Pre-compiled Windows binary releases statically link **Simple DirectMedia Layer (SDL2)**, which is distributed under the [zlib License](https://libsdl.org):
+### Third-Party Libraries (SDL2, SDL3)
+Pre-compiled Windows binary releases statically link **Simple DirectMedia Layer** (SDL2; SDL3 for the 3D trial), which is distributed under the [zlib License](https://libsdl.org):
 
 `port/third_party/stb_image.h`, which reads the enlarged pictures, is by Sean Barrett and others, in the public domain.
 `tools/upscale.py` fetches a model of [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), copyright (c) 2021 Xintao Wang, under the BSD 3-Clause License. The model is not in this repository.
