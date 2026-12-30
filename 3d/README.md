@@ -1,11 +1,11 @@
-# The farm and the tavern in 3D
+# The farm, the cabin and the tavern in 3D
 
-A trial: two places of Dragon Lore to walk about in freely, the farm where the game begins and the tavern. It is a
+A trial: places of Dragon Lore to walk about in freely: the farm where the game begins, the cabin on it, and the tavern. It is a
 program of its own, beside the port, and changes nothing in it.
 
-The game shows a place as pictures from fixed spots, eight ways to look from each: 24 of the tavern, 176 of the farm.
-They were rendered with one exact camera, so a place's shape can be measured from them. `src/farm.cpp` and
-`src/tavern.cpp` are those shapes. The pictures are laid back on to them when the program starts, from **your own
+The game shows a place as pictures from fixed spots, eight ways to look from each: 24 of the tavern, 176 of the farm, 16 of the cabin.
+They were rendered with one exact camera, so a place's shape can be measured from them. `src/farm.cpp`,
+`src/cabin.cpp` and `src/tavern.cpp` are those shapes. The pictures are laid back on to them when the program starts, from **your own
 game's files**; there are none in here.
 
 ## Running it
@@ -17,8 +17,9 @@ folder:
 ./lore3d /path/to/game
 ```
 
-On Windows it also looks at the CD drives. A folder with just `CAB1.KFG` (the farm) or `OBRG.KFG` (the tavern) is enough. If `UPSCALED2.DAT` or
-`UPSCALED.DAT` is there too ([AI upscaled views](../README.md#ai-upscaled-views)), it takes those sharper pictures. It begins at the farm; `--place tavern` begins in the tavern.
+On Windows it also looks at the CD drives. A folder with just `CAB1.KFG` (the farm and the cabin) or `OBRG.KFG` (the tavern) is enough. If `UPSCALED2.DAT` or
+`UPSCALED.DAT` is there too ([AI upscaled views](../README.md#ai-upscaled-views)), it takes those sharper pictures. It begins at the farm; `--place tavern` or `--place cabin` begins there.
+Walk into the cabin's door to go in, and into it again to come out.
 
 | | |
 |---|---|
@@ -27,16 +28,14 @@ On Windows it also looks at the CD drives. A folder with just `CAB1.KFG` (the fa
 | Wheel | zoom |
 | Tab, held | the game's own picture from the nearest spot, to compare |
 | L | new light, or as the game painted it |
-| 1, 2 | to the farm, to the tavern |
-| F | the hearth's fire, in the tavern |
+| 1, 2, 3 | to the farm, to the tavern, to the cabin |
+| F | the hearth's fire, in the tavern and the cabin |
 | X | shadows on or off (off is quicker on a slow graphics card) |
 | F11, H, Esc | full screen, help, quit |
 
 The first time, a place is painted from your pictures: some seconds, for the farm perhaps half a minute. The painting
-is then kept on your computer, about 40 MB a place, and from then on it opens in about a second:
-
-- Windows: `%APPDATA%\DragonLore-Port\lore3d`
-- Linux: `~/.local/share/DragonLore-Port/lore3d`
+is then kept beside the program, in `farm.painted`, `cabin.painted` and `tavern.painted` (about 40 MB each), and from then on
+it opens in about a second. Nothing is written anywhere else. If the program's folder can't be written to, it paints each time.
 
 It is painted again by itself if the pictures change (say, once you have upscaled them), if a newer version of the program
 paints differently, or if the file is damaged; and with `--again`. The files can be deleted at any time. They are made of the
@@ -65,6 +64,7 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
 - `farm.cpp`: the house, fence, gate, cart, pond and ground, where two or more pictures' lines of sight cross. The trees and
   plants are grown by the program where the pictures have them, of bark, planks and leaves cut out of a picture. About
   990,000 triangles.
+- `cabin.cpp`: the same house inside, in the farm's own places, with what stands in it (about 290,000 triangles).
 - `tavern.cpp`: the room's walls, timbers, roof, tables and so on, in patches (about 500,000 triangles, far more than
   the original's); where the candles are, and what one bumps into.
 - `views.cpp`: the pictures, read with the port's own code, and the camera of each.
@@ -85,14 +85,15 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
 
 ## Known faults
 
-- What no picture shows is a guess, if of the right wood or stone: under the tables, behind the bar, the far sides of stools.
+- What no picture shows is a guess, if of the right wood or stone: under the tables, behind the bar, the far sides of stools,
+  the top of the cabin's roof, the back of its bed and chest. No picture shows a fire in the cabin's hearth: it is an addition (F puts it out).
 - The pictures have shadows painted in them, which stay faintly under the new ones.
 - A few plates, knives and edges have a speck of what was beside them in the picture.
 - The farm's trees have the right place and size, but not the same branches as in the pictures; higher up than those reach, the
-  sky is made up. One can't walk beyond the fence, nor into the house yet.
+  sky is made up. One can't walk beyond the fence.
 - The farm needs up to 3 GB of memory while it is being painted (2 GB without upscaled pictures).
 - It takes about 200 MB of the graphics card's memory.
-- Nobody is in, and the door doesn't open.
+- Nobody is in, and the tavern's door doesn't open.
 
 For tests: `--shot FILE.bmp [--size W,H] [--at X,Z,YAW,PITCH] [--view N] [--old]` draws one picture without a
-window, and `--walk` checks the way round the place. `--place farm|tavern` says which.
+window, and `--walk` checks the way round the place. `--place farm|tavern|cabin` says which.

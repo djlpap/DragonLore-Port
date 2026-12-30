@@ -436,7 +436,7 @@ Gpu::Gpu(SDL_Window* window, const Room& room, const Atlas& atlas) : p_(new Part
             V3 low{1e9f, 1e9f, 1e9f}, high = low * -1;
             for (const Vertex& v : q.v) low = {std::min(low.x, v.p.x), std::min(low.y, v.p.y), std::min(low.z, v.p.z)}, high = {std::max(high.x, v.p.x), std::max(high.y, v.p.y), std::max(high.z, v.p.z)};
             // (the left wall and what is on it let the sun in: Through in scene.glsl)
-            if (q.material != kSky) p.parts.push_back({Uint32(corners.size()), Uint32(q.tri.size()), (low + high) * 0.5f, length(high - low) / 2, room.outdoors ? q.material != kGround && q.material != kWater && q.material != kFar && q.material != kDome : high.x > room.x0 + 8});
+            if (q.material != kSky) p.parts.push_back({Uint32(corners.size()), Uint32(q.tri.size()), (low + high) * 0.5f, length(high - low) / 2, room.outdoors ? q.material != kGround && q.material != kWater && q.material != kFar && q.material != kDome : room.windowsAhead ? low.z < room.z1 - 8 : high.x > room.x0 + 8});
             if (q.material == kWater) p.water = p.parts.back();
             for (const Vertex& v : q.v) points.push_back({{v.p.x, v.p.y, v.p.z}, {v.n.x * v.shade, v.n.y * v.shade, v.n.z * v.shade}, {v.u, v.v, float(q.material) + std::min(v.sway, 0.99f)}});
             for (uint32_t i : q.tri) corners.push_back(base + i);
@@ -455,7 +455,7 @@ Gpu::Gpu(SDL_Window* window, const Room& room, const Atlas& atlas) : p_(new Part
         const float big = 0.22f + 0.25f * roll();
         square(at, big, big, roll() * 10, 3);
     }
-    for (float i = 0; i < 3 && !room.outdoors; i++) square({room.hearth.x + (i - 1) * 7, room.floor + 13 + 24, room.hearth.z + i * 5}, 38 - 4 * i, 24, 3 + i * 5, 2);
+    for (float i = 0; i < 3 && !room.outdoors; i++) square({room.hearth.x + (i - 1) * 7, room.floor + 13 + 24, room.hearth.z + std::copysign(i * 5, room.hearthOut)}, 38 - 4 * i, 24, 3 + i * 5, 2);
     for (size_t i = 0; i < room.candles.size(); i++) {
         square(room.candles[i].flame, 1.5f, 3.4f, float(i), 0);
         square(room.candles[i].flame, 17, 17, float(i), 1);
@@ -486,12 +486,15 @@ Gpu::Gpu(SDL_Window* window, const Room& room, const Atlas& atlas) : p_(new Part
         p.castAll(room);
         return;
     }
-    const float hearth[4] = {room.hearth.x, room.floor + 40, room.hearth.z + 30, 1500};
+    const float hearth[4] = {room.hearth.x, room.floor + 40, room.hearth.z + room.hearthOut, 1500};
     std::memcpy(c.light[p.candles], hearth, 16);
-    const V3 sun = unit({-0.90f, 0.31f, 0.27f});
-    const float to[4] = {sun.x, sun.y, sun.z, 4.5f}, walls[4] = {room.x0, room.x1, room.floor, float(p.candles + 1)};
+    const V3 sun = unit(room.windowsAhead ? V3{-0.50f, 0.42f, 0.76f} : V3{-0.90f, 0.31f, 0.27f});
+    const float to[4] = {sun.x, sun.y, sun.z, 4.5f}, walls[4] = {room.windowsAhead ? room.z1 : room.x0, room.windowsAhead ? 1.f : 0.f, room.floor, float(p.candles + 1)};
     std::memcpy(c.sun, to, 16), std::memcpy(c.walls, walls, 16);
-    for (size_t i = 0; i < 3 && i < room.windows.size(); i++) std::memcpy(c.window[i], room.windows[i].data(), 16);
+    for (size_t i = 0; i < 3; i++) {
+        const std::array<float, 4> none{1e6f, 1e6f, 1e6f, 1e6f};
+        std::memcpy(c.window[i], i < room.windows.size() ? room.windows[i].data() : none.data(), 16);
+    }
     p.castAll(room);
 }
 

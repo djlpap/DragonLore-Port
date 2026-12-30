@@ -12,7 +12,7 @@
 #include <vector>
 
 // What a thing is made of: what no view shows of it is made of pieces of the same stuff.
-enum Stuff : uint8_t { kNone, kWood, kEdge, kTimber, kBoard, kPlaster, kRubble, kPaving, kClay, kIron, kStone, kThatch, kGrass, STUFFS };
+enum Stuff : uint8_t { kNone, kWood, kEdge, kTimber, kBoard, kPlaster, kRubble, kPaving, kClay, kIron, kStone, kThatch, kGrass, kDryStone, kEarth, kReed, kCloth, STUFFS };
 enum Material : uint8_t { kPainted, kGlass, kWax, kFlame, kSky,
     // out of doors:
     kGround, kWater, kBark, kBlade, kLeaf, kFar, kDome };
@@ -34,6 +34,8 @@ struct Patch {
     bool front = false;          // painted only where it looks towards the door, not to the sides
     float relief = 0;            // how far its dark joints and cracks lie under the rest
     bool robust = false;         // where the views differ, what most of them show: the others have something before it
+    bool around = false;         // it goes once round something (along u), alike on all sides: what no view shows is as what one shows, mirrored
+    bool fold = false;           // its lower half (along v) is as its upper one, mirrored, where no view shows it
     bool one = false;            // all from one view, that which has it best: small and far off, it would only blur
     bool loose = false;          // it isn't just where the views have it (a tree): it hides nothing from them
     int from = 0;                // a piece cut out of this view (from 1), for others to be made of: it has no surface of its own
@@ -49,10 +51,13 @@ struct Block { float x0, z0, x1, z1; float r; };  // one cannot walk there: r 0:
 // How the views of a place were taken: in a view's pixels; turn: how much further to the right all look, in radians.
 struct Lens { float fx = 218.5f, fy = 242.5f, cx = 159.1f, cy = 101.1f, turn = 0; };
 
+// Whoever walks into this box the way it says is let through, to where it leads: the same x there, and z.
+struct Door { float x0, z0, x1, z1; V3 way; const char* to; float z; };
+
 struct Room {
     Lens lens;
     std::vector<V3> spots;                        // the views' spots, eight views each; none: as the game has them
-    std::function<bool(V3)> other;                // views from there are of somewhere else (indoors)
+    std::function<int(V3, int)> uses;             // a view from there, facing so: 0: of somewhere else; 1: of this place; 2: only to paint from
     V3 start;
     float startYaw = 0, startPitch = 0;           // in degrees
     std::vector<V3> round;                        // a walk, for tests
@@ -68,7 +73,10 @@ struct Room {
     float x0 = 0, z0 = 0, x1 = 0, z1 = 0;         // the walls
     float floor = 0;
     std::vector<std::array<float, 4>> windows;    // those the sun comes in at, in the left wall: z from and to, y from and to
+    bool windowsAhead = false;                    // they are in the wall at z1 instead: x from and to, y from and to
     V3 hearth;                                    // where a fire would be
+    float hearthOut = 30;                         // its light: so much further on z
+    std::vector<Door> doors;
 };
 
 // The camera of one of the game's views.
@@ -86,3 +94,4 @@ void relieve(Room& room, const struct Atlas& atlas);
 
 Room tavern();   // OBRG.KFG
 Room farm();     // CAB1.KFG
+Room cabin();    // the house on the farm, inside: CAB1.KFG too

@@ -5,7 +5,7 @@ layout(std140, set = SCENE_SET, binding = 0) uniform Scene {
     vec4 right, up;    // the camera's; right.w: how much of the new light there is, 0 the pictures as painted; up.w: the fire
     vec4 sun;          // towards it; w: how strong
     vec4 window[3];    // the left wall's: z from and to, y from and to (out of doors other things: land.glsl)
-    vec4 walls;        // x of the left wall and the right one, y of the floor, lights
+    vec4 walls;        // x of the left wall (z of that ahead), whether the windows are ahead, y of the floor, lights
     vec4 light[12];
     vec4 glow[12];     // the first's w: how much of the shadows there is
     mat4 sunView;      // the room as the sun sees it
@@ -18,11 +18,13 @@ float Flicker(float n) {
     float t = eye.w;
     return 0.90 + 0.06 * sin(t * 9.1 + n * 7.3) * sin(t * 5.3 + n * 2.1) + 0.04 * sin(t * 23.0 + n * 11.0);
 }
-// How much sun comes to p through the left wall's windows; soft: how soft its edges are.
+// How much sun comes to p through the left wall's windows (walls.y 1: through those of the wall ahead); soft: how soft its edges are.
 float Through(vec3 p, float soft) {
-    float t = (walls.x - p.x) / sun.x;
+    vec3 way = sun.xyz;
+    if (walls.y > 0.5) p = p.zyx, way = way.zyx;
+    float t = (walls.x - p.x) / way.x;
     if (t < 0.0) return 0.0;
-    vec3 h = p + sun.xyz * t;
+    vec3 h = p + way * t;
     float s = 0.0, e = soft * (2.0 + 0.02 * t);
     for (int i = 0; i < 3; i++) {
         vec4 w = window[i];

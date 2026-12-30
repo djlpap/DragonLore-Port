@@ -163,7 +163,7 @@ void fill(std::vector<Texel>& t, int w, int h) {
 struct Kind { float along, across; V3 dark; };
 constexpr Kind KIND[STUFFS] = {{0, 0, {}}, {24, 20, {16, 6.5f, 4}}, {16, 11, {16, 6.5f, 4}}, {44, 13, {15, 9, 5}}, {30, 13, {15, 7, 4}}, {24, 24, {16, 13.5f, 9}},
                                {34, 34, {15, 12, 7.5f}}, {40, 40, {14, 12, 8}}, {0, 0, {}}, {0, 0, {}},
-                               {60, 44, {9, 7, 4}}, {60, 60, {9, 8, 4}}, {90, 90, {1, 1, 1}}};   // (none of clay and iron: they are smooth)
+                               {60, 44, {9, 7, 4}}, {60, 60, {9, 8, 4}}, {90, 90, {1, 1, 1}}, {60, 44, {9, 7, 4}}, {34, 34, {8, 7.5f, 5.5f}}, {20, 20, {9, 8, 4}}, {0, 0, {}}};   // (none of clay, iron and cloth: they are smooth)
 
 // Whether a view's colour can be this stuff's own (0 to 255).
 bool own(Stuff s, V3 c) {
@@ -178,7 +178,10 @@ bool own(Stuff s, V3 c) {
     case kTimber: case kBoard: return !green && (g < 0.70f || r < 24);
     case kClay: return !green && r > 60 && g > 0.70f && b < 0.86f;
     case kStone: return r < 48 ? !(g > 1.08f && b < 0.6f) : c.y <= c.x * 1.05f && g > 0.68f && b < 0.96f && b > 0.44f && r < 165;   // (its joints are of any dark colour)
-    case kThatch: return b < (r > 60 ? 0.62f : 0.80f) && g > 0.72f && r < 200;
+    case kThatch: case kReed: return b < (r > 60 ? 0.62f : 0.80f) && g > 0.72f && r < 200;
+    case kDryStone: return g > (r < 40 ? 0.70f : 0.72f) && b < (r < 45 ? 1.05f : 0.90f);
+    case kCloth: return !green && g < 0.74f;
+    case kEarth: return g > 0.82f && b > 0.52f;
     case kGrass: return b > 0.66f && g > 0.80f;                     // (no leaf before it, no wood)
     case kIron: return !green && !(r > 48 && b < 0.84f);
     default: return true;
@@ -369,6 +372,31 @@ void weave(std::vector<Texel>& t, std::vector<uint8_t> seen, const Patch& p, con
         t[i].b = t[i].b * keep + base[i].b * q.z * (1 - keep);
     }
 }
+// Round a thing: from where the views show it best, to and fro, for all the rest.
+void mirror(std::vector<Texel>& t, std::vector<uint8_t>& seen, int w, int h) {
+    std::vector<int> many(size_t(w), 0);
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) many[size_t(x)] += seen[size_t(y) * w + x] > 60;
+    const int enough = std::max(1, *std::max_element(many.begin(), many.end()) * 3 / 4);
+    int at = 0, n = 0;
+    for (int x = 0, run = 0; x < 2 * w; x++) {
+        run = many[size_t(x % w)] >= enough ? run + 1 : 0;
+        if (run > n && run <= w) n = run, at = x - run + 1;
+    }
+    if (n < 8 || n >= w) return;
+    const int less = std::min(w / 40 + 1, n / 6);   // (its rims are seen from far aside)
+    at += less, n -= 2 * less;
+    const std::vector<Texel> was = t;
+    const std::vector<uint8_t> had = seen;
+    for (int k = n; k < w; k++) {   // (half of it on from each end, so that they meet at the back)
+        const int off = k < n + (w - n) / 2 ? k - n + 1 : w - k, in = (off - 1) % (2 * n), from = in < n ? in : 2 * n - 1 - in;
+        const int x = (at + k) % w, q = (at + (k < n + (w - n) / 2 ? n - 1 - from : from)) % w;
+        for (int y = 0; y < h; y++) {
+            const size_t i = size_t(y) * w + x, j = size_t(y) * w + q;
+            if (had[j]) t[i] = was[j], seen[i] = had[j];
+        }
+    }
+}
+
 // The sky and the hills go on to the sides as they are on the same height where a view shows them.
 void sky(std::vector<Texel>& t, const std::vector<uint8_t>& seen, int w, int h) {
     std::vector<Texel> row(size_t(h), Texel{});
@@ -746,6 +774,13 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, int size, const std
             if (was[i]) t[i] = {float(q & 255), float(q >> 8 & 255), float(q >> 16 & 255), 1};
         }
         std::vector<uint32_t>().swap(kept);
+        if (p.fold)
+            for (int y = p.ph / 2; y < p.ph; y++)
+                for (int x = 0; x < p.pw; x++) {
+                    const size_t i = size_t(y) * p.pw + x, j = size_t(p.ph - 1 - y) * p.pw + x;
+                    if (was[i] < 80 && was[j] > was[i]) t[i] = t[j], was[i] = was[j];
+                }
+        if (p.around) mirror(t, was, p.pw, p.ph);
         if (mean[order[k]].x < 0) {   // none shows it: in the colour of the thing it belongs to, darker
             const std::string kind = p.name.substr(0, p.name.rfind(' '));
             V3 c = p.plain * 255;

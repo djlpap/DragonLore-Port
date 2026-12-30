@@ -1,6 +1,6 @@
-// Dragon Lore in 3D, a trial: the farm and the tavern, to walk about in.
+// Dragon Lore in 3D, a trial: the farm, the cabin on it and the tavern, to walk about in.
 //
-//   lore3d [FOLDER] [--place farm|tavern] [--again]
+//   lore3d [FOLDER] [--place farm|tavern|cabin] [--again]
 //                                FOLDER: with DRAGON1 and DRAGON2 (or CAB1.KFG and OBRG.KFG); without it: beside the
 //                                program, the current folder, those above them, and (Windows) the CD drives
 //   --again                      paints the place anew, even if it was kept from the last time
@@ -26,16 +26,17 @@ namespace {
 constexpr float PI = 3.14159265f;
 
 struct Place { const char *name, *title, *file; Room (*build)(); };
-constexpr Place PLACES[] = {{"farm", "the farm", "CAB1", farm}, {"tavern", "the tavern", "OBRG", tavern}};
-constexpr int MANY = 2;
+constexpr Place PLACES[] = {{"farm", "the farm", "CAB1", farm}, {"tavern", "the tavern", "OBRG", tavern}, {"cabin", "the cabin", "CAB1", cabin}};
+constexpr int MANY = 3;
 
 struct Options {
     std::string shot;
     int w = 1280, h = 720, view = 0;
     std::vector<std::array<float, 4>> at;
     bool old = false, walk = false, flat = false, again = false;
-    std::string keep;   // the folder for what is painted; "": none
+    std::string keep;   // the folder for what is painted, the program's own; "": none
     double when = 3;
+    std::string kept(int place) const { return keep.empty() ? "" : keep + PLACES[place].name + ".painted"; }
 };
 
 void find(dl::Resources& res, std::vector<std::string> dirs) {
@@ -99,8 +100,8 @@ SDL_Surface* write(const std::vector<std::string>& lines) {
 
 float turnTo(float from, float to) { return std::remainder(to - from, 2 * PI); }
 
-// Everything at one place, until one leaves for another (returned: which) or quits (-1; in tests: -2 if it failed).
-int visit(int which, const Options& o, const dl::Resources& res, std::unique_ptr<SDL_Window, void (*)(SDL_Window*)>& window, std::unique_ptr<Gpu>& gpu_) {
+// Everything at one place, until one leaves for another (returned: which; and where to begin there, if it was through a door) or quits (-1; in tests: -2 if it failed).
+int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive, const dl::Resources& res, std::unique_ptr<SDL_Window, void (*)(SDL_Window*)>& window, std::unique_ptr<Gpu>& gpu_) {
     Look look;
     const std::string& shot = o.shot;
     const int w = o.w, h = o.h, view = o.view;
@@ -149,14 +150,14 @@ int visit(int which, const Options& o, const dl::Resources& res, std::unique_ptr
             views->mark(mark);
             mark.add(SIZE);
             for (const Patch& p : room.patches) mark.add(p.x), mark.add(p.y), mark.add(p.pw), mark.add(p.ph);
-            const std::string file = o.keep.empty() ? "" : o.keep + place.file + ".painted";
+            const std::string file = o.kept(which);
             kept = !file.empty() && !o.again && loadPainting(file, mark.n, atlas, large);
             if (!kept) {
                 painting = true;
                 large = views->readAll();
                 atlas = bake(room, views->shots, SIZE, [&](float f) { far = int(f * 100); });
                 views->forget();
-                if (!file.empty() && !savePainting(file, mark.n, atlas, large)) std::fprintf(stderr, "Can't write %s\n", file.c_str());
+                if (!file.empty() && !savePainting(file, mark.n, atlas, large)) std::fprintf(stderr, "Can't write %s: it will be painted again the next time\n", file.c_str());
             }
             relieve(room, atlas);
         } catch (const std::exception& e) { wrong = e.what(); }
@@ -217,7 +218,7 @@ int visit(int which, const Options& o, const dl::Resources& res, std::unique_ptr
         "Mouse, or drag a finger on the right half: look   (click: catch the mouse, Esc: let it go)",
         "W A S D or arrows, or a finger on the left half: walk     Shift: run     Wheel: zoom",
         "Tab (hold): the game's own picture from the nearest spot",
-        "1: the farm     2: the tavern",
+        "1: the farm     2: the tavern     3: the cabin (or walk in at its door)",
         std::string("L: new light, or as the game painted it") + (room.outdoors ? "" : "     F: fire") + "     X: shadows     F11: full screen     H: this help",
         std::to_string(large) + " of " + std::to_string(shots.size()) + " pictures AI upscaled" + (large ? "" : " (tools/upscale.py makes them sharper)") + "     " + gpu.card(),
     };
@@ -277,6 +278,7 @@ int visit(int which, const Options& o, const dl::Resources& res, std::unique_ptr
                     break;
                 case SDLK_1:
                 case SDLK_2:
+                case SDLK_3:
                     if (const int to = int(e.key.key - SDLK_1); to != which && res.tryLoad(std::string(PLACES[to].file) + ".KFG")) next = to, going = false;
                     break;
                 case SDLK_L: wantLight = !wantLight; break;
@@ -309,6 +311,7 @@ int visit(int which, const Options& o, const dl::Resources& res, std::unique_ptr
         if (hold && !comparing) {   // to the nearest of the game's views, and its picture over it
             float best = 1e9f;
             for (size_t i = 0; i < shots.size(); i++) {
+                if (shots[i].aside) continue;
                 const Camera& c = shots[i].camera;
                 const float d = length(c.eye - look.eye) + 150 * std::fabs(turnTo(look.yaw, c.yaw()));
                 if (d < best) best = d, nearest = int(i);
@@ -349,6 +352,11 @@ int visit(int which, const Options& o, const dl::Resources& res, std::unique_ptr
             p.y = std::sin(step * 7.5f / room.eye) * 0.013f * room.eye * std::min(1.f, gone / std::max(dt, 1e-4f) / (1.2f * room.eye));
             p.y = was.y + (p.y - was.y) * ease;
             look.eye = p;
+            for (const Door& d : room.doors)
+                if (p.x > d.x0 && p.x < d.x1 && p.z > d.z0 && p.z < d.z1 && speedX * d.way.x + speedZ * d.way.z > 0.5f * room.eye) {
+                    next = int(std::find_if(PLACES, PLACES + MANY, [&](const Place& q) { return std::string(q.name) == d.to; }) - PLACES), going = false;
+                    arrive = {{p.x, d.z, look.yaw * 180 / PI, look.pitch * 180 / PI}};
+                }
             look.tall += (tall - look.tall) * ease;
         }
         look.fresh += ((wantLight ? 1.f : 0.f) - look.fresh) * (1 - std::exp(-dt * 5));
@@ -358,8 +366,9 @@ int visit(int which, const Options& o, const dl::Resources& res, std::unique_ptr
         if (!wantShadows && look.shadows < 0.004f) look.shadows = 0;
         gpu.draw(look);
     }
-    if (next >= 0) {
-        SDL_Surface* s = write({std::string("One moment: ") + PLACES[next].title + " is on its way. (The first time it is painted from your pictures.)"});
+    std::error_code ec;
+    if (next >= 0 && (o.again || !fs::exists(o.kept(next), ec))) {
+        SDL_Surface* s = write({std::string("One moment: ") + PLACES[next].title + " is being painted from your pictures. (Only this once.)"});
         gpu.text(s), SDL_DestroySurface(s);
         gpu.draw(look);
     }
@@ -377,7 +386,7 @@ int run(int argc, char** argv) {
         if (a == "--shot") o.shot = next, i++;
         else if (a == "--place") {
             for (which = 0; which < MANY && std::string(next) != PLACES[which].name;) which++;
-            if (which == MANY) throw std::runtime_error("--place: farm or tavern");
+            if (which == MANY) throw std::runtime_error("--place: farm, tavern or cabin");
             chosen = true, i++;
         } else if (a == "--size") std::sscanf(next, "%d,%d", &o.w, &o.h), i++;
         else if (a == "--at") {
@@ -397,7 +406,7 @@ int run(int argc, char** argv) {
     if (!o.shot.empty()) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
     if (!SDL_Init(o.walk ? 0 : o.shot.empty() ? SDL_INIT_VIDEO | SDL_INIT_GAMEPAD : SDL_INIT_VIDEO)) throw std::runtime_error(SDL_GetError());
 
-    if (char* p = SDL_GetPrefPath("DragonLore-Port", "lore3d")) o.keep = p, SDL_free(p);
+    if (const char* p = SDL_GetBasePath()) o.keep = p;
     dl::Resources res;
     std::unique_ptr<SDL_Window, void (*)(SDL_Window*)> window(nullptr, SDL_DestroyWindow);
     std::unique_ptr<Gpu> gpu;   // (it goes before its window)
@@ -412,7 +421,10 @@ int run(int argc, char** argv) {
             if (!window) throw std::runtime_error(SDL_GetError());
         }
     }
-    while (which >= 0) which = visit(which, o, res, window, gpu), o.at.clear();
+    while (which >= 0) {
+        std::vector<std::array<float, 4>> arrive;
+        which = visit(which, o, arrive, res, window, gpu), o.at = arrive;
+    }
     gpu.reset();
     return which == -2 ? 1 : 0;
 }

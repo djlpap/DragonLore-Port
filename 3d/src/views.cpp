@@ -12,9 +12,9 @@ Views::Views(const dl::Resources& res, const std::string& place, const Room& roo
     for (size_t i = 0; i < here_.nodeCount() && i < nav.size(); i++) {
         if (!i || nav[i].x != nav[i - 1].x || nav[i].z != nav[i - 1].z) spot++;
         const V3 at = spot < int(room.spots.size()) ? room.spots[size_t(spot)] : V3{float(nav[i].x), 0, float(nav[i].z)};
-        if ((!room.spots.empty() && spot >= int(room.spots.size())) || (room.other && room.other(at))) continue;
+        if ((!room.spots.empty() && spot >= int(room.spots.size())) || (room.uses && !room.uses(at, nav[i].facing & 7))) continue;
         Shot s;
-        s.camera.eye = at, s.camera.facing = nav[i].facing & 7, s.camera.lens = room.lens, s.number = int(i) + 1;
+        s.camera.eye = at, s.camera.facing = nav[i].facing & 7, s.camera.lens = room.lens, s.number = int(i) + 1, s.aside = room.uses && room.uses(at, nav[i].facing & 7) == 2;
         shots.push_back(std::move(s));
     }
 }

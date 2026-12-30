@@ -9,7 +9,6 @@ constexpr float WEST = -545, EAST = 1010, FRONT = -1165, REAR = -1970, RIDGE = -
 constexpr float X0 = -3700, X1 = 4000, Z0 = -3150, Z1 = 1050, OUT = 9000;               // the ground near by; how far off the mountains stand
 const V3 MIDDLE{200, 0, -1100};
 
-using Flat = std::array<float, 2>;
 // The pond's shore, and the posts of the fence from the gate round to it again.
 const std::vector<Flat> SHORE = {{1150, -850}, {1200, -600}, {1330, -300}, {1550, -20}, {1900, 10}, {2250, -60}, {2550, -300}, {2800, -500}, {3000, -780}, {3100, -1100},
                                  {3000, -1400}, {2700, -1500}, {2600, -1400}, {2600, -1200}, {2550, -1050}, {2300, -960}, {1900, -1000}, {1650, -1130}, {1400, -1080}, {1200, -950}};
@@ -54,10 +53,6 @@ float rise(float x, float z) {
 }
 
 struct Farm : Maker {
-    uint32_t dice = 4711;
-    float shade = 1;      // of what is made next
-    float roll() { dice = dice * 1664525u + 1013904223u; return float(dice >> 8) / 16777216.f; }
-    float roll(float a, float b) { return a + (b - a) * roll(); }
     std::vector<Flat> shore = smooth(SHORE, 8);
     int bark = 0, fine = 0, plank = 0, blade = 0, straw = 0, logEnd = 0, logSide = 0, rock = 0;
 
@@ -67,95 +62,6 @@ struct Farm : Maker {
         return GROUND + rise(x, z) * flat * (1 - std::min(1.f, dip * 4)) - 45 * dip * dip * (3 - 2 * dip);
     }
 
-    // A piece of a view for others to be made of, w x h units, its corners from the top left round.
-    int piece(const std::string& name, int view, std::array<float, 8> quad, float w, float h, float detail) {
-        Patch& p = add(name, detail);
-        p.from = view, p.w = w, p.h = h;
-        std::copy(quad.begin(), quad.end(), p.quad);
-        return int(r.patches.size()) - 1;
-    }
-    Patch& of(int which, const std::string& name, Material m) {
-        Patch& p = add(name, 1);
-        p.like = which, p.material = m;
-        return p;
-    }
-    // To and fro over the piece, so that no seam shows.
-    static float fold(float a, float w) { a = std::fmod(std::fabs(a), 2 * w); return a < w ? a : 2 * w - a; }
-
-    // A bar from a to b: `wide` across along s, `thick` the other way, its long edges rounded, its ends cut straight. Rough: how uneven.
-    void bar(Patch& p, V3 a, V3 b, V3 s, float wide, float thick, float rough = 0, float round = 0.25f) {
-        const Patch& q = r.patches[size_t(p.like)];
-        const V3 d = unit(b - a);
-        s = unit(s - d * dot(s, d));
-        const V3 o = cross(d, s);
-        const float L = length(b - a), from = roll(0, q.w), step = std::max(8.f, q.w / 5), shift = roll(0, q.h);
-        const int n = std::max(1, int(std::ceil(L / step)));
-        const float e = std::min(wide, thick) * round;
-        std::vector<Flat> c;   // its cut, clockwise
-        for (int k = 0; k < 4; k++) {
-            const float sx = k == 0 || k == 3 ? 1.f : -1.f, sy = k < 2 ? 1.f : -1.f, t0 = float(k) * PI / 2;
-            for (int i = 0; i <= 3; i++) {
-                const float t = t0 + PI / 2 * float(i) / 3;
-                c.push_back({sx * (wide / 2 - e) + e * std::cos(t), sy * (thick / 2 - e) + e * std::sin(t)});
-            }
-        }
-        const uint32_t base = uint32_t(p.v.size()), m = uint32_t(c.size()) + 1;
-        const float own = shade * roll(0.82f, 1.12f), w1 = roll(0, 6), w2 = roll(0, 6);
-        for (int j = 0; j <= n; j++) {
-            const float t = L * float(j) / float(n), g = 1 + rough * (std::sin(t * 0.05f + w1) + 0.6f * std::sin(t * 0.13f + w2));
-            const V3 at = a + d * t + s * (rough * wide * 0.7f * std::sin(t * 0.021f + w2));
-            float along = 0;
-            for (uint32_t i = 0; i < m; i++) {
-                const Flat f = c[i % c.size()], was = c[(i + c.size() - 1) % c.size()], next = c[(i + 1) % c.size()];
-                if (i) along += std::hypot(f[0] - was[0], f[1] - was[1]);
-                const V3 way = s * (next[1] - was[1]) - o * (next[0] - was[0]);
-                p.v.push_back({at + s * (f[0] * g) + o * (f[1] * g), unit(way), fold(from + t, q.w), fold(shift + along, q.h), 0, own});
-                if (j && i) { const uint32_t k = base + uint32_t(j) * m + i; p.tri.insert(p.tri.end(), {k - m - 1, k - m, k, k - m - 1, k, k - 1}); }
-            }
-        }
-        for (int end = 0; end < 2; end++) {
-            const uint32_t k = uint32_t(p.v.size()), ring = base + (end ? uint32_t(n) * m : 0);
-            const float u0 = roll(0, q.w * 0.6f), v0 = roll(0, q.h * 0.4f);
-            for (uint32_t i = 0; i + 1 < m; i++) {
-                const Flat f = c[i];
-                p.v.push_back({p.v[ring + i].p, d * (end ? 1.f : -1.f), std::min(q.w, u0 + (f[0] + wide / 2) * 0.4f), std::min(q.h, v0 + (f[1] + thick / 2) * 0.6f), 0, own * 0.9f});
-                if (i > 1) p.tri.insert(p.tri.end(), {k, k + i - 1, k + i});
-            }
-        }
-    }
-    // A round pole or a branch through points, each with its radius.
-    void pole(Patch& p, const std::vector<V3>& at, const std::vector<float>& rad, int sides, float sway0 = 0, float sway1 = 0, bool caps = false) {
-        const Patch& q = r.patches[size_t(p.like)];
-        const int folds = std::max(1, int(std::lround(rad[0] * PI / q.h)));   // (round it goes up and down the piece so often)
-        sides = std::max(sides, folds * 4) / (folds * 2) * (folds * 2);
-        const uint32_t base = uint32_t(p.v.size()), m = uint32_t(sides) + 1;
-        V3 s = std::fabs(unit(at[1] - at[0]).y) < 0.9f ? V3{0, 1, 0} : V3{1, 0, 0};
-        float down = roll(0, q.w);
-        const float own = shade * roll(0.88f, 1.08f);
-        for (size_t j = 0; j < at.size(); j++) {
-            if (j) down += length(at[j] - at[j - 1]);
-            const V3 d = unit(at[std::min(j + 1, at.size() - 1)] - at[j ? j - 1 : 0]);
-            s = unit(s - d * dot(s, d));
-            const V3 o = cross(d, s);
-            const float t = float(j) / float(at.size() - 1), sw = sway0 + (sway1 - sway0) * t;
-            for (uint32_t i = 0; i < m; i++) {
-                const float a = 2 * PI * float(i) / float(sides);
-                const V3 n = s * std::cos(a) + o * std::sin(a);
-                p.v.push_back({at[j] + n * rad[j], n, fold(down, q.w), fold(float(i) / float(sides) * 2 * float(folds) * q.h, q.h), sw, own});
-                if (j && i) { const uint32_t k = base + uint32_t(j) * m + i; p.tri.insert(p.tri.end(), {k - m - 1, k - m, k, k - m - 1, k, k - 1}); }
-            }
-        }
-        for (int end = 0; end < 2 && caps; end++) {
-            const size_t j = end ? at.size() - 1 : 0;
-            const V3 n = unit(at[j] - at[end ? j - 1 : 1]);
-            const uint32_t k = uint32_t(p.v.size()), ring = base + uint32_t(j) * m;
-            for (uint32_t i = 0; i + 1 < m; i++) {
-                const float a = 2 * PI * float(i) / float(sides);
-                p.v.push_back({p.v[ring + i].p, n, q.w * (0.5f + 0.3f * std::cos(a)), q.h * (0.5f + 0.4f * std::sin(a)), 0, own});
-                if (i > 1) p.tri.insert(p.tri.end(), {k, k + i - 1, k + i});
-            }
-        }
-    }
 
     // ---- trees
     void leaf(Patch& p, V3 at, V3 way, V3 up, float len, float wide, float sway) {
@@ -579,67 +485,18 @@ struct Farm : Maker {
         }
         Patch& along = of(plank, "shed beam", kBark);
         bar(along, {338, 38, -908}, {762, 38, -908}, {0, 1, 0}, 17, 15, 0.01f);
-        logs();
-        r.blocks.push_back({306, FRONT, 722, -1062, 0});
-    }
-
-    // Logs, their ends to the front, thick ones and thin ones: each laid where it comes to lie lowest.
-    void logs() {
         dice = 21, shade = 0.75f;
-        const float mid = 514, half = 205, z = -1066;
+        const float mid = 514, half = 205;
         auto top = [&](float x) { return GROUND + 104 * std::pow(std::max(0.f, 1 - std::pow(std::fabs(x - mid) / half, 2.2f)), 0.62f); };
-        struct Log { float x, y, r; };
-        std::vector<Log> had;
-        for (int fails = 0; fails < 60;) {
-            const float rad = roll() < 0.42f ? roll(9.5f, 13) : roll(4.2f, 7.5f);
-            Log best{0, 1e9f, rad};
-            for (int k = 0; k < 90; k++) {
-                const float x = mid + roll(-half, half);
-                float y = GROUND + rad;
-                for (const Log& l : had) {
-                    const float need = l.r + rad + 1.3f, dx = std::fabs(l.x - x);
-                    if (dx < need) y = std::max(y, l.y + std::sqrt(need * need - dx * dx));
-                }
-                if (y + rad * 0.6f < top(x) && y < best.y) best = {x, y, rad};
-            }
-            if (best.y > 1e8f) { fails++; continue; }
-            had.push_back(best);
-        }
-        Patch& side = of(logSide, "log", kBark);
-        std::vector<size_t> at;   // where each begins in the patch
-        for (const Log& l : had) {
-            at.push_back(side.v.size());
-            const float out = roll(-6, 4), a = roll(-2, 2), own = shade;
-            pole(side, {{l.x, l.y, z + out}, {l.x + a * 0.4f, l.y, z - 34}, {l.x + a, l.y, FRONT + 2}}, {l.r, l.r, l.r}, 14);
-            shade = own;
-        }
-        Patch& ends = of(logEnd, "log end", kBark);
-        const Patch& q = r.patches[size_t(logEnd)];
-        at.push_back(side.v.size());
-        for (size_t n = 0; n + 1 < at.size(); n++) {   // on the first ring of each
-            const uint32_t ring = uint32_t(at[n]), k = uint32_t(ends.v.size()), m = uint32_t(at[n + 1] - at[n]) / 3 - 1;
-            const float turn = roll(0, 2 * PI), own = shade * roll(0.75f, 1.35f), much = roll(0.40f, 0.48f);
-            const V3 c = side.v[ring].p * 0.5f + side.v[ring + m / 2].p * 0.5f;
-            ends.v.push_back({c + V3{0, 0, 0.8f}, {0, 0, 1}, q.w / 2, q.h / 2, 0, own});
-            for (uint32_t i = 0; i <= m; i++) {
-                const float t = 2 * PI * float(i) / float(m) + turn;
-                ends.v.push_back({side.v[ring + i % m].p, unit(V3{0, 0, 1} + unit(side.v[ring + i % m].p - c) * 0.25f), q.w * (0.5f + much * std::cos(t)), q.h * (0.5f + much * std::sin(t)), 0, own});
-                if (i) ends.tri.insert(ends.tri.end(), {k, k + i, k + i + 1});
-            }
-        }
-        // The dark between them.
-        Patch& dark = of(logSide, "log dark", kBark);
-        std::vector<Flat> line;
-        for (int i = 0; i <= 24; i++) { const float x = mid - half + 8 + (2 * half - 16) * float(i) / 24; line.push_back({x, std::max(GROUND, top(x) - 14)}); }
-        for (const Flat& p : line) dark.v.push_back({{p[0], p[1], z - 16}, {0, 0, 1}, 1, 1, 0, 0.06f}), dark.v.push_back({{p[0], GROUND - 4, z - 16}, {0, 0, 1}, 1, 1, 0, 0.06f});
-        for (uint32_t i = 2; i < dark.v.size(); i += 2) dark.tri.insert(dark.tri.end(), {i - 2, i, i + 1, i - 2, i + 1, i - 1});
-        // Two that lie across, on top.
-        for (const V3& c : {V3{470, 0, -1112}, V3{560, 0, -1118}}) {
+        pile(mid - half, mid + half, GROUND, top, -1066, FRONT + 2, {9.5f, 13}, {4.2f, 7.5f}, 0.42f, logSide, logEnd, kBark);
+        for (const V3& c : {V3{470, 0, -1112}, V3{560, 0, -1118}}) {   // two that lie across, on top
             const float y = top(c.x) + 6;
             Patch& p = of(logSide, "log across", kBark);
             pole(p, {{c.x - 46, y, c.z}, {c.x, y + 1, c.z + 2}, {c.x + 44, y, c.z + 3}}, {9.5f, 10, 9.5f}, 14, 0, 0, true);
         }
+        r.blocks.push_back({306, FRONT, 722, -1062, 0});
     }
+
 
     // ---- the cart by the gate: two wheels, a floor of boards, two sides that lean out, and shafts tied together at their end
     void cart() {
@@ -734,7 +591,8 @@ Room farm() {
     Room& r = m.r;
     r.x0 = -3000, r.x1 = 3250, r.z0 = -2600, r.z1 = 380, r.floor = GROUND;
     r.lens = {235.75f, 282.9f, 160, 93, 0.65f * PI / 180};
-    r.other = [](V3 p) { return p.x > -100 && p.x < 600 && p.z < -1300 && p.z > -1800; };   // (in the house)
+    r.uses = [](V3 p, int) { return p.x > -100 && p.x < 600 && p.z < -1300 && p.z > -1800 ? 0 : 1; };   // (not those in the house: cabin.cpp)
+    r.doors = {{-46, FRONT, 86, FRONT + 60, {0, 0, -1}, "cabin", FRONT - 95}};
     r.outdoors = true, r.eye = 136.3f, r.high = 640;
     r.start = {110, 0, 215}, r.startYaw = 181, r.startPitch = 2;
     r.round = {{110, 0, 215}, {30, 0, -1100}, {-300, 0, -1080}, {-700, 0, -1300}, {-700, 0, -2100}, {300, 0, -2150}, {1300, 0, -2100}, {2350, 0, -1900}, {2300, 0, -1300}, {1500, 0, -1500},

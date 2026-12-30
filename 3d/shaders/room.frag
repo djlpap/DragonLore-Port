@@ -20,6 +20,7 @@ vec3 Lights(vec3 n, vec3 flat_, vec3 v, float gloss, bool shadows) {
         if (k <= 0.0) continue;
         d /= far;
         float fall = k * k / (1.0 + far * far * (i == int(walls.w) - 1 ? 0.000012 : 0.0006));   // (the fire is large, and carries far)
+        if (i == int(walls.w) - 1) fall *= mix(0.30, 1.0, smoothstep(40.0, 190.0, far));      // (nor does it blind close by)
         float shine = pow(max(dot(n, normalize(d + v)), 0.0), 40.0) * gloss;
         float open = 1.0;
         if (shadows && fall > 0.0004) open = mix(1.0, dot(flat_, d) > -0.05 ? Lamp(i, at, flat_, turn) : 0.0, glow[0].w);
@@ -49,6 +50,7 @@ void main() {
         return;
     }
     vec3 c = t.rgb;                          // (already linear)
+    if (material == 7) c *= length(normal);  // (made of a piece of a picture: some darker than others)
     float about = pow(t.a, 2.2);             // the light painted there, to be taken off: what is left is the thing's own colour
     vec3 own = clamp(c / (about + 0.007), 0.0, 1.8) * 0.36;
     own = mix(vec3(0.10, 0.075, 0.055), own, smoothstep(0.0, 0.0011, about));   // (pitch black: there is no telling its colour)
