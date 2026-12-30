@@ -123,7 +123,7 @@ class Hnm4:
     def frames(self):
         """Yields (palette dict, 320x200 indexed bytes) per frame."""
         d, w, h = self.d, self.w, self.h
-        bufs = [bytearray(w * h), bytearray(w * h)]
+        bufs = [bytearray(w * h + 2 * w) for _ in range(2)]    # (ANIMA05 writes just past the end)
         pal = {}
         p = 64; n = 0
         linear = False
@@ -159,4 +159,4 @@ class Hnm4:
                     break
                 q += cs
             p = end
-            yield dict(pal), (bytes(cur) if linear else deinterleave(cur, w, h))
+            yield dict(pal), (bytes(cur[:w * h]) if linear else deinterleave(cur, w, h))

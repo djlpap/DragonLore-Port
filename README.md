@@ -12,6 +12,7 @@ CD archives `DRAGON1` / `DRAGON2`, or loose files extracted from them.
 |---|---|
 | [`FORMATS.md`](FORMATS.md) | The game's file formats, with code addresses in `TALES.EXE` |
 | [`port/`](port/README.md) | C++/SDL2 port: file access, all decoders, and the `dlview` data viewer |
+| [`x16/`](x16/README.md) | The game for the Commander X16 (2 MB), and the converter that makes its files from your copy of the game |
 | `tools/` | Python reference decoders and research tools |
 | `tools/verify/` | Checks: the original decompressor run under an emulator, and C++-vs-Python output hashes |
 
@@ -68,6 +69,7 @@ CD archives `DRAGON1` / `DRAGON2`, or loose files extracted from them.
   drawn as you explore.
 - `dragonlore`, the game itself: it starts like the original (intro, main menu) and finds the
   CD archives on its own.
+- The whole game on the Commander X16, an 8-bit computer: see [`x16/`](x16/README.md).
 - `dlview`, which plays videos, lets you walk around a location, and browses sprites and sounds.
 
 ## How the decoders are checked

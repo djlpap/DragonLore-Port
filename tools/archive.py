@@ -17,7 +17,7 @@ import fnmatch, os, struct, sys
 
 class Archive:
     def __init__(self, path):
-        self.f = open(path, 'rb')
+        self.f = path if hasattr(path, 'read') else open(path, 'rb')   # a path or an open file
         head = self.f.read(0x10000)
         n = struct.unpack_from('<H', head, 0)[0]
         self.entries = {}   # name -> (offset, size, flag); last one wins, as in the game
