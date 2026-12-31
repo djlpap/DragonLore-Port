@@ -65,6 +65,9 @@ constexpr float PRESSED = 103, TRAP_X = 601, TRAP_Z = -437;       // the plate t
 // The hall under them, larger by K: the hatch over its landing, how high that and the ceiling are.
 namespace hall { constexpr float K = 2.02f, MID = 105.75f, HATCH = 268, LANDING = 22.5f, UP = 157.5f; }
 
+// The tomb behind its oak door, larger by K: its floor; the coffin's middle, and the ruby on it.
+namespace vault { constexpr float K = 1.3266f, DOWN = -99.5f, MID = 103.7f, COFFIN = -1221, RUBY_X = 76.5f, RUBY_Y = -10.3f, RUBY_Z = -1224; }
+
 struct Candle { V3 flame; float size; V3 out{}; };          // where the flame is; more than 1: a torch's, so many times as large, and its light comes from so far beside it (it isn't to burn a hole into its wall)
 struct Lamp { V3 at, colour; float reach; };      // a light that nobody sees where it comes from: it stands quite still
 struct Veil { V3 at; float wide, high; bool tree = false; };   // a plant the views have before things: an egg-shaped space
@@ -156,4 +159,5 @@ Room pasture();  // the meadow east of it, where the bone lies: PAT1.KFG
 Room chamber();  // the burial chamber under one of the mounds there: CAT1.KFG
 Room catacombs();   // under the other: CAT2.KFG
 Room passage();  // the hall under their trapdoor: TRAP.KFG
+Room dragontomb();   // the Dragon Knight's tomb, behind that hall's oak door: TOMB.KFG
 Room stones();   // the standing stones, west along the road: DOL1.KFG and DOL2.KFG
