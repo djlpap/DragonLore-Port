@@ -194,26 +194,25 @@ struct Passage : Tomb {
         }
     }
 
-    // ---- the hatch over the landing, and the ladder to it: no view shows how one gets down here
-    void ladder() {
-        const float w = 27;
-        shade = 0.75f;
+    // ---- the hatch over the landing: a hole that one drops through, and leaps back up to (the films TRAPCUT2 and TRAPCUT)
+    void hatch() {
+        constexpr float w = 27, HIGH = 26;
         for (float s : {-1.f, 1.f}) {
+            shade = 0.75f;
             bar(of(oak, "hatch frame", kBark), at(MID + s * (w + 2), UP + 1, HATCH - w - 5), at(MID + s * (w + 2), UP + 1, HATCH + w + 5), {1, 0, 0}, 5 * K, 5 * K, 0.03f);
             bar(of(oak, "hatch frame", kBark), at(MID - w, UP + 1, HATCH + s * (w + 2)), at(MID + w, UP + 1, HATCH + s * (w + 2)), {0, 0, 1}, 5 * K, 5 * K, 0.03f);
         }
-        for (int k = 0; k < 5; k++) {
-            const float x = MID + (float(k) - 2) * w * 0.4f;
-            shade = 0.8f, whole = true;
-            bar(of(oak, "hatch board", kBark), at(x, UP + 2.2f, HATCH - w - 1), at(x, UP + 2.2f, HATCH + w + 1), {1, 0, 0}, w * 0.4f * K - 0.8f, 3);
+        // The shaft: stone, and soon too dark to see.
+        for (int side = 0; side < 4; side++) {
+            const float c = side % 2 ? 0.f : side ? -1.f : 1.f, e = side % 2 ? side == 1 ? 1.f : -1.f : 0.f;
+            slab("hatch shaft", 16, 12, [&](int i, int j) {
+                const float a = (float(i) / 8 - 1) * (w + 2), up = HIGH * float(j) / 12;
+                return at(MID + c * (w + 1.5f) + e * a, UP + 1 + up, HATCH + e * (w + 1.5f) - c * a);
+            }, at(MID + c * 400, UP + 15, HATCH + e * 400));
+            for (Vertex& v : r.patches.back().v) { const float up = (v.p.y / K - UP - 1) / HIGH; v.shade = 0.55f * (1 - up) * (1 - up); }
         }
-        const V3 foot = at(MID, LANDING - 0.3f, 279), head = at(MID, UP + 1, 291);
-        for (float s : {-1.f, 1.f}) bar(of(oak, "ladder", kBark), foot + V3{s * 12 * K, 0, 0}, head + V3{s * 12 * K, 0, 0}, {1, 0, 0}, 3 * K, 4 * K, 0.03f);
-        for (int k = 0; k < 10; k++) {
-            const V3 c = mix(foot, head, (float(k) + 0.8f) / 10.4f);
-            bar(of(oak, "rung", kBark), c - V3{12 * K, 0, 0}, c + V3{12 * K, 0, 0}, {0, 0, 1}, 3.4f * K, 2.2f * K, 0.03f);
-        }
-        r.blocks.push_back({(MID - 14) * K, 277 * K, (MID + 14) * K, (BACK + 1) * K, 0});
+        slab("hatch dark", 4, 4, [&](int i, int j) { return at(MID + (float(i) / 2 - 1) * (w + 2), UP + 1 + HIGH, HATCH + (float(j) / 2 - 1) * (w + 2)); }, at(MID, UP + 400, HATCH));
+        for (Vertex& v : r.patches.back().v) v.shade = 0;
     }
 };
 }
@@ -269,6 +268,6 @@ Room passage() {
     m.stairs();
     m.door();
     m.torches();
-    m.ladder();
+    m.hatch();
     return std::move(m.r);
 }

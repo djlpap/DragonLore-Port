@@ -15,6 +15,7 @@ struct Look {                      // the camera, and what is on
     float bright = 1.5f;
     double seconds = 0;
     float compare = 0;             // how much of the original picture is laid over it
+    float dark = 0, hurt = 0;      // how far it has got dark; how red its edges are
 };
 
 struct Pose { V3 x{1, 0, 0}, y{0, 1, 0}, z{0, 0, 1}, at; };       // a point p goes to at + x p.x + y p.y + z p.z
@@ -25,16 +26,19 @@ public:
     Gpu(SDL_Window* window, const Room& room, const Atlas& atlas);
     ~Gpu();
     // The farmer, the dog or the skeleton, to be drawn wherever his points are now; none: he isn't there. places must stay.
-    // second: one that may be there with him, the cow.
-    void figure(const std::vector<Farmer::Place>& places, const std::vector<uint32_t>& tri, const Atlas& atlas, bool second = false);
-    void stand(const std::vector<Farmer::Point>& points, V3 at, float yaw = 0, bool second = false);
+    // who: which of those that may be there at once: he, the cow, one's own arm and what it holds (its points are as one sees them:
+    // to the right, up, ahead; nothing is ever before it), or what lies about out of doors (once it stands, it keeps lying there).
+    enum Who { HE, COW, HAND, LYING, FIGURES };
+    void figure(const std::vector<Farmer::Place>& places, const std::vector<uint32_t>& tri, const Atlas& atlas, Who who = HE);
+    void stand(const std::vector<Farmer::Point>& points, V3 at, float yaw = 0, Who who = HE);
     void mouth(const Farmer::Mouth& m, int n);             // the farmer's: the n-th
     void caption(const SDL_Surface* s);                    // drawn in the middle, at the bottom; null: none
     void original(const Picture& p);                       // the picture `compare` shows
     // Indoors: one of the room's moving parts (Patch::part): whether it is there, and where it has moved from where the model has it.
     static Pose turned(V3 about, V3 axis, float angle, V3 moved = {});
     void part(int n, bool there, const Pose& pose = {});
-    void things(bool there);                               // whether what can be taken along lies there
+    void things(int n, bool there);                        // whether the n-th of what can be taken along lies there
+    void bars(const SDL_Surface* s);                       // drawn in the middle, at the top; null: none
     void carry(const SDL_Surface* s);                      // drawn at the bottom right; null: none
     void text(const SDL_Surface* s);                       // drawn at the bottom left; null: none
     void draw(const Look& look);                           // to the window

@@ -97,6 +97,21 @@ public:
     bool scripted() const { return !world_.objects.empty() && world_.doorScript(DEEP, 1) && world_.doorScript(DEEP, 2) && world_.doorScript(DEEP, 3); }
     std::unique_ptr<Growls> growls(int location) const;       // of whoever is there
     bool talking() const { return !lines_.empty(); }
+    // Fighting, by the game's own rules and dice (combat.h). The weapon in one's hand, by its number; 0: none.
+    int weapon() const { return world_.weapon; }
+    int another();                           // of the weapons one has, the next into the hand; after the last: none. Returns which
+    bool wears(int n) const { return world_.equipObject[1] == n || world_.equipObject[4] == n; }
+    int put(int n);                          // takes what lies there, or somebody had: a weapon into the hand, shield and armour on; 1: it is worn or in the hand now
+    int strike(int location, bool open);     // one's blow at whoever is there; open: he can't parry it. What it does to him, 0: nothing
+    int struck(int location);                // his at you, the same; -1: it misses
+    float life() const { return world_.maxLife > 0 ? std::max(0.f, float(world_.life) / float(world_.maxLife)) : 0; }
+    float life(int location) const;          // his, of what he had when all began
+    void heal(int n) { world_.life = std::min(world_.life + n, world_.maxLife); }
+    void again(int location);                // you were beaten: you are whole again, and so is he
+    void slain(int location);                // the game's script for that
+    bool alive(int location) const { return life(location) > 0; }
+    // What somebody who is dead still has with him.
+    std::vector<int> carried(int location) const;
 
     void step(double seconds, float gain);    // gain: how loud he is from here
     // While somebody talks: the words, the picture of the talking head for now (-1: as before), how loud it is (0 to 1), and whether the lips are closed.
@@ -109,6 +124,8 @@ public:
     SDL_Surface* write(const std::string& text, bool bright) const;
 
 private:
+    std::vector<uint8_t> whole_;             // everybody's life when all begins
+    void stowAway();
     static constexpr size_t COW = 1;     // (the scripts' global 2)
     void run(const std::vector<dl::Script>& scripts, int location, int number);
     struct Line { int who, line; };

@@ -261,6 +261,10 @@ std::vector<Farmer::Point> Farmer::posed(const Stance& st, float neck) const {
     const V3 held = k.one(L_HAND, k.rest[L_HAND] + V3{1.8f, -7, 0});
     spread(4, [&](size_t n) { for (size_t i = o.size() * n / 4; i < o.size() * (n + 1) / 4; i++) o[i] = k.both(rest_[i], bones_[i]); });
     for (size_t i = stick; i < o.size(); i++) o[i].p = mix(held, o[i].p, st.wood);
+    if (st.bare > 0) {
+        const V3 grip = k.one(R_HAND, k.rest[R_HAND] + V3{-1.5f, -8, 0});
+        for (size_t i = size_t(parts_[parts_.size() - 2].first); i < stick; i++) o[i].p = mix(o[i].p, grip, st.bare);
+    }
     if (st.brow != 0)
         for (const auto& [i, much] : brows_) {
             const float x = (rest_[i].p.x - resting(HEAD).x - SKULL_X) / 6;       // (down: towards the nose; up: the outer ends more)
@@ -813,7 +817,7 @@ void Farmer::paint(const Film& film) {
 Stance blend(const Stance& a, const Stance& b, float k) {
     Stance s;
     for (int i = 0; i < BONES; i++) s.turn[i] = mix(a.turn[i], b.turn[i], k);
-    s.at = mix(a.at, b.at, k), s.swingX = a.swingX + (b.swingX - a.swingX) * k, s.swingZ = a.swingZ + (b.swingZ - a.swingZ) * k, s.wood = a.wood + (b.wood - a.wood) * k, s.jaw = a.jaw + (b.jaw - a.jaw) * k, s.brow = a.brow + (b.brow - a.brow) * k, s.sink = a.sink + (b.sink - a.sink) * k;
+    s.at = mix(a.at, b.at, k), s.swingX = a.swingX + (b.swingX - a.swingX) * k, s.swingZ = a.swingZ + (b.swingZ - a.swingZ) * k, s.wood = a.wood + (b.wood - a.wood) * k, s.jaw = a.jaw + (b.jaw - a.jaw) * k, s.brow = a.brow + (b.brow - a.brow) * k, s.sink = a.sink + (b.sink - a.sink) * k, s.bare = a.bare + (b.bare - a.bare) * k;
     return s;
 }
 
@@ -976,9 +980,29 @@ Farmer::Mouth Farmer::mouth() const {
 
 // ---------------------------------------------------------------- what he does
 
-void Life::step(float dt, V3 you) {
+void Life::step(float dt, V3 you, const std::function<void(V3&)>& solid) {
     const V3 d{you.x - at.x, 0, you.z - at.z};
     const float far = length(d);
+    fight_ += std::clamp((angry_ || dead_ ? 1.f : 0.f) - fight_, -2.5f * dt, 2.5f * dt);
+    if (dead_) { down_ = std::min(1.f, down_ + dt / 0.95f), going_ = turning_ = 0, duel.step(dt, false); return; }
+    if (angry_) {
+        clock_ += dt, talk_ *= std::exp(-dt * 6);
+        const float off = std::remainder(std::atan2(d.x, d.z) - yaw, 2 * PI), ease = 1 - std::exp(-dt * 5);
+        auto go = [&](float& v, float to, float speed) { v += std::clamp(to - v, -speed * dt, speed * dt); };
+        const bool on = far > (going_ > 0.05f ? 140.f : 175.f) && !duel.strikes() && !duel.hurt();
+        go(turning_, std::fabs(off) > (turning_ > 0.05f ? 0.04f : 0.3f) || on ? 1.f : 0.f, 4);
+        yaw += std::clamp(off, -2.4f * dt, 2.4f * dt) * turning_;
+        go(going_, on && std::fabs(off) < 0.7f ? 1.f : 0.f, 3);
+        constexpr float PACE = 1.15f;
+        phase_ += dt * PACE * std::max(going_, turning_ * std::min(1.f, std::fabs(off) * 2) * 0.6f), phase_ -= std::floor(phase_);
+        duel.step(dt, far < 200 && std::fabs(off) < 0.4f);
+        const V3 was = at;
+        at = at + V3{std::sin(yaw), 0, std::cos(yaw)} * (Farmer::stride() * PACE * going_ * dt);
+        if (duel.hurt() && far > 1) at = at - d * (120 * duel.reels() * dt / far);
+        if (solid) solid(at), at.y = was.y;
+        headYaw_ += (std::clamp(off, -0.8f, 0.8f) - headYaw_) * ease, headPitch_ -= headPitch_ * ease;
+        return;
+    }
     const bool near = far < 430;
     clock_ += dt;
     talk_ += ((talks ? 1.f : 0.f) - talk_) * (1 - std::exp(-dt * 4)), work_ += dt * (1 - talk_);
@@ -1023,8 +1047,30 @@ std::vector<Farmer::Point> Life::now(const Farmer& f, const std::function<float(
         s.turn[R_FORE] = s.turn[R_FORE] + V3{-0.22f * stress_ - 0.05f * std::sin(clock_ * 1.31f), 0, 0} * talk_;
         s.turn[L_FORE] = s.turn[L_FORE] + V3{0.12f - 0.08f * stress_, 0, 0} * talk_;
     }
-    s.jaw = 0.10f * jaw, s.brow = brow;
+    if (fight_ > 0) {            // the stick is gone, the knife up, the other arm before him
+        const float up = duel.lifted(), hit = duel.down(), f = fight_ * fight_ * (3 - 2 * fight_), reel = duel.reels();
+        const V3 arm = V3{-1.15f, 0.10f, -0.05f} + V3{-1.35f, -0.10f, 0.25f} * up + V3{0.05f, 0.55f, -0.10f} * hit, fore = V3{-1.15f, -0.15f, 0} + V3{-0.35f, 0, 0} * up + V3{0.85f, 0.05f, 0} * hit;
+        s.wood *= 1 - f;
+        s.turn[R_ARM] = mix(s.turn[R_ARM], arm, f), s.turn[R_FORE] = mix(s.turn[R_FORE], fore, f), s.turn[R_HAND] = mix(s.turn[R_HAND], V3{0.25f - 0.35f * hit, 0, 0}, f);
+        s.turn[L_ARM] = mix(s.turn[L_ARM], V3{-0.55f, 0.05f, -0.22f}, f), s.turn[L_FORE] = mix(s.turn[L_FORE], V3{-1.05f, 0.15f, 0.1f}, f), s.turn[L_HAND] = mix(s.turn[L_HAND], V3{}, f);
+        s.turn[TORSO] = s.turn[TORSO] + V3{0.10f - 0.12f * up + 0.24f * hit - 0.30f * reel, -0.18f * up + 0.32f * hit, 0} * f;
+        s.turn[HEAD] = s.turn[HEAD] + V3{-0.08f * hit - 0.15f * reel, 0.18f * up - 0.30f * hit, 0} * f;
+    }
+    if (down_ > 0) {             // he lies on his back
+        const float k = down_ * down_ * (3 - 2 * down_);
+        s.turn[R_ARM] = mix(s.turn[R_ARM], V3{-0.10f, 0, 0.75f}, k), s.turn[R_FORE] = mix(s.turn[R_FORE], V3{-0.25f, 0, 0.15f}, k), s.turn[R_HAND] = mix(s.turn[R_HAND], V3{}, k);
+        s.turn[L_ARM] = mix(s.turn[L_ARM], V3{-0.05f, 0, -0.55f}, k), s.turn[L_FORE] = mix(s.turn[L_FORE], V3{-0.35f, 0, -0.1f}, k);
+        s.turn[TORSO] = mix(s.turn[TORSO], V3{}, k), s.turn[HEAD] = mix(s.turn[HEAD], V3{-0.05f, 0.35f, 0}, k), s.turn[PELVIS] = mix(s.turn[PELVIS], V3{}, k);
+        s.turn[R_THIGH] = mix(s.turn[R_THIGH], V3{-0.10f - 0.5f * std::sin(k * PI), 0, 0.10f}, k), s.turn[L_THIGH] = mix(s.turn[L_THIGH], V3{-0.05f - 0.4f * std::sin(k * PI), 0, -0.10f}, k);
+        s.turn[R_SHIN] = mix(s.turn[R_SHIN], V3{0.12f + 0.8f * std::sin(k * PI), 0, 0}, k), s.turn[L_SHIN] = mix(s.turn[L_SHIN], V3{0.06f + 0.6f * std::sin(k * PI), 0, 0}, k);
+    }
+    s.bare = bare ? 1.f : 0.f;
+    s.jaw = 0.10f * jaw, s.brow = brow - 0.6f * fight_;
     std::vector<Farmer::Point> p = f.pose(s);
+    if (down_ > 0) {
+        const float a = 1.54f * down_ * down_, c = std::cos(a), k = std::sin(a);
+        for (auto& q : p) q.p = {q.p.x, q.p.y * c + q.p.z * k, q.p.z * c - q.p.y * k}, q.n = {q.n.x, q.n.y * c + q.n.z * k, q.n.z * c - q.n.y * k};
+    }
     float low = 1e9f;
     for (const auto& q : p) low = std::min(low, q.p.y);
     at.y = ground ? ground(at.x, at.z) : 0;

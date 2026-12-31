@@ -282,6 +282,57 @@ struct Cabin : Maker {
         pile(158, 364, FLOOR, top, -1238, FRONT - 2, {13, 18}, {6, 9.5f}, 0.5f, logSide, logEnd, kBark);
         r.blocks.push_back({166, -1240, 366, FRONT, 0});
     }
+
+    // A surface as the view shows it that the piece was cut from: at_ gives the place, and where that is on the piece.
+    void shown(int like, const std::string& name, int n, int m, const std::function<V3(float, float, Flat&)>& at_, V3 mid) {
+        Flat on;
+        sheet(name, n, m, [&](int i, int j) { return at_(float(i) / float(n), float(j) / float(m), on); }, mid, 1);
+        Patch& p = r.patches.back();
+        const Patch& q = r.patches[size_t(like)];
+        p.like = like, p.material = kBark, p.w = p.h = 0;
+        for (int j = 0; j <= m; j++)
+            for (int i = 0; i <= n; i++) {
+                at_(float(i) / float(n), float(j) / float(m), on);
+                Vertex& v = p.v[size_t(j * (n + 1) + i)];
+                v.u = std::clamp(on[0], 0.f, q.w), v.v = std::clamp(on[1], 0.f, q.h);
+            }
+    }
+    // The shield over the hearth, bent a little; its left and right edge at each of these rows of view 122.
+    void shield() {
+        const float ROWS[][3] = {{3, 154.5f, 232}, {12, 153.2f, 233.2f}, {22, 152.8f, 233.4f}, {34, 153.4f, 232.8f}, {42, 154.8f, 232}, {50, 156.8f, 230.4f}, {58, 159.6f, 227.4f}, {66, 163.4f, 223.2f}, {74, 168.4f, 218}, {82, 176.4f, 210}, {90, 186.6f, 200.6f}, {96, 193, 195}};
+        const int like = piece("shield piece", 122, {152, 2, 234, 2, 234, 97, 152, 97}, 99, 96, 7);
+        r.patches[size_t(like)].object = 1;
+        shown(like, "shield", 48, 64, [&](float a, float b, Flat& on) {
+            const float y = 3 + 93 * b;
+            size_t k = 0;
+            while (k + 2 < std::size(ROWS) && y > ROWS[k + 1][0]) k++;
+            const float t = (y - ROWS[k][0]) / (ROWS[k + 1][0] - ROWS[k][0]), l = ROWS[k][1] + (ROWS[k + 1][1] - ROWS[k][1]) * t, h = ROWS[k][2] + (ROWS[k + 1][2] - ROWS[k][2]) * t;
+            const float x = l + (h - l) * a, s = 2 * a - 1, top = 7 * s * s * (1 - b) * (1 - b), edge = std::min({a, 1 - a, b, 1 - b}) * 30;
+            on = {(x - 152) / 82 * 99, (y + top - 2) / 95 * 96};
+            return V3{457.6f + (x - 152) * 1.214f, 92 - (y + top - 2) * 1.011f, -1290.5f - (edge < 1 ? 2.4f * std::sqrt(edge * (2 - edge)) : 2.4f) - 9 * (1 - s * s) * std::sin(PI * (0.12f + 0.80f * b))};
+        }, {507, 45, -1200});
+    }
+    // The armour on the stand: leather for chest and shoulders, as view 123 has its left and right edge; behind as before.
+    void armour() {
+        const float ROWS[][3] = {{75.5f, 178, 211}, {77, 166, 218}, {80, 160, 222}, {85, 158.5f, 224}, {93, 160, 224.3f}, {101, 162, 223}, {105, 165.5f, 221.5f}, {109, 169.5f, 218}, {113, 172.6f, 213}, {121, 176.6f, 209.4f}, {129, 180.6f, 205.6f}, {137, 184, 203}, {140.5f, 186.5f, 200.5f}};
+        const int like = piece("armour piece", 123, {158, 74, 225, 74, 225, 141, 158, 141}, 100, 83, 7);
+        r.patches[size_t(like)].object = 4;
+        const V3 c{752, 0, -1368}, to = unit(V3{464, 0, -1580} - c), side{to.z, 0, -to.x};        // (side: to the right, as one looks at it from there)
+        shown(like, "leather armour", 96, 72, [&](float a, float b, Flat& on) {
+            const float y = 75.5f + 65 * b, t0 = 2 * PI * a;
+            size_t k = 0;
+            while (k + 2 < std::size(ROWS) && y > ROWS[k + 1][0]) k++;
+            float t = (y - ROWS[k][0]) / (ROWS[k + 1][0] - ROWS[k][0]);
+            t = std::clamp(t, 0.f, 1.f);
+            const float l = ROWS[k][1] + (ROWS[k + 1][1] - ROWS[k][1]) * t, h = ROWS[k][2] + (ROWS[k + 1][2] - ROWS[k][2]) * t;
+            const float mid = (l + h) / 2, half = (h - l) / 2, x = mid + half * std::cos(t0) * 0.985f, in = b < 0.06f ? std::sqrt(b / 0.06f * (2 - b / 0.06f)) : 1;
+            const float deep = half * 1.47f * (0.44f + 0.26f * b) * (0.35f + 0.65f * in) * (1 + 0.10f * std::sin(PI * b) * std::fabs(std::cos(t0 * 2)));       // (its chest is fuller on both sides)
+            const float d = std::sin(t0) * deep;
+            on = {(x - 158) / 67 * 100, (y - 74) / 67 * 83 + 0.5f};
+            const V3 s = side * ((x - 192) * -1.47f);
+            return c + s + to * (d + 2) + V3{0, 25 - (y - 73) * 1.25f, 0};
+        }, {752, 0, -1368});
+    }
 };
 }  // namespace
 
@@ -330,6 +381,9 @@ Room cabin() {
         m.stick("peg", peg + V3{0, -3.4f, 4}, peg + V3{0, -2.2f, -12}, {1, 0, 0}, 3.6f, 3.6f, 3, 1.4f);
         r.things = {{3, "rope", {-163, 0, front}}};
     }
+    m.shield();
+    m.armour();
+    r.things.push_back({1, "shield", {507, 0, -1292}}), r.things.push_back({4, "leather armour", {752, 0, -1368}});
     for (Patch& p : r.patches) if (p.from == 0) p.solid = true;
     return std::move(m.r);
 }

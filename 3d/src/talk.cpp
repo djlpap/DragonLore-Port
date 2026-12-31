@@ -1,4 +1,5 @@
 #include "talk.h"
+#include "combat.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -73,6 +74,7 @@ void Growls::step(double seconds, int anim, float gain, float rest, int frames) 
 Story::Story(const dl::Resources& res) : res_(res) {
     try { world_ = dl::World::load(res); } catch (const std::exception& e) { std::fprintf(stderr, "Nobody will talk: %s\n", e.what()), world_ = dl::World(); }
     if (!world_.objects.empty()) new_ = dl::SaveGame::newGame(res);
+    for (const dl::Bytes& m : world_.monsters) whole_.push_back(m.size() > 0x11 ? m[0x11] : uint8_t(0));
     for (dl::Bytes* b : {&new_.mon, &new_.arm, &new_.inv}) if (b->size() < 2) b->assign(2, 0);     // (a file that isn't here: a table with nothing in it)
     if (const auto b = res.tryLoad("FONT.SPR"))
         try { font_ = std::make_unique<dl::SpriteBank>(dl::Span(*b)); } catch (const std::exception&) {}
@@ -188,6 +190,71 @@ bool Story::roused() {
     const bool was = world_.requestAttack;
     world_.requestAttack = false;
     return was;
+}
+
+// ---------------------------------------------------------------- fighting
+
+float Story::life(int l) const {
+    return l < 1 || size_t(l) > whole_.size() || size_t(l) > world_.monsters.size() || !whole_[size_t(l - 1)] ? 0.f : float(world_.monsters[size_t(l - 1)][0x11]) / float(whole_[size_t(l - 1)]);
+}
+void Story::stowAway() {
+    if (world_.held) world_.stow();
+    if (world_.held) return;                 // (no room: it stays in the hand)
+    if (world_.weapon) world_.takeOff(0), world_.stow();
+}
+int Story::another() {
+    const int from = world_.weapon, most = int(world_.objects.size());
+    stowAway();
+    if (world_.held) return world_.weapon;
+    for (int n = from + 1; n <= most; n++)
+        if (world_.objectState(n) == 1 && size_t(n) <= world_.objectDetails.size() && world_.objectDetails[size_t(n - 1)][0x1c] == 8 && dl::rd16(&world_.objectDetails[size_t(n - 1)][0x1f]) > 0) {
+            world_.hold(n), world_.equipHeld();
+            break;
+        }
+    return world_.weapon;
+}
+int Story::put(int n) {
+    if (n < 1 || size_t(n) > world_.objects.size() || size_t(n) > world_.objectDetails.size()) return 0;
+    const dl::Bytes& d = world_.objectDetails[size_t(n - 1)];
+    const bool arms = d[0x1c] == 8;
+    if (arms) stowAway();
+    else if (world_.held) world_.stow();
+    if (world_.held) { const int was = world_.held; world_.held = 0, world_.hold(n), world_.stow(), world_.held = was; return 0; }
+    world_.hold(n);
+    if (arms) world_.equipHeld();
+    else for (int slot : {1, 4}) if (world_.held) world_.wear(slot);
+    if (!world_.held) return 1;
+    world_.stow();
+    return 0;
+}
+int Story::strike(int l, bool open) {
+    dl::Foe f = dl::Foe::of(world_, l);
+    if (f.life <= 0 || !world_.weapon || !(open || dl::playerHits(world_.rng, world_, f))) return 0;
+    const int d = dl::playerDamage(world_.rng, world_);
+    f.life -= d, f.store(world_, l);
+    return d;
+}
+int Story::struck(int l) {
+    const dl::Foe f = dl::Foe::of(world_, l);
+    if (f.life <= 0 || !dl::foeHits(world_.rng, world_, f)) return -1;
+    const int d = dl::foeDamage(world_.rng, world_, f, l);
+    world_.life = std::max(0, world_.life - d);
+    return d;
+}
+void Story::again(int l) {
+    world_.life = world_.maxLife;
+    if (l >= 1 && size_t(l) <= whole_.size() && size_t(l) <= world_.monsters.size()) world_.monsters[size_t(l - 1)][0x11] = whole_[size_t(l - 1)];
+}
+void Story::slain(int l) {
+    if (l < 1 || size_t(l) > world_.monsters.size() || world_.monsters[size_t(l - 1)].size() < 0x2b) return;
+    world_.monsters[size_t(l - 1)][0x11] = 0;
+    run(world_.deadScripts, l, dl::rd16(&world_.monsters[size_t(l - 1)][0x29]));
+}
+std::vector<int> Story::carried(int l) const {
+    std::vector<int> o;
+    if (l >= 1 && size_t(l) <= world_.monsters.size() && world_.monsters[size_t(l - 1)].size() >= 0x23)
+        for (int k = 0x1f; k < 0x23; k++) if (const int n = world_.monsters[size_t(l - 1)][size_t(k)]; n && (world_.objectState(n) == 4 || (world_.objectState(n) == 2 && !has(n) && world_.weapon != n && !wears(n)))) o.push_back(n);
+    return o;
 }
 
 std::unique_ptr<Growls> Story::growls(int location) const {

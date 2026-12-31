@@ -5,6 +5,7 @@
 // bones moved, measured from the pictures. His body is then hewn out of the outlines of all 136, and painted with them.
 #pragma once
 #include "bake.h"
+#include "duel.h"
 #include "resources.h"
 #include <functional>
 #include <memory>
@@ -13,8 +14,8 @@ constexpr int BONES = 16;
 // Every bone's turn about its joint (the axis, as long as the angle in radians), where the hips are, and how the kilt swings.
 // wood: whether he has the stick that he carves (0 to 1); jaw: how far his mouth is open;
     // brow: how far his brows are up (less than 0: down);
-    // sink: how far his shoulders hang.
-struct Stance { V3 turn[BONES]; V3 at; float swingX = 0, swingZ = 0, wood = 0, jaw = 0, brow = 0, sink = 0; };
+    // sink: how far his shoulders hang; bare: whether his knife is gone (0 to 1).
+struct Stance { V3 turn[BONES]; V3 at; float swingX = 0, swingZ = 0, wood = 0, jaw = 0, brow = 0, sink = 0, bare = 0; };
 Stance blend(const Stance& a, const Stance& b, float k);
 
 class Farmer {
@@ -66,7 +67,18 @@ public:
     V3 at;                                 // where he stands, y the ground
     float yaw = 0;                         // where he looks: 0 along z, more to the right
     Life(V3 home, float homeYaw, V3 other) : at(home), yaw(homeYaw), spots_{home, other}, yaws_{homeYaw, homeYaw} {}
-    void step(float dt, V3 you);
+    // solid: moves a place out of whatever stands there.
+    void step(float dt, V3 you, const std::function<void(V3&)>& solid = {});
+    // Whoever strikes him has him to fight; and he can be killed. fallen: as if that had been long ago; bare: his knife is gone.
+    Duel duel;
+    bool bare = false;
+    void rouse() { angry_ = !dead_; }
+    void calm() { angry_ = false; }
+    void fall() { dead_ = true, angry_ = false, talks = false; }
+    void fallen() { fall(), down_ = 1; }
+    bool fights() const { return angry_; }
+    bool dead() const { return dead_; }
+    bool walks() const { return going_ > 0.3f; }
     // While he talks: he stops his work and turns to you. How far his mouth is open, his brows and how loud he is now.
     bool talks = false;
     float jaw = 0, brow = 0, loud = 0;
@@ -77,5 +89,6 @@ private:
     V3 spots_[2];
     float yaws_[2];
     int to_ = 0;
-    float clock_ = 0, waited_ = 0, phase_ = 0, going_ = 0, turning_ = 0, headYaw_ = 0, headPitch_ = 0, talk_ = 0, work_ = 0, stress_ = 0;
+    float clock_ = 0, waited_ = 0, phase_ = 0, going_ = 0, turning_ = 0, headYaw_ = 0, headPitch_ = 0, talk_ = 0, work_ = 0, stress_ = 0, fight_ = 0, down_ = 0;
+    bool angry_ = false, dead_ = false;
 };

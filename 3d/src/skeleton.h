@@ -2,6 +2,7 @@
 // walking, from each of eight sides, fighting, and falling to pieces. Here he is made anew, bone by bone, after those pictures, and
 // each of the stuffs he is of gets its colours from them.
 #pragma once
+#include "duel.h"
 #include "farmer.h"
 #include "sheet.h"
 #include <array>
@@ -18,7 +19,7 @@ public:
     static std::unique_ptr<Skeleton> make(const dl::Resources& res);
 
     // walk: how much of a step, 0 (he stands) to 1; phase: of a double step; up: whether he has his axe up; strike: it comes down,
-    // 0 to 1; head: turned to the right and up; clock: seconds, for his swaying.
+    // 0 to 1 (less than 0: further back for it); head: turned to the right and up; clock: seconds, for his swaying.
     struct Stance { float walk = 0, phase = 0, up = 0, strike = 0, headYaw = 0, headPitch = 0, clock = 0; };
     static Frames frames(const Stance& s);        // x to his right, y up from the ground, z ahead
     static constexpr float STRIDE = 104;          // how far a double step takes him
@@ -35,11 +36,12 @@ private:
     friend struct Mason;
 };
 
-// What he does: he goes his round, stops when somebody comes near, and falls to pieces for good.
+// What he does: he goes his round, stops when somebody comes near, fights whoever has roused him, and falls to pieces for good.
 class Guard {
 public:
     V3 at;
     float yaw = 0;
+    Duel duel;
     Guard(std::vector<V3> round, int from);
     // you: whoever is there; sees: whether nothing is between them; solid: moves a place out of whatever stands there.
     void step(float dt, V3 you, bool sees, const std::function<void(V3&)>& solid);
@@ -49,6 +51,7 @@ public:
     void burst(V3 push);                          // something runs into him
     void lie(const Skeleton& s, float floor);     // as if that had been long ago
     bool dead() const { return dead_; }
+    bool fights() const { return !dead_ && angry_ > 0; }
     bool walks() const { return going_ > 0.3f; }
     bool snarls() const { return !dead_ && (angry_ > 0 || near_ > 0.5f) && close_; }
     std::vector<Skeleton::Point> now(const Skeleton& s, float floor, float dt);

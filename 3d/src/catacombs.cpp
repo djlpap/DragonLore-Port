@@ -183,18 +183,25 @@ struct Catacombs : Tomb {
             const float u = float(i) / 40, v = float(j) / 30, e = std::min({u, 1 - u, v, 1 - v}) * 60;
             return at(x0 + (x1 - x0) * u, DOWN + 1.6f - (e < 1 ? 1.5f * (1 - e) * (1 - e) : 0), z0 + (z1 - z0) * v);
         }, at(mid, -4000, z0), 2.6f);
-        made(p, kFlag).relief = 0.8f, p.dark = STONE;
-        // The dark round it, and its ring.
+        made(p, kFlag).relief = 0.8f, p.dark = STONE, p.part = LID;
+        // Under it: its thickness, and the dark. Then the dark round it, and its ring.
+        shade = 0.55f;
+        Patch& under = of(iron, "trapdoor slab", kBark);
+        under.part = LID;
+        bar(under, at(mid, DOWN - 1.6f, z0 + 0.8f), at(mid, DOWN - 1.6f, z1 - 0.8f), {1, 0, 0}, (x1 - x0 - 1.6f) * K, 6 * K);
+        shade = 0;
+        bar(of(iron, "trapdoor pit", kBark), at(mid, DOWN - 0.05f, z0 - 0.5f), at(mid, DOWN - 0.05f, z1 + 0.5f), {1, 0, 0}, (x1 - x0 + 1) * K, 0.5f * K);
         Patch& d = of(iron, "trapdoor rim", kBark);
         shade = 0.12f;
         for (const auto& [a, b] : {std::pair<V3, V3>{at(x0 - 1.4f, DOWN, z0 - 1), at(x1 + 1.4f, DOWN, z0 - 1)}, {at(x0 - 1.4f, DOWN, z1 + 1), at(x1 + 1.4f, DOWN, z1 + 1)}}) bar(d, a, b, {0, 0, 1}, 3.6f * K, 0.5f * K);
         for (float x : {x0 - 1.4f, x1 + 1.4f}) bar(d, at(x, DOWN, z0 - 2), at(x, DOWN, z1 + 2), {1, 0, 0}, 3.6f * K, 0.5f * K);
         shade = 0.4f;
         Patch& q = of(iron, "trapdoor ring", kBark);
+        q.part = LID;
         std::vector<V3> pts;
         for (int i = 0; i <= 40; i++) { const float a = 2 * PI * float(i) / 40; pts.push_back(at(601 + 7.5f * std::cos(a), DOWN + 2.6f + 0.6f * std::sin(a), -437 + 7.5f * std::sin(a))); }
         pole(q, pts, std::vector<float>(pts.size(), 0.75f * K), 12);
-        turned("trapdoor eye", at(601, DOWN + 1.4f, -430), {{0.1f, 4.2f}, {2.6f, 3.6f}, {4, 2}, {4.6f, 0}}, 20, 2.4f), r.patches.back().plain = {0.05f, 0.04f, 0.03f};
+        turned("trapdoor eye", at(601, DOWN + 1.4f, -430), {{0.1f, 4.2f}, {2.6f, 3.6f}, {4, 2}, {4.6f, 0}}, 20, 2.4f), r.patches.back().plain = {0.05f, 0.04f, 0.03f}, r.patches.back().part = LID;
     }
     void plate() {
         const float x0 = 93.7f, x1 = 112.6f, y0 = -11.4f, y1 = 5.6f;

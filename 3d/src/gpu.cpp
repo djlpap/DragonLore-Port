@@ -37,13 +37,13 @@ struct Gpu::Parts {
     SDL_GPUGraphicsPipeline *solid = nullptr, *glass = nullptr, *flame = nullptr, *small = nullptr, *last = nullptr, *over = nullptr, *lastShot = nullptr, *overShot = nullptr, *shadow = nullptr, *mirrored = nullptr, *mirroredFlame = nullptr, *grass = nullptr;
     SDL_GPUBuffer *points = nullptr, *corners = nullptr;
     Uint32 solids = 0, things = 0, glasses = 0, flames = 0;   // indices, one after the other; things: the last of the solids
-    bool thingsThere = true;
-    SDL_GPUTexture *paint = nullptr, *was = nullptr, *words = nullptr, *said = nullptr, *carried = nullptr;
-    int carriedW = 0, carriedH = 0, wasW = 0, wasH = 0, wordsW = 0, wordsH = 0, saidW = 0, saidH = 0;
+    std::vector<char> thingThere;                     // of the room's things, each
+    SDL_GPUTexture *paint = nullptr, *was = nullptr, *words = nullptr, *said = nullptr, *carried = nullptr, *barred = nullptr;
+    int carriedW = 0, carriedH = 0, wasW = 0, wasH = 0, wordsW = 0, wordsH = 0, saidW = 0, saidH = 0, barredW = 0, barredH = 0;
     SDL_GPUTexture *lamps = nullptr, *sunlit = nullptr;   // how far off things are for each light
     SDL_GPUSampler *fine = nullptr, *tiled = nullptr, *plain = nullptr, *nearer = nullptr, *point = nullptr;
-    struct Part { Uint32 first, count; V3 mid; float r; bool sun, thing = false; };
-    std::vector<Part> parts;                          // the patches among the indices; sun: it can stand in the sun's way
+    struct Part { Uint32 first, count; V3 mid; float r; bool sun; int thing = 0; };
+    std::vector<Part> parts;                          // the patches among the indices; sun: it can stand in the sun's way; thing: from 1
     // The parts of the room that move: their points as the model has them, which are sent anew when they do.
     struct Mover { Uint32 first = 0, count = 0, from = 0; std::vector<Point> rest; V3 mid; float r = 0; bool there = true; void measure(const std::vector<Point>& now); };
     std::vector<Mover> movers;
@@ -62,7 +62,7 @@ struct Gpu::Parts {
         std::vector<Point> now;
         V3 at;
         float yaw = 0;
-    } men[2];
+    } men[FIGURES];
     SDL_GPUTexture* manLit = nullptr;                 // their shadows, side by side
     Lens lens;
     bool outdoors = false, polished = false;          // polished: the floor mirrors
@@ -82,7 +82,7 @@ struct Gpu::Parts {
             if (m.paint) SDL_ReleaseGPUTexture(dev, m.paint);
         }
         for (auto* b : {points, corners}) if (b) SDL_ReleaseGPUBuffer(dev, b);
-        for (auto* t : {paint, was, words, said, carried, lamps, sunlit, manLit, lampsStill, sunStill}) if (t) SDL_ReleaseGPUTexture(dev, t);
+        for (auto* t : {paint, was, words, said, carried, barred, lamps, sunlit, manLit, lampsStill, sunStill}) if (t) SDL_ReleaseGPUTexture(dev, t);
         for (auto* s : {fine, tiled, plain, nearer, point}) if (s) SDL_ReleaseGPUSampler(dev, s);
         if (window) SDL_ReleaseWindowFromGPUDevice(dev, window);
         SDL_DestroyGPUDevice(dev);
@@ -221,7 +221,7 @@ struct Gpu::Parts {
         scene.glow[0][3] = l.shadows;
 
         const SDL_GPUBufferBinding v{points, 0}, x{corners, 0};
-        const bool someone = sendMen(cmd);
+        const bool someone = sendMen(cmd) || (outdoors && !men[LYING].now.empty()), armed = sendHand(cmd, l, r, u, f);
         const SDL_GPUTextureSamplerBinding day[6] = {{paint, fine}, {sunlit, nearer}, {sunlit, point}, {manLit, nearer}, {manLit, point}, {mirror, plain}};
         if (outdoors) {
             scene.window[1][1] = 0, scene.window[1][2] = 1 / float(tw), scene.window[1][3] = 1 / float(th);
@@ -247,7 +247,7 @@ struct Gpu::Parts {
                 SDL_BindGPUIndexBuffer(on, &x, SDL_GPU_INDEXELEMENTSIZE_32BIT);
                 const SDL_GPUTextureSamplerBinding none[6] = {day[0], day[1], day[2], day[3], day[4], {paint, plain}};   // (itself isn't there yet)
                 SDL_BindGPUFragmentSamplers(on, 0, none, 6);
-                SDL_DrawGPUIndexedPrimitives(on, solids - (thingsThere ? 0 : things), 1, 0, 0, 0);
+                drawSolids(on);
                 if (someone) drawMen(on, none[5]);
                 SDL_EndGPURenderPass(on);
             }
@@ -296,7 +296,7 @@ struct Gpu::Parts {
         SDL_BindGPUVertexBuffers(on, 0, &v, 1);
         SDL_BindGPUIndexBuffer(on, &x, SDL_GPU_INDEXELEMENTSIZE_32BIT);
         SDL_BindGPUFragmentSamplers(on, 0, s, many);
-        SDL_DrawGPUIndexedPrimitives(on, solids - (thingsThere ? 0 : things), 1, 0, 0, 0);
+        drawSolids(on);
         for (const Mover& m : movers) if (m.there && m.count) SDL_DrawGPUIndexedPrimitives(on, m.count, 1, m.first, 0, 0);
         if (someone) {
             if (outdoors) drawMen(on, day[5]);
@@ -323,6 +323,15 @@ struct Gpu::Parts {
             SDL_BindGPUGraphicsPipeline(on, flame);
             SDL_DrawGPUIndexedPrimitives(on, flames, 1, solids + glasses, 0, 0);
         }
+        if (armed) {             // over all else: it is near one's eye, and never in a wall
+            const SDL_GPUViewport front{0, 0, float(w), float(h), 0, 0.04f};
+            SDL_SetGPUViewport(on, &front);
+            SDL_BindGPUGraphicsPipeline(on, solid);
+            bindMan(on, men[HAND]);
+            const SDL_GPUTextureSamplerBinding own[6] = {{men[HAND].paint, fine}, s[1], s[2], s[3], s[4], s[5]};
+            SDL_BindGPUFragmentSamplers(on, 0, own, 6);
+            SDL_DrawGPUIndexedPrimitives(on, men[HAND].faces, 1, 0, 0, 0);
+        }
         SDL_EndGPURenderPass(on);
 
         const float whole[4] = {0, 0, 1, 1};
@@ -340,7 +349,7 @@ struct Gpu::Parts {
         SDL_GPUColorTargetInfo o{};
         o.texture = to, o.load_op = SDL_GPU_LOADOP_DONT_CARE, o.store_op = SDL_GPU_STOREOP_STORE;
         on = SDL_BeginGPURenderPass(cmd, &o, 1, nullptr);
-        const float how[4] = {l.fresh, 1 + (l.bright - 1) * l.fresh, float(std::fmod(l.seconds, 10.0)), 0};
+        const float how[4] = {l.fresh, 1 + (l.bright - 1) * l.fresh, float(std::fmod(l.seconds, 10.0)), l.dark > 0 ? -std::min(l.dark, 1.f) : std::min(l.hurt, 1.f)};
         lay(on, cmd, toShot ? lastShot : last, {flat, glow[0], glow[1], glow[2], glow[3]}, whole, how);
         if (was && l.compare > 0) {
             // As large as the view it was painted from is in this one.
@@ -359,6 +368,11 @@ struct Gpu::Parts {
             const float place[4] = {0.5f - float(saidW) * k / 2 / float(tw), 0.965f - float(saidH) * k / float(th), float(saidW) * k / float(tw), float(saidH) * k / float(th)}, much[4] = {1, 0, 0, 0};
             lay(on, cmd, toShot ? overShot : over, {said}, place, much);
         }
+        if (barred) {
+            const float k = float(th) / 280 / 2;
+            const float place[4] = {0.5f - float(barredW) * k / 2 / float(tw), 14 * k / float(th), float(barredW) * k / float(tw), float(barredH) * k / float(th)}, much[4] = {1, 0, 0, 0};
+            lay(on, cmd, toShot ? overShot : over, {barred}, place, much);
+        }
         if (carried) {
             const float k = float(th) / 280 / 2;
             const float place[4] = {1 - (float(carriedW) + 14) * k / float(tw), 1 - (float(carriedH) + 14) * k / float(th), float(carriedW) * k / float(tw), float(carriedH) * k / float(th)}, much[4] = {1, 0, 0, 0};
@@ -373,7 +387,7 @@ struct Gpu::Parts {
         bool any = false;
         // (scene.glsl's lamps and flames are of no use out of doors)
         float* const spot[2] = {scene.light[0], scene.glow[1]}, * const lit[2] = {scene.light[1], scene.glow[2]};
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < HAND; i++) {
             const Man& m = men[i];
             const bool there = m.places && !m.now.empty();
             const float at[4] = {m.at.x, m.at.y, m.at.z, there ? 1.f : 0.f};
@@ -383,7 +397,8 @@ struct Gpu::Parts {
         std::memcpy(scene.glow[3], way, 16);
         if (!any) return false;
         SDL_GPUCopyPass* pass = SDL_BeginGPUCopyPass(cmd);
-        for (const Man& m : men) {
+        for (int n = 0; n < HAND; n++) {
+            const Man& m = men[n];
             if (!m.places || m.now.empty()) continue;
             const Uint32 size = Uint32(m.now.size() * sizeof(Point));
             void* to = SDL_MapGPUTransferBuffer(dev, m.up, true);
@@ -400,7 +415,7 @@ struct Gpu::Parts {
         d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE, d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
         SDL_GPURenderPass* on = SDL_BeginGPURenderPass(cmd, nullptr, 0, &d);
         SDL_BindGPUGraphicsPipeline(on, shadow);
-        for (int n = 0; n < 2; n++) {                 // as the sun sees all, but larger, about each
+        for (int n = 0; n < HAND; n++) {                 // as the sun sees all, but larger, about each
             const Man& m = men[n];
             if (!m.places || m.now.empty()) continue;
             M4 all, near;
@@ -420,6 +435,24 @@ struct Gpu::Parts {
             SDL_DrawGPUIndexedPrimitives(on, m.faces, 1, 0, 0, 0);
         }
         SDL_EndGPURenderPass(on);
+        return true;
+    }
+    void drawSolids(SDL_GPURenderPass* on) {
+        SDL_DrawGPUIndexedPrimitives(on, solids - things, 1, 0, 0, 0);
+        for (const Part& p : parts) if (p.thing && thingThere[size_t(p.thing - 1)]) SDL_DrawGPUIndexedPrimitives(on, p.count, 1, p.first, 0, 0);
+    }
+    // One's own arm, from how one sees it to where that is.
+    bool sendHand(SDL_GPUCommandBuffer* cmd, const Look& l, V3 r, V3 u, V3 f) {
+        const Man& m = men[HAND];
+        if (!m.places || m.now.empty()) return false;
+        Man there;
+        there.up = m.up, there.points = m.points, there.now = m.now;
+        const float k = l.tall / 0.52f;           // (as large, however closely one looks)
+        for (Point& q : there.now) {
+            const V3 p = l.eye + r * (q.p[0] * k) + u * (q.p[1] * k) + f * q.p[2], n = r * q.n[0] + u * q.n[1] + f * q.n[2];
+            q.p[0] = p.x, q.p[1] = p.y, q.p[2] = p.z, q.n[0] = n.x, q.n[1] = n.y, q.n[2] = n.z;
+        }
+        upload(cmd, there);
         return true;
     }
     void upload(SDL_GPUCommandBuffer* cmd, const Man& m) {
@@ -477,10 +510,11 @@ struct Gpu::Parts {
     }
     // With the pipeline that is on already.
     void drawMen(SDL_GPURenderPass* on, const SDL_GPUTextureSamplerBinding& mirror_) {
-        for (const Man& m : men) {
-            if (!m.places || m.now.empty()) continue;
+        for (int n = 0; n < FIGURES; n++) {
+            const Man& m = men[n];
+            if (n == HAND || !m.places || m.now.empty()) continue;
             bindMan(on, m);
-            const SDL_GPUTextureSamplerBinding s[6] = {{m.paint, &m == men ? fine : tiled}, {sunlit, nearer}, {sunlit, point}, {manLit, nearer}, {manLit, point}, mirror_};
+            const SDL_GPUTextureSamplerBinding s[6] = {{m.paint, n == COW ? tiled : fine}, {sunlit, nearer}, {sunlit, point}, {manLit, nearer}, {manLit, point}, mirror_};
             SDL_BindGPUFragmentSamplers(on, 0, s, 6);
             SDL_DrawGPUIndexedPrimitives(on, m.faces, 1, 0, 0, 0);
         }
@@ -503,11 +537,12 @@ struct Gpu::Parts {
             return !out;
         };
         for (const Part& p : parts) {
-            if (moving != (p.thing && lampsStill != nullptr) || (p.thing && !thingsThere)) continue;
+            if (moving != (p.thing && lampsStill != nullptr) || (p.thing && !thingThere[size_t(p.thing - 1)])) continue;
             if (reach > 0 ? !sees(p.mid, p.r) : !p.sun) continue;
             SDL_DrawGPUIndexedPrimitives(on, p.count, 1, p.first, 0, 0);
         }
         if (moving) for (const Mover& m : movers) if (m.there && m.count && (reach <= 0 || sees(m.mid, m.r))) SDL_DrawGPUIndexedPrimitives(on, m.count, 1, m.first, 0, 0);
+        if (outdoors && !men[LYING].now.empty()) bindMan(on, men[LYING]), SDL_DrawGPUIndexedPrimitives(on, men[LYING].faces, 1, 0, 0, 0);
         if (man && sees(men[0].at + V3{0, 84, 0}, 150)) bindMan(on, men[0]), SDL_DrawGPUIndexedPrimitives(on, men[0].faces, 1, 0, 0, 0);
         SDL_EndGPURenderPass(on);
     }
@@ -652,17 +687,18 @@ Gpu::Gpu(SDL_Window* window, const Room& room, const Atlas& atlas) : p_(new Part
     // The model: what is solid, then the glasses; then the dust and the flames.
     std::vector<Point> points;
     std::vector<Uint32> corners;
+    p.thingThere.assign(room.things.size(), 1);
     for (int turn = 0; turn < 3; turn++) {
         const bool glass = turn == 2;
         for (const Patch& q : room.patches) {
             if (q.ghost || q.part) continue;
-            const bool thing = std::any_of(room.things.begin(), room.things.end(), [&](const Thing& t) { return q.name == t.name; });
-            if ((q.material == kGlass || q.material == kWater ? 2 : thing ? 1 : 0) != turn || q.tri.empty()) continue;
+            const int thing = 1 + int(std::find_if(room.things.begin(), room.things.end(), [&](const Thing& t) { return q.name == t.name; }) - room.things.begin()), is = thing > int(room.things.size()) ? 0 : thing;
+            if ((q.material == kGlass || q.material == kWater ? 2 : is ? 1 : 0) != turn || q.tri.empty()) continue;
             const Uint32 base = Uint32(points.size());
             V3 low{1e9f, 1e9f, 1e9f}, high = low * -1;
             for (const Vertex& v : q.v) low = {std::min(low.x, v.p.x), std::min(low.y, v.p.y), std::min(low.z, v.p.z)}, high = {std::max(high.x, v.p.x), std::max(high.y, v.p.y), std::max(high.z, v.p.z)};
             // (the left wall and what is on it let the sun in: Through in scene.glsl)
-            if (q.material != kSky) p.parts.push_back({Uint32(corners.size()), Uint32(q.tri.size()), (low + high) * 0.5f, length(high - low) / 2, room.outdoors ? q.material != kGround && q.material != kWater && q.material != kFar && q.material != kDome : room.windowsBehind ? q.material != kWax && high.z > room.z0 + 8 : room.windowsAhead ? low.z < room.z1 - 8 : high.x > room.x0 + 8, thing});
+            if (q.material != kSky) p.parts.push_back({Uint32(corners.size()), Uint32(q.tri.size()), (low + high) * 0.5f, length(high - low) / 2, room.outdoors ? q.material != kGround && q.material != kWater && q.material != kFar && q.material != kDome : room.windowsBehind ? q.material != kWax && high.z > room.z0 + 8 : room.windowsAhead ? low.z < room.z1 - 8 : high.x > room.x0 + 8, is});
             if (q.material == kWater) p.water = p.parts.back();
             for (const Vertex& v : q.v) points.push_back({{v.p.x, v.p.y, v.p.z}, {v.n.x * v.shade, v.n.y * v.shade, v.n.z * v.shade}, {v.u, v.v, float(q.material) + std::min(v.sway, 0.99f)}});
             for (uint32_t i : q.tri) corners.push_back(base + i);
@@ -756,10 +792,10 @@ Gpu::Gpu(SDL_Window* window, const Room& room, const Atlas& atlas) : p_(new Part
 
 Gpu::~Gpu() = default;
 
-void Gpu::figure(const std::vector<Farmer::Place>& places, const std::vector<uint32_t>& tri, const Atlas& atlas, bool second) {
+void Gpu::figure(const std::vector<Farmer::Place>& places, const std::vector<uint32_t>& tri, const Atlas& atlas, Who who) {
     Parts& p = *p_;
-    if (!p.outdoors && !p.lampsStill) return;
-    Parts::Man& m = p.men[second];
+    if (who == LYING && !p.outdoors) return;
+    Parts::Man& m = p.men[who];
     m.places = &places, m.faces = Uint32(tri.size());
     m.corners = p.buffer(tri.data(), tri.size() * 4, SDL_GPU_BUFFERUSAGE_INDEX);
     SDL_GPUBufferCreateInfo i{};
@@ -773,8 +809,8 @@ void Gpu::figure(const std::vector<Farmer::Place>& places, const std::vector<uin
     p.send(atlas.px.data(), Uint32(atlas.px.size() * 4), nullptr, m.paint, atlas.size, atlas.size, true);
 }
 
-void Gpu::stand(const std::vector<Farmer::Point>& points, V3 at, float yaw, bool second) {
-    Parts::Man& m = p_->men[second];
+void Gpu::stand(const std::vector<Farmer::Point>& points, V3 at, float yaw, Who who) {
+    Parts::Man& m = p_->men[who];
     if (!m.places || (!points.empty() && points.size() != m.places->size())) return;
     m.at = at, m.yaw = yaw;
     m.now.resize(points.size());
@@ -782,6 +818,14 @@ void Gpu::stand(const std::vector<Farmer::Point>& points, V3 at, float yaw, bool
         const Farmer::Point& q = points[i];
         m.now[i] = {{q.p.x, q.p.y, q.p.z}, {q.n.x, q.n.y, q.n.z}, {(*m.places)[i].u, (*m.places)[i].v, float(kBody)}};
     }
+    if (who != LYING) return;
+    if (!points.empty()) {
+        SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(p_->dev);
+        if (!cmd) fail("Drawing");
+        p_->upload(cmd, m);
+        SDL_SubmitGPUCommandBuffer(cmd);
+    }
+    p_->castSun();
 }
 
 void Gpu::original(const Picture& q) {
@@ -808,10 +852,17 @@ void Gpu::carry(const SDL_Surface* s) {
     else if (p.carried) SDL_ReleaseGPUTexture(p.dev, p.carried), p.carried = nullptr;
 }
 
-void Gpu::things(bool there) {
+void Gpu::bars(const SDL_Surface* s) {
     Parts& p = *p_;
-    if (p.thingsThere == there || !p.things) return;
-    p.thingsThere = there;
+    if (s) p.show(p.barred, p.barredW, p.barredH, static_cast<const uint32_t*>(s->pixels), s->w, s->h);
+    else if (p.barred) SDL_ReleaseGPUTexture(p.dev, p.barred), p.barred = nullptr;
+}
+
+void Gpu::things(int n, bool there) {
+    Parts& p = *p_;
+    if (n < 0 || size_t(n) >= p.thingThere.size() || p.thingThere[size_t(n)] == char(there)) return;
+    p.thingThere[size_t(n)] = there;
+    if (std::none_of(p.parts.begin(), p.parts.end(), [&](const Parts::Part& q) { return q.thing == n + 1; })) return;
     if (p.lampsStill) { std::fill(std::begin(p.stale), std::end(p.stale), true), p.sunStale = true; return; }
     if (!p.outdoors) p.castLamps();
     p.castSun();

@@ -52,7 +52,7 @@ struct Patch {
 };
 
 // The moving parts of the catacombs, and their numbers (Patch::part).
-enum Moving { STILL, GATE_IN, GATE_CELL, STONE_BALL, SHARDS, PLATE, PARTS };
+enum Moving { STILL, GATE_IN, GATE_CELL, STONE_BALL, SHARDS, PLATE, LID, PARTS };
 // Where they are, as the game counts there; its room is made larger by K.
 namespace deep {
 constexpr float K = 1.562f;

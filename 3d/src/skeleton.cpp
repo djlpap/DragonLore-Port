@@ -520,12 +520,13 @@ void Guard::step(float dt, V3 you, bool sees, const std::function<void(V3&)>& so
     }
     auto go = [&](float& v, float to, float speed) { v += std::clamp(to - v, -speed * dt, speed * dt); };
     if (angry_ > 0) angry_ -= dt;
+    if (angry_ > 0 && sees && far < 1400) angry_ = std::max(angry_, 10.f);
     const bool chases = angry_ > 0 && sees && far < 1400, notes = sees && far < (near_ > 0.5f ? 430.f : 340.f);
     go(near_, notes || chases ? 1.f : 0.f, 3);
     V3 goal = chases ? you : round_[to_];
     if (!chases && std::hypot(goal.x - at.x, goal.z - at.z) < 25) to_ = (to_ + 1) % round_.size(), goal = round_[to_];
     const V3 way{goal.x - at.x, 0, goal.z - at.z};
-    const bool on = chases ? far > 250 : !notes;
+    const bool on = chases ? far > (going_ > 0.05f ? 160.f : 190.f) && !duel.strikes() && !duel.hurt() : !notes;
     const float want = on ? std::atan2(way.x, way.z) : std::atan2(d.x, d.z), off = std::remainder(want - yaw, 2 * PI);
     go(turning_, std::fabs(off) > (turning_ > 0.05f || on ? 0.04f : 0.5f) ? 1.f : 0.f, 4);
     yaw += std::clamp(off, -1.9f * dt, 1.9f * dt) * turning_;
@@ -534,6 +535,12 @@ void Guard::step(float dt, V3 you, bool sees, const std::function<void(V3&)>& so
     phase_ += dt * pace * std::max(going_, turning_ * std::min(1.f, std::fabs(off) * 2) * 0.6f), phase_ -= std::floor(phase_);
     if (going_ > 0 && on) {
         at = at + V3{std::sin(yaw), 0, std::cos(yaw)} * (Skeleton::STRIDE * pace * going_ * dt);
+        const float y = at.y;
+        solid(at), at.y = y;
+    }
+    duel.step(dt, chases && far < 215 && std::fabs(off) < 0.4f);
+    if (duel.hurt() && far > 1) {                 // it throws him back
+        at = at - d * (130 * duel.reels() * dt / far);
         const float y = at.y;
         solid(at), at.y = y;
     }
@@ -581,7 +588,7 @@ std::vector<Skeleton::Point> Guard::now(const Skeleton& s, float floor, float dt
     at.y = floor;
     if (!thrown_) {
         Skeleton::Stance q;
-        q.walk = std::max(going_, turning_ * 0.35f), q.phase = phase_, q.up = up_, q.headYaw = headYaw_, q.headPitch = headPitch_, q.clock = clock_;
+        q.walk = std::max(going_, turning_ * 0.35f), q.phase = phase_, q.up = up_, q.strike = duel.down() - 0.28f * duel.lifted() - 0.34f * duel.reels(), q.headYaw = headYaw_, q.headPitch = headPitch_, q.clock = clock_;
         Skeleton::Frames f = Skeleton::frames(q);
         const float c = std::cos(yaw), k = std::sin(yaw);
         auto turn = [&](V3 v) { return V3{v.x * c + v.z * k, v.y, v.z * c - v.x * k}; };
