@@ -127,7 +127,7 @@ A gamepad's sticks work too (A compares), and on a touch screen the left half wa
 
 ## Building it
 
-With a C++17 compiler, CMake and SDL3 (3.2 or later):
+With a C++17 compiler, CMake and SDL3 (3.4 or later):
 
 ```bash
 cmake -S . -B build

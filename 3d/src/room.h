@@ -62,6 +62,9 @@ constexpr float BALL = 840, BALL_Z = -33, BIG = 68, BREAKS = -688;             /
 constexpr float PRESSED = 103, TRAP_X = 601, TRAP_Z = -437;       // the plate that lets it go; the trapdoor
 }
 
+// The hall under them, larger by K: the hatch over its landing, how high that and the ceiling are.
+namespace hall { constexpr float K = 2.02f, MID = 105.75f, HATCH = 268, LANDING = 22.5f, UP = 157.5f; }
+
 struct Candle { V3 flame; float size; V3 out{}; };          // where the flame is; more than 1: a torch's, so many times as large, and its light comes from so far beside it (it isn't to burn a hole into its wall)
 struct Lamp { V3 at, colour; float reach; };      // a light that nobody sees where it comes from: it stands quite still
 struct Veil { V3 at; float wide, high; bool tree = false; };   // a plant the views have before things: an egg-shaped space

@@ -9,6 +9,7 @@
 //   --shot FILE.bmp [--size W,H] [--at X,Z,YAW,PITCH] [--old] [--flat] [--time S] [--view N]   one picture, no window
 //                                (--view -1: all of the game's views, FILE1.bmp and so on; the same with more than one --at)
 //   --walk                       walks round the place by itself, and says whether it got stuck
+#include "arms.h"
 #include "cache.h"
 #include "cow.h"
 #include "dog.h"
@@ -39,7 +40,7 @@ constexpr int MANY = 10, KENNEL = 3, PASTURE = 4, ROAD = 5, CHAMBER = 7, CATACOM
 constexpr V3 HIS_PLACE{-107, 0, -996}, HIS_OTHER{-268, 0, -905};
 constexpr float HE_LOOKS = PI / 4;
 constexpr int HIS_FARM = 54, HIS_DOOR = 2;       // the place's number in the game, and that of his cabin's door there
-constexpr int BONE = 20, BOWL = 21;
+constexpr int BONE = 20, BOWL = 21, SHIELD = 1, ARMOUR = 4;
 // The dog waits in the kennel's inner gate; when he has his bone he goes to the barn.
 constexpr V3 DOG_PLACE{147.8f, 0, -2943}, DOG_GOES{147.8f, 0, -1149};
 constexpr float DOG_LOOKS = PI;
@@ -56,8 +57,8 @@ std::vector<V3> hisRound(bool all) {
     if (!all) p.erase(p.begin() + 9, p.begin() + 13);
     return p;
 }
-constexpr float HALL_K = 2.02f;                              // the hall under them is made larger by so much
-constexpr int WALKS = 1, SNARLS = 15, ROARS = 6;            // the numbers of what he does, for the sounds with it
+constexpr float HALL_K = hall::K;                            // the hall under them is made larger by so much
+constexpr int WALKS = 1, SNARLS = 15, ROARS = 6, STRIKES = 2, HURTS = 8, PARRIES = 13;            // the numbers of what he does, for the sounds with it
 
 // The farmer's cow stands by the road; once she is led along she is where you are, until she is tied to the tree in the pasture.
 constexpr int ROPE = 3;
@@ -141,6 +142,31 @@ void beside(const Room& room, V3 eye, float yaw, Herd& herd) {
     herd.does = Herd::LED;
 }
 
+// How much life you have left, and whoever you fight (none: no name); each 0 to 1.
+SDL_Surface* lives(float you, const std::string& name, float his) {
+    const int rows = name.empty() ? 1 : 2, W = 330;
+    SDL_Surface* s = SDL_CreateSurface(W, rows * 18 + 6, SDL_PIXELFORMAT_RGBA32);
+    SDL_Renderer* r = s ? SDL_CreateSoftwareRenderer(s) : nullptr;
+    if (!r) return s;
+    SDL_SetRenderDrawColor(r, 0, 0, 0, 130);
+    SDL_RenderClear(r);
+    for (int i = 0; i < rows; i++) {
+        const float y = float(i * 18 + 6), k = std::clamp(i ? his : you, 0.f, 1.f);
+        SDL_SetRenderDrawColor(r, 235, 215, 170, 255);
+        SDL_RenderDebugText(r, 8, y + 2, i ? name.c_str() : "You");
+        const SDL_FRect all{120, y, 202, 12}, in{121, y + 1, 200, 10}, left{121, y + 1, 200 * k, 10}, shine{121, y + 2, 200 * k, 3};
+        SDL_RenderFillRect(r, &all);
+        SDL_SetRenderDrawColor(r, 34, 22, 16, 255), SDL_RenderFillRect(r, &in);
+        if (i) SDL_SetRenderDrawColor(r, 150, 42, 26, 255); else SDL_SetRenderDrawColor(r, 78, 128, 52, 255);
+        SDL_RenderFillRect(r, &left);
+        if (i) SDL_SetRenderDrawColor(r, 196, 84, 58, 255); else SDL_SetRenderDrawColor(r, 128, 176, 88, 255);
+        SDL_RenderFillRect(r, &shine);
+    }
+    SDL_RenderPresent(r);
+    SDL_DestroyRenderer(r);
+    return s;
+}
+
 SDL_Surface* write(const std::vector<std::string>& lines) {
     size_t wide = 0;
     for (const std::string& l : lines) wide = std::max(wide, l.size());
@@ -178,8 +204,21 @@ float closer(const Life& life, V3 eye, float tall) {
     return std::clamp(HALF / std::max(1.f, std::sqrt(x * x + z * z)) * tall / 0.52f, 0.12f, 0.75f);     // (the wheel still counts)
 }
 
+// On the way through the hatch under the catacombs' trapdoor, one comes in by it: falling, or climbing out.
+enum Jump { WALKED, FELL, CLIMBED };
+// Where the weapons lie on the farm that somebody can take: in the cart, and on the ground behind the house.
+Arms::Held inCart(bool there) {
+    const V3 y = unit({26, 13.3f, 16}), up = unit(cross(cross(y, {0, 1, 0}), y));      // (the cart's floor slopes)
+    return {there, V3{1174, -63.3f, -95.4f} - y * 6 + up * 1.4f, {cross(y, up), y, up}, 0.75f};
+}
+Arms::Held behindHouse(const Room& room, bool there) {
+    const V3 end{339, 0, -2164}, head{431, 0, -2070}, y = unit(head - end), x{-y.z, 0, y.x};
+    constexpr float BIG = 1.5f;
+    return {there, V3{head.x, (room.ground ? room.ground(head.x, head.z) : 0) + 8 * BIG, head.z} - y * (53 * BIG), {x, y, {0, 1, 0}}, BIG};
+}
+
 // Everything at one place, until one leaves for another (returned: which; and where to begin there, if it was through a door) or quits (-1; in tests: -2 if it failed).
-int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive, const dl::Resources& res, Story* story, std::unique_ptr<SDL_Window, void (*)(SDL_Window*)>& window, std::unique_ptr<Gpu>& gpu_, std::unique_ptr<Cow>& cow, std::string& news, Keeper& keeper, bool& anew) {
+int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive, const dl::Resources& res, Story* story, std::unique_ptr<SDL_Window, void (*)(SDL_Window*)>& window, std::unique_ptr<Gpu>& gpu_, std::unique_ptr<Cow>& cow, std::string& news, Keeper& keeper, bool& anew, Jump& jump) {
     Look look;
     const std::string& shot = o.shot;
     const int w = o.w, h = o.h, view = o.view;
@@ -246,6 +285,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     std::unique_ptr<Farmer> farmer;
     std::unique_ptr<Dog> dog;
     std::unique_ptr<Skeleton> bones;
+    std::unique_ptr<Arms> arms;
     const bool below = which == CATACOMBS, scripted = below && story && story->scripted();
     // The dog of this place, if there is one: in the kennel's gate; on the road, as long as he hasn't heard the whistle.
     const bool byStones = which == ROAD;
@@ -287,6 +327,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             if (withDog) dog = Dog::make(res, o.dog(), o.again);
             if (below && !o.old) bones = Skeleton::make(res);
             if (withCow && !cow) cow = Cow::make(res, o.cows(), o.again);
+            if (!o.old && story) arms = Arms::make(res);
         } catch (const std::exception& e) { wrong = e.what(); }
         done = true;
     });
@@ -343,7 +384,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     if (bones) std::printf("the skeleton: %zu triangles\n", bones->tri.size() / 3);
     // The catacombs' moving parts: how far each gate is open (0 to 1), and how far the ball has rolled.
     using namespace deep;
-    float swung[2] = {}, rolled = 0, speed = 0, shake = 0;
+    float swung[2] = {}, lid = 0, rolled = 0, speed = 0, shake = 0;
     bool rolls = false;
     constexpr float LAST = (BALL - BREAKS) * K;
     auto show = [&](Gpu& gpu, int n) {
@@ -351,15 +392,40 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         if (n == GATE_IN) gpu.part(n, true, Gpu::turned(V3{HINGE, 0, GATE} * K, {0, 1, 0}, -1.82f * t));
         if (n == GATE_CELL) gpu.part(n, true, Gpu::turned(V3{HINGE2, 0, GATE2} * K, {0, 1, 0}, 1.62f * t));
         if (n == STONE_BALL) gpu.part(n, rolled < LAST, Gpu::turned(V3{BALL, DOWN + BIG - 7.6f, BALL_Z} * K, {0, 0, 1}, rolled / (BIG * K), {-rolled, 0, 0}));
-        if (n == SHARDS) gpu.part(n, rolled >= LAST), gpu.things(rolled >= LAST && (!story || !scripted || story->lies(Story::KEY)));
+        if (n == SHARDS) gpu.part(n, rolled >= LAST), gpu.things(0, rolled >= LAST && (!story || !scripted || story->lies(Story::KEY)));
+        if (n == LID) gpu.part(n, true, Gpu::turned(V3{TRAP_X, DOWN, -470} * K, {1, 0, 0}, -1.75f * lid * lid * (3 - 2 * lid)));
         if (n == PLATE) gpu.part(n, true, Gpu::turned({}, {0, 1, 0}, 0, {0, 0, rolled > 0 || rolls ? -1.7f * K : 0}));
     };
     if (scripted) for (int d : {2, 3}) swung[d - 2] = story->locked(Story::DEEP, d) ? 0.f : 1.f;
     if (scripted && story->sprung()) rolled = LAST;
     Guard guard(hisRound(rolled < LAST), 8);
 
+    // One's arm, with what is in the hand.
+    Swing swing;
+    Arms::Which inHand = story ? Arms::which(story->weapon()) : Arms::NONE;
+    auto arm = [&](Gpu& gpu, float walked, float moves) {
+        if (swing.away() || !inHand) { gpu.stand({}, {}, 0, Gpu::HAND); return; }
+        Arms::Held hold, none;
+        V3 elbow;
+        swing.now(walked, moves, float(std::fmod(look.seconds, 3600.0)), hold, elbow);
+        gpu.stand(arms->pose(inHand == Arms::SWORD ? hold : none, inHand == Arms::HAMMER ? hold : none, inHand == Arms::KNIFE ? hold : none, &elbow, hold), {}, 0, Gpu::HAND);
+    };
+    auto lay = [&](Gpu& gpu) {               // what lies about on the farm
+        if (which || !arms) return;
+        auto lies = [&](int n) { return !story || !story->can(HIS_FARM) || story->lies(n); };
+        const bool sword = lies(Arms::SWORD_IS), hammer = lies(Arms::HAMMER_IS);
+        gpu.stand(sword || hammer ? arms->pose(inCart(sword), behindHouse(room, hammer), {}, nullptr, {}) : std::vector<Farmer::Point>(), {}, 0, Gpu::LYING);
+    };
+
     if (!shot.empty()) {
         Gpu gpu(nullptr, room, atlas);
+        if (arms) {
+            if (!which) gpu.figure(arms->places, arms->tri, arms->atlas, Gpu::LYING), lay(gpu);
+            gpu.figure(arms->places, arms->tri, arms->atlas, Gpu::HAND);
+            swing.show(inHand);
+            for (int i = 0; i < 60; i++) swing.step(1 / 60.f);
+            arm(gpu, 0, 0);
+        }
         if (below && !o.old) {
             if (o.line == 3) rolled = LAST, swung[0] = swung[1] = 1;
             for (int n = 1; n < PARTS; n++) show(gpu, n);
@@ -399,9 +465,9 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             gpu.stand(watch.now(*dog, room.ground), watch.at);
         }
         if (withCow && cow) {
-            gpu.figure(cow->places, cow->tri, cow->atlas, true);
+            gpu.figure(cow->places, cow->tri, cow->atlas, Gpu::COW);
             for (double t = 0; t < o.when; t += 1 / 60.) herd.step(1 / 60.f, look.eye, look.yaw, roomFor);
-            gpu.stand(herd.now(*cow, room.ground, hand()), herd.at, herd.yaw, true);
+            gpu.stand(herd.now(*cow, room.ground, hand()), herd.at, herd.yaw, Gpu::COW);
         }
         look.seconds = o.when, look.fresh = o.old ? 0.f : 1.f;
         const size_t dot = shot.rfind('.');
@@ -444,9 +510,13 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         SDL_Surface* s = story && story->held() ? story->icon(story->held()) : nullptr;
         gpu.carry(s), SDL_DestroySurface(s);
         if (below) { show(gpu, SHARDS); return; }
-        gpu.things(!story || room.things.empty() || !story->can(HIS_FARM) || story->lies(room.things[0].number));
+        for (size_t i = 0; i < room.things.size(); i++) gpu.things(int(i), !story || !story->can(HIS_FARM) || story->lies(room.things[i].number));
     };
     carry();
+    if (arms) {
+        if (!which) gpu.figure(arms->places, arms->tri, arms->atlas, Gpu::LYING), lay(gpu);
+        gpu.figure(arms->places, arms->tri, arms->atlas, Gpu::HAND), arms->atlas = {};
+    }
     std::string note;                        // what the program has to say, for some seconds
     double noted = 0;
     if (!news.empty()) note = news, noted = 6, news.clear();
@@ -466,8 +536,9 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     if (talker) mouth = farmer->mouth();
     // The dog lets nobody through the inner gate until he has the bone; unless that can't be fetched.
     if (dog) gpu.figure(dog->places, dog->tri, dog->atlas), dog->atlas = {};
+    if (talker && !story->alive(HIS_FARM)) life.fallen(), life.bare = story->carried(HIS_FARM).empty();
     const bool herds = withCow && cow, leads = herds && story && story->canLead();
-    if (herds) gpu.figure(cow->places, cow->tri, cow->atlas, true);
+    if (herds) gpu.figure(cow->places, cow->tri, cow->atlas, Gpu::COW);
     Voice cowVoice;
     const dl::Pcm lows = herds && story ? story->sound("COW01.VOC") : dl::Pcm();
     double quiet = 7;                        // seconds until she lows again
@@ -511,6 +582,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         if (scripted && !story->guarded()) guard.lie(*bones, floor);
         else if (rolled >= LAST || std::hypot(guard.at.x - look.eye.x, guard.at.z - look.eye.z) < 500) guard = Guard(hisRound(rolled < LAST), look.eye.x < 0 ? 0 : 6);
     }
+    const std::unique_ptr<Growls> grunts = talker ? story->growls(HIS_FARM) : nullptr;
     const std::unique_ptr<Growls> rattles = bones && story ? story->growls(Story::DEEP) : nullptr;
     Voice gateVoice, ballVoice, dramaVoice;
     const dl::Pcm creak = below && story ? story->sound("DOOR07.VOC") : dl::Pcm(), drama = below && story ? story->sound("DRAMA1.MUS") : dl::Pcm();
@@ -532,15 +604,15 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             crash.samples.push_back(uint8_t(std::clamp(128 + sharp * 190 * knock + low * 620 * std::exp(-t * 4), 1.f, 255.f)));
         }
     }
-    enum At { NOTHING, OLD_GATE, STONE_PLATE, CELL_GATE, TRAPDOOR, LADDER, TOMB_DOOR } at = NOTHING;      // what one stands before there
+    enum At { NOTHING, OLD_GATE, STONE_PLATE, CELL_GATE, TRAPDOOR, HATCH, TOMB_DOOR } at = NOTHING;      // what one stands before there
     SDL_SetWindowTitle(window.get(), ("Dragon Lore in 3D: " + std::string(place.title)).c_str());
 
     const std::vector<std::string> help = {
         "Mouse, or drag a finger on the right half: look   (click: catch the mouse, Esc: let it go)",
         "W A S D or arrows, or a finger on the left half: walk     Shift: run     Wheel: zoom",
-        std::string("Tab (hold): the game's own picture from the nearest spot") + (talker ? "     E, or a click or tap when near: talk to the farmer" : guards() && !byStones ? "     E, or a click or tap when near: give the dog something" : withCow && cow && story && story->cow() < 3 ? "     E, or a click or tap: put the rope on the cow, tie her to the tree" : below || which == PASSAGE ? "     E, or a click or tap when near: open it, push it, take it" : story && !room.things.empty() ? "     E, or a click or tap when near: take it" : ""),
+        std::string("Tab (hold): the game's own picture from the nearest spot") + (talker ? "     E, or a click or tap when near: talk to the farmer" : guards() && !byStones ? "     E, or a click or tap when near: give the dog something" : withCow && cow && story && story->cow() < 3 ? "     E, or a click or tap: put the rope on the cow, tie her to the tree" : below || which == PASSAGE ? "     E, or a click or tap when near: open it, push it, take it, jump" : story && !room.things.empty() ? "     E, or a click or tap when near: take it" : ""),
         "1: the farm     2: the tavern     3: the cabin (or walk in at its door)     4: the kennel (or out of the farm's gate and right)     5: the pasture     6: the road (left of the gate)     7: the standing stones (west along the road)     8: the burial chamber (the western door there)     9: the catacombs (the eastern one)     0: the hall under them (through the trapdoor)",
-        std::string("L: new light, or as the game painted it") + (room.outdoors || !room.fire ? "" : "     F: fire") + "     Q: what you hold     X: shadows     F11: full screen     N, twice: begin anew     H: this help",
+        std::string("L: new light, or as the game painted it") + (room.outdoors || !room.fire ? "" : "     F: fire") + "     Q: what you hold     Click, tap or Ctrl: strike     R: another weapon     X: shadows     F11: full screen     N, twice: begin anew     H: this help",
         std::to_string(large) + " of " + std::to_string(shots.size()) + " pictures AI upscaled" + (large ? "" : " (tools/upscale.py makes them sharper)") + "     " + gpu.card(),
     };
     bool showHelp = true, wantLight = true, wantFire = true, wantShadows = true, caught = SDL_GetWindowRelativeMouseMode(window.get()), full = SDL_GetWindowFlags(window.get()) & SDL_WINDOW_FULLSCREEN, comparing = false;
@@ -567,6 +639,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     float rise = climb(look.eye);            // how much higher one stands than elsewhere
     int nearest = 0;
     bool near = false, facing = false;       // to speak to him; the dog bars one's way
+    bool byBody = false;                     // the farmer's, whom one has killed
     bool byCow = false, byTree = false;      // near enough to put the rope on her, or to tie her
     const Thing* before = nullptr;           // what lies before one
     bool opens = false, given = false;       // he goes to unlock his cabin; he gives what he owes for the cow
@@ -591,7 +664,115 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         tell(n == WHISTLE ? story->name(n) + ". E: blow it" : n ? story->name(n) : was ? "You put it away." : "You have nothing with you.");
     };
     int through = -1;                        // a hatch leads one there
-    auto speakTo = [&] {
+    // ---- through the hatch, as in the game's films TRAPCUT2 (down) and TRAPCUT (up)
+    enum Trip { NO, STEPS_IN, LANDS, LEAPS, COMES_OUT } trip = NO;
+    float since = 0;                         // how long that has been going on
+    Look before_ = look;                     // and how one stood when it began
+    Voice tripVoice, shoutVoice, blowVoice, hitVoice;
+    const bool byHatch = below || which == PASSAGE;
+    auto sound = [&](bool here, const char* n) { return here && story ? story->sound(n) : dl::Pcm(); };
+    const dl::Pcm woosh = sound(true, "WOOSH04.VOC"), lands = sound(byHatch, "PAS02IN.VOC"), thud = sound(byHatch, "CORPS54.VOC"), leaps = sound(byHatch, "R_WERA06.VOC"), pulls = sound(true, "R_WERA03.VOC"), hits = sound(true, "KOUP34.VOC"), clang = sound(true, "METAL01.VOC");
+    auto play = [&](Voice& v, const dl::Pcm& p, float gain) { if (!p.samples.empty()) v.gain(gain), v.play(p); };
+    auto begin = [&](Trip t) { trip = t, since = 0, before_ = look, words(showHelp = false); };
+    if (jump == FELL && which == PASSAGE) look.eye = {hall::MID * HALL_K, 0, hall::HATCH * HALL_K}, begin(LANDS), look.dark = 1;
+    if (jump == CLIMBED && below) look.eye = {TRAP_X * K, 0, TRAP_Z * K}, lid = 1, show(gpu, LID), begin(COMES_OUT), look.dark = 1;
+    jump = WALKED;
+    // One moment of it.
+    auto goOn = [&](float dt) {
+        const float was = since;
+        since += dt;
+        auto now = [&](float t) { return was < t && since >= t; };
+        auto from = [&](float a, float b) { const float k = std::clamp((since - a) / (b - a), 0.f, 1.f); return k * k * (3 - 2 * k); };
+        auto over = [&](float a, float b) { return std::clamp((since - a) / (b - a), 0.f, 1.f); };
+        const float x = (below ? TRAP_X * K : hall::MID * HALL_K), z = (below ? TRAP_Z * K : hall::HATCH * HALL_K);
+        float up = 0;
+        if (trip == STEPS_IN) {
+            lid = std::max(lid, over(0, 1)), show(gpu, LID);
+            const float dx = x - before_.eye.x, dz = z - before_.eye.z, k = from(0.95f, 1.6f), t = std::max(0.f, since - 1.62f);
+            look.yaw = before_.yaw + turnTo(before_.yaw, std::atan2(dx, dz)) * from(0, 0.6f);
+            look.pitch = before_.pitch + (-0.75f - before_.pitch) * from(0, 0.8f) - 0.5f * k * (1 - from(1.6f, 1.9f) * 0.8f);
+            look.eye.x = before_.eye.x + dx * k, look.eye.z = before_.eye.z + dz * k;
+            up = 6 * std::sin(PI * over(1.3f, 1.62f)) - 700 * t * t, look.dark = from(1.68f, 2);
+            if (now(1.7f)) play(tripVoice, woosh, 0.6f);
+            if (since > 2.1f) trip = NO, through = PASSAGE, jump = FELL, arrive = {{hall::MID * HALL_K, 232 * HALL_K, 180, 0}};
+        } else if (trip == LANDS) {
+            up = since < 0.585f ? 190 - 735 * since * since : -62 * (1 - from(0.75f, 1.5f));
+            look.yaw = PI, look.pitch = -0.45f + 0.30f * from(0, 0.5f) + 0.15f * from(0.8f, 1.5f), look.dark = 1 - from(0, 0.3f);
+            if (now(0.13f)) play(tripVoice, woosh, 0.6f);
+            if (now(0.52f)) play(shoutVoice, thud, 0.45f);
+            if (now(0.585f)) play(tripVoice, lands, 1);
+            if (since > 1.5f) trip = NO;
+        } else if (trip == LEAPS) {          // he crouches, leaps, hangs by his hands and swings, and is up
+            const float k = from(0, 0.35f);
+            look.eye.x = before_.eye.x + (x - before_.eye.x) * k, look.eye.z = before_.eye.z + (z - before_.eye.z) * k + 16 * std::sin(std::max(0.f, since - 0.72f) * 4.6f) * (1 - from(1.75f, 2.1f));
+            look.pitch = before_.pitch + (1.05f - before_.pitch) * from(0.05f, 0.5f) - 0.5f * from(0.8f, 1.5f) - 0.4f * from(1.8f, 2.2f);
+            up = -46 * from(0.05f, 0.33f) + (46 + 84) * from(0.44f, 0.76f) - 10 * std::sin(PI * over(0.76f, 1.2f)) - 12 * from(1.35f, 1.75f) + 135 * from(1.75f, 2.3f);
+            look.dark = from(1.95f, 2.3f);
+            if (now(0.455f)) play(tripVoice, lands, 1), play(shoutVoice, leaps, 0.8f);
+            if (now(0.845f)) play(shoutVoice, pulls, 0.8f);
+            if (now(1.755f)) play(tripVoice, woosh, 1);
+            if (since > 2.35f) trip = NO, through = CATACOMBS, jump = CLIMBED, arrive = {{TRAP_X * K, (TRAP_Z + 62) * K, 0, 0}};
+        } else if (trip == COMES_OUT) {
+            up = -100 * (1 - from(0, 0.8f)), look.dark = 1 - from(0, 0.45f), look.yaw = 0, look.pitch = 0.25f * (1 - from(0.2f, 0.9f));
+            look.eye.x = x, look.eye.z = z + 62 * K * from(0.45f, 1.25f);
+            if (since > 1.3f) trip = NO;
+        }
+        look.eye.y = climb(look.eye) + up;
+    };
+    // ---- fighting
+    constexpr float REACH = 240;             // so far one's weapon goes, with a step
+    const bool hisFight = talker, guardFight = below && scripted && bones;
+    float hurt = 0, beaten = -1;             // how much of the last blow one still sees; how long one has been lying there
+    double heals = 0;
+    int foe = 0;                             // whom one fights: his place's number
+    std::string shownLives;
+    auto fists = [&] { return story && !trip && beaten < 0 && !comparing && !story->talking() && arms; };
+    auto strike = [&] {
+        if (!fists()) return;
+        words(showHelp = false);
+        if (!story->weapon()) { tell("You have no weapon in your hand."); return; }
+        if (story->held()) { while (story->held()) story->next(); carry(); }
+        swing.strike();
+    };
+    auto otherWeapon = [&] {
+        if (!fists() || swing.busy()) return;
+        const int was = story->weapon(), n = story->another();
+        words(showHelp = false), due = 0;
+        tell(n ? story->name(n) + ". A click, or Ctrl: strike" : was ? "You put your weapon away." : "You have no weapon with you.");
+    };
+    // Your blow, when it comes to where he may stand.
+    auto blow_ = [&] {
+        play(blowVoice, woosh, 0.55f);
+        auto before__ = [&](V3 p) { const float dx = p.x - look.eye.x, dz = p.z - look.eye.z; return std::hypot(dx, dz) < REACH && std::fabs(turnTo(look.yaw, std::atan2(dx, dz))) < 0.6f; };
+        Duel* d = nullptr;
+        if (guardFight && !guard.dead() && before__(guard.at)) d = &guard.duel, foe = Story::DEEP;
+        else if (hisFight && !life.dead() && before__(life.at)) d = &life.duel, foe = HIS_FARM;
+        if (!d) return;
+        const bool calm = foe == HIS_FARM ? !life.fights() : !guard.fights();       // (he didn't expect it)
+        const int harm = story->strike(foe, calm || d->open());
+        if (foe == HIS_FARM) life.rouse(); else guard.rouse();
+        swing.shaken(), due = 0;
+        if (!harm) { play(hitVoice, clang, 0.7f), tell("He wards off your blow. Strike when he strikes."), noted = 1.6; return; }
+        play(hitVoice, hits, 1), d->flinch();
+        if (story->alive(foe)) return;
+        story->slain(foe);
+        if (foe == HIS_FARM) life.fall(), carry(), tell("The farmer falls. You may search him."), noted = 6;
+        else guard.burst(V3{std::sin(look.yaw), 0.25f, std::cos(look.yaw)} * 170), tell("The skeleton falls to pieces."), noted = 5;
+    };
+    // His: whoever still stands before him then may be hit.
+    auto suffers = [&](Duel& d, V3 at_, float yaw_, int place_) {
+        if (!d.lands()) return;
+        const float dx = look.eye.x - at_.x, dz = look.eye.z - at_.z;
+        if (beaten >= 0 || std::hypot(dx, dz) > 235 || std::fabs(turnTo(yaw_, std::atan2(dx, dz))) > 0.6f) return;
+        const int harm = story->struck(place_);
+        foe = place_, due = 0;
+        if (harm < 0) { if (story->weapon()) play(hitVoice, clang, 0.6f); return; }
+        hurt = 1, play(shoutVoice, pulls, 0.9f), play(hitVoice, hits, 0.8f);
+        if (story->life() <= 0) beaten = 0, tell("You are beaten."), noted = 3;
+    };
+    auto speakTo = [&](bool click = false) {
+        if (trip || beaten >= 0) return;
+        if (click && story && story->weapon() && (life.fights() || guard.fights())) { strike(); return; }
         if (story && story->talking()) story->skip();
         else if (near) {
             const bool was = locked(), gives = story->has(BOWL), had = story->given();
@@ -628,25 +809,38 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             tell("The stone gives way. At the end of the corridor something starts to roll...");
         } else if (at == TRAPDOOR) {
             words(showHelp = false);
-            if (has(PASSAGE)) through = PASSAGE, arrive = {{103 * HALL_K, 232 * HALL_K, 180, 0}};
+            if (has(PASSAGE)) begin(STEPS_IN), play(gateVoice, rumble, 0.35f);
             else tell("It leads further down, but the way there needs TRAP.KFG, which isn't here.");
-        } else if (at == LADDER) {
+        } else if (at == HATCH) {
             words(showHelp = false);
-            if (has(CATACOMBS)) through = CATACOMBS, arrive = {{TRAP_X * K, (TRAP_Z + 62) * K, 0, 0}};
+            if (has(CATACOMBS)) begin(LEAPS);
             else tell("The way to the catacombs needs CAT2.KFG, which isn't here.");
         } else if (at == TOMB_DOOR) words(showHelp = false), tell(story && story->has(RING) ? "The farmer's ring fits the rosette. But the tomb behind isn't here yet." : "It is locked. In the middle of the rosette there is a round hollow, as for a ring."), noted = 6;
-        else if (before) story->take(before->number), carry(), words(showHelp = false), tell(std::string("You take the ") + before->name + "."), before = nullptr;
+        else if (byBody) {
+            const std::vector<int> all = story->search(HIS_FARM);
+            std::string s;
+            for (size_t i = 0; i < all.size(); i++) s += (i ? i + 1 < all.size() ? ", " : " and " : "") + (all[i] == Arms::KNIFE_IS ? std::string("his knife") : story->name(all[i]));
+            life.bare = true, carry(), words(showHelp = false), tell(s.empty() ? "He has nothing more." : "You find " + s + "."), noted = 6;
+        } else if (before) {
+            const int n = before->number;
+            const bool blade = story->arms(n);
+            if (blade || n == SHIELD || n == ARMOUR) story->put(n); else story->take(n);
+            carry(), lay(gpu), words(showHelp = false);
+            tell(std::string("You take the ") + before->name + (blade ? ". A click, or Ctrl: strike" : story->wears(n) ? n == SHIELD ? ", and put it on your arm. Blows will hurt less." : ", and put it on. Blows will hurt less." : ".")), before = nullptr;
+        }
         else if (story && story->has(WHISTLE) && (facing || story->held() == WHISTLE)) blow();
-        else return;
+        else { if (click) strike(); return; }
         due = 0;
     };
     std::unique_ptr<SDL_Gamepad, void (*)(SDL_Gamepad*)> pad(nullptr, SDL_CloseGamepad);
     SDL_FingerID walking = 0, looking = 0;
     Uint64 tapped = 0;
     float strayed = 0;
+    bool pulled = false;                     // the pad's trigger
     float walkX = 0, walkY = 0, pushX = 0, pushY = 0;
     Uint64 last = SDL_GetTicksNS();
 
+    bool wakes = false;                      // one comes to
     int next = -1;
     for (bool going = true; going;) {
         float turnX = 0, turnY = 0;
@@ -656,7 +850,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
                 if (e.button.which == SDL_TOUCH_MOUSEID) break;
                 if (caught && e.button.button == SDL_BUTTON_RIGHT) change();
-                else if (caught) speakTo();
+                else if (caught) speakTo(true);
                 else caught = SDL_SetWindowRelativeMouseMode(window.get(), true);
                 break;
             case SDL_EVENT_WINDOW_FOCUS_LOST:
@@ -679,12 +873,17 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
                 if (e.tfinger.fingerID == walking) walking = 0, pushX = pushY = 0;
                 if (e.tfinger.fingerID == looking) {
                     looking = 0;
-                    if (e.type == SDL_EVENT_FINGER_UP && SDL_GetTicks() - tapped < 300 && strayed < 0.02f) { if (story && story->held() && e.tfinger.x > 0.86f && e.tfinger.y > 0.7f) change(); else speakTo(); }
+                    if (e.type == SDL_EVENT_FINGER_UP && SDL_GetTicks() - tapped < 300 && strayed < 0.02f) { if (story && story->held() && e.tfinger.x > 0.86f && e.tfinger.y > 0.7f) change(); else speakTo(true); }
                 }
                 break;
             case SDL_EVENT_GAMEPAD_ADDED: if (!pad) pad.reset(SDL_OpenGamepad(e.gdevice.which)); break;
             case SDL_EVENT_GAMEPAD_REMOVED: if (pad && SDL_GetGamepadID(pad.get()) == e.gdevice.which) pad.reset(); break;
-            case SDL_EVENT_GAMEPAD_BUTTON_DOWN: if (e.gbutton.button == SDL_GAMEPAD_BUTTON_WEST) speakTo(); else if (e.gbutton.button == SDL_GAMEPAD_BUTTON_NORTH) change(); break;
+            case SDL_EVENT_GAMEPAD_BUTTON_DOWN: if (e.gbutton.button == SDL_GAMEPAD_BUTTON_WEST) speakTo(); else if (e.gbutton.button == SDL_GAMEPAD_BUTTON_NORTH) change(); else if (e.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) otherWeapon(); break;
+            case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+                if (e.gaxis.axis != SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) break;
+                if (e.gaxis.value > 16000 && !pulled) pulled = true, strike();
+                else if (e.gaxis.value < 8000) pulled = false;
+                break;
             case SDL_EVENT_KEY_DOWN:
                 if (e.key.repeat) break;
                 switch (e.key.key) {
@@ -709,6 +908,9 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
                 case SDLK_RETURN:
                 case SDLK_SPACE: speakTo(); break;
                 case SDLK_Q: change(); break;
+                case SDLK_R: otherWeapon(); break;
+                case SDLK_LCTRL:
+                case SDLK_RCTRL: strike(); break;
                 case SDLK_N:
                     if (look.seconds - asked < 5) anew = true, going = false;
                     else asked = look.seconds, words(showHelp = false), tell("N again: begin anew, as if nothing had happened."), noted = 5;
@@ -738,7 +940,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             float v = pad ? float(SDL_GetGamepadAxis(pad.get(), a)) / 32767 : 0;
             return std::fabs(v) < 0.18f ? 0.f : (v - std::copysign(0.18f, v)) / 0.82f;
         };
-        const bool hold = down(SDL_SCANCODE_TAB) || (pad && SDL_GetGamepadButton(pad.get(), SDL_GAMEPAD_BUTTON_SOUTH));
+        const bool hold = !trip && beaten < 0 && (down(SDL_SCANCODE_TAB) || (pad && SDL_GetGamepadButton(pad.get(), SDL_GAMEPAD_BUTTON_SOUTH)));
         turnX += stick(SDL_GAMEPAD_AXIS_RIGHTX) * dt * 2.6f, turnY -= stick(SDL_GAMEPAD_AXIS_RIGHTY) * dt * 1.8f;
 
         if (hold && !comparing) {   // to the nearest of the game's views, and its picture over it
@@ -765,7 +967,20 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
                 look.compare = std::clamp((glide - 0.65f) / 0.3f, 0.f, 1.f);
             }
             speedX = speedZ = 0;
+        } else if (trip) {
+            goOn(dt), speedX = speedZ = 0, look.tall += (0.52f - look.tall) * (1 - std::exp(-dt * 6));
+            if (!trip && through < 0) rise = climb(look.eye), look.eye.y = rise, look.dark = 0, keepOut(room, look.eye), due = 0;
+        } else if (beaten >= 0) {               // one falls, and comes to where one came in
+            beaten += dt, speedX = speedZ = 0;
+            look.eye.y = climb(look.eye) - 78 * std::min(1.f, beaten * beaten / 0.7f), look.dark = std::clamp((beaten - 0.6f) / 1.1f, 0.f, 1.f), look.pitch += (0.5f - look.pitch) * (1 - std::exp(-dt * 2));
+            if (beaten > 2.4f) {
+                beaten = -1, story->again(foe), life.calm(), life.duel = {}, hurt = 0, due = 0;
+                stand({room.start.x, room.start.z, room.startYaw, 0}), rise = look.eye.y, look.dark = 1, wakes = true;
+                if (below) guard = Guard(hisRound(rolled < LAST), 6);
+                tell(foe == HIS_FARM ? "You come to at the gate. The farmer has gone back to his work." : "You come to where you came in. The skeleton is whole again, too."), noted = 7;
+            }
         } else {
+            if (wakes) { look.dark -= dt * 0.9f; if (look.dark <= 0) look.dark = 0, wakes = false; }
             look.yaw = std::remainder(look.yaw + turnX * look.tall / 0.52f, 2 * PI);
             look.pitch = std::clamp(look.pitch + turnY * look.tall / 0.52f, -1.35f, 1.35f);
             float side = float(down(SDL_SCANCODE_D) || down(SDL_SCANCODE_RIGHT)) - float(down(SDL_SCANCODE_A) || down(SDL_SCANCODE_LEFT));
@@ -817,6 +1032,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
                 }
                 return true;
             };
+            if (lid > 0 && !trip && std::hypot(TRAP_X * K - you.x, TRAP_Z * K - you.z) > 80) lid = std::max(0.f, lid - dt * 1.1f), show(gpu, LID);
             for (int n = 0; n < 2; n++) if (swung[n] > 0 && swung[n] < 1) swung[n] = std::min(1.f, swung[n] + dt / 1.7f), show(gpu, n + 1);
             if (rolls) {
                 speed = std::min(speed + 210 * dt, 470.f), rolled = std::min(LAST, rolled + speed * dt);
@@ -834,15 +1050,16 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             } else shake *= std::exp(-dt * 3.5f);
             if (guard.dead() && scripted && story->guarded()) story->broken(), due = 0;
             bar();
-            if (!comparing) keepOut(room, look.eye);
+            if (!comparing && !trip) keepOut(room, look.eye);
             auto sees = [&](float x, float z, float far) { const float dx = x * K - you.x, dz = z * K - you.z; return !comparing && std::hypot(dx, dz) < far && std::fabs(turnTo(look.yaw, std::atan2(dx, dz))) < 0.7f; };
             at = !scripted ? sees(TRAP_X, TRAP_Z, 220) && swung[1] > 0.9f ? TRAPDOOR : NOTHING : swung[0] <= 0 && sees(-696, GATE, 230) ? OLD_GATE : swung[1] <= 0 && sees(594, GATE2, 230) ? CELL_GATE : !story->sprung() && sees(PRESSED, SOUTH, 230) ? STONE_PLATE : sees(TRAP_X, TRAP_Z, 220) ? TRAPDOOR : NOTHING;
             if (bones) {
                 const float far = std::hypot(guard.at.x - you.x, guard.at.z - you.z);
                 guard.step(dt, you, !comparing && open(guard.at, you), [&](V3& p) { for (int k = 0; k < 2; k++) { room.blocks[fixed + 2] = NOWHERE, keepOut(room, p); } });
-                if (rattles) rattles->step(passed, guard.dead() ? 0 : guard.walks() ? WALKS : guard.snarls() && far < 700 ? ROARS : 0, std::clamp(1.1f - far / 1500, 0.f, 1.f), guard.walks() ? 0.f : 3.f, guard.walks() ? 26 : 40);
+                if (rattles) rattles->step(passed, guard.dead() ? 0 : guard.duel.hurt() ? HURTS : guard.duel.strikes() ? STRIKES + guard.duel.blows() % 3 : guard.walks() ? WALKS : guard.snarls() && far < 700 ? ROARS : 0, std::clamp(1.1f - far / 1500, 0.f, 1.f), guard.walks() ? 0.f : 3.f, guard.walks() ? 26 : 40);
                 bar();
-                if (!comparing) keepOut(room, look.eye);
+                if (!comparing && !trip) keepOut(room, look.eye);
+                if (guardFight && !guard.dead()) suffers(guard.duel, guard.at, guard.yaw, Story::DEEP);
                 gpu.stand(guard.now(*bones, floor, dt), guard.at);
             }
         }
@@ -850,7 +1067,9 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             const V3 to{life.at.x - look.eye.x, life.at.y + HIS_MIDDLE - look.eye.y, life.at.z - look.eye.z};
             const float far = std::sqrt(to.x * to.x + to.z * to.z), aside = turnTo(look.yaw, std::atan2(to.x, to.z));
             if (talker) {
-                near = !comparing && far < 330 && std::fabs(aside) < 0.6f;
+                near = !comparing && !life.fights() && !life.dead() && beaten < 0 && far < 330 && std::fabs(aside) < 0.6f;
+                const V3 body = life.at - V3{std::sin(life.yaw), 0, std::cos(life.yaw)} * 75;
+                byBody = life.dead() && !comparing && std::hypot(body.x - look.eye.x, body.z - look.eye.z) < 230 && !story->carried(HIS_FARM).empty();
                 if (story->talking()) {
                     if (far > 700) story->stop();
                     const int n = speak(*story, life, passed, std::clamp(1.25f - far / 700, 0.15f, 1.f));
@@ -869,8 +1088,11 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
                 if (opens && !life.talks) opens = false, tell("He takes the bowl and unlocks the cabin for you.");
                 if (given && !life.talks) given = false, tell("He gives you a ring and a whistle. Q: take one in your hand"), noted = 7;
             }
-            life.step(dt, look.eye);
-            room.blocks[others].x0 = life.at.x, room.blocks[others].z0 = life.at.z;
+            life.step(dt, look.eye, [&](V3& p) { const Block own = room.blocks[others]; room.blocks[others] = NOWHERE, keepOut(room, p), keepOut(room, p), room.blocks[others] = own; });
+            room.blocks[others] = life.dead() ? NOWHERE : Block{life.at.x, life.at.z, 0, 0, 62};
+            if (hisFight && life.fights()) suffers(life.duel, life.at, life.yaw, HIS_FARM);
+            if (grunts) grunts->step(passed, life.dead() || !life.fights() ? 0 : life.duel.hurt() ? HURTS : life.duel.strikes() ? STRIKES + life.duel.blows() % 3 : 0, std::clamp(1.1f - far / 1500, 0.f, 1.f), 3);
+            if (life.fights() && !comparing) keepOut(room, look.eye);
             const auto points = life.now(*farmer, room.ground);
             gpu.stand(points, life.at);
         }
@@ -894,11 +1116,33 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             const V3 to{herd.at.x - look.eye.x, 0, herd.at.z - look.eye.z};
             cowVoice.gain(std::clamp(1.05f - length(to) / 2600, 0.f, 1.f) * 0.8f);
             if ((quiet -= passed) < 0 && !(story && story->talking())) low();
-            gpu.stand(herd.now(*cow, room.ground, hand()), herd.at, herd.yaw, true);
+            gpu.stand(herd.now(*cow, room.ground, hand()), herd.at, herd.yaw, Gpu::COW);
         }
         if (which == PASSAGE) {
             auto sees = [&](float x, float z, float far) { const float dx = x * HALL_K - look.eye.x, dz = z * HALL_K - look.eye.z; return !comparing && std::hypot(dx, dz) < far && std::fabs(turnTo(look.yaw, std::atan2(dx, dz))) < 0.7f; };
-            at = sees(105.75f, 295, 230) ? LADDER : sees(106.7f, -204, 260) ? TOMB_DOOR : NOTHING;
+            at = !comparing && std::hypot(look.eye.x - hall::MID * HALL_K, look.eye.z - hall::HATCH * HALL_K) < 90 ? HATCH : sees(106.7f, -204, 260) ? TOMB_DOOR : NOTHING;
+        }
+        if (story && arms) {
+            const Arms::Which now_ = Arms::which(story->weapon());
+            if (now_ != inHand && swing.away()) inHand = now_;
+            swing.quick(inHand == Arms::HAMMER ? 0.74f : inHand == Arms::KNIFE ? 1.12f : 1);
+            swing.show(inHand && now_ == inHand && !story->held() && !story->talking() && !comparing && !trip && beaten < 0);
+            swing.step(dt);
+            if (swing.lands()) blow_();
+            const float v = std::hypot(speedX, speedZ);
+            if (comparing) gpu.stand({}, {}, 0, Gpu::HAND); else arm(gpu, step * 7.5f / room.eye / 2, std::min(1.f, v / (1.2f * room.eye)));
+            const bool fight = life.fights() || (guardFight && guard.fights());
+            if (fight || beaten >= 0) heals = 0;
+            else if ((heals += passed) > 9) heals -= 0.9, story->heal(1);       // (out of danger wounds close, slowly)
+            const float his = foe ? story->life(foe) : 0;
+            const bool both = foe && his > 0 && (foe == HIS_FARM ? life.fights() : guard.fights() || his < 1);
+            const std::string lines = fight || beaten >= 0 || story->life() < 0.995f ? std::to_string(int(story->life() * 200)) + (both ? "/" + std::to_string(int(his * 200)) : "") : "";
+            if (lines != shownLives) {
+                shownLives = lines;
+                SDL_Surface* s = lines.empty() ? nullptr : lives(story->life(), both ? foe == HIS_FARM ? "The farmer" : "The skeleton" : "", his);
+                gpu.bars(s), SDL_DestroySurface(s);
+            }
+            hurt = std::max(0.f, hurt - dt * 1.4f), look.hurt = hurt;
         }
         if (through >= 0) next = through, going = false;
         if (story) {
@@ -908,8 +1152,8 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
                 if ((below ? rolled >= LAST : story->can(HIS_FARM)) && story->lies(t.number) && !comparing && std::sqrt(x * x + z * z) < 3.1f * room.eye && std::fabs(turnTo(look.yaw, std::atan2(x, z))) < 0.6f) before = &t;
             }
             noted -= passed;
-            say(life.talks ? story->words() : noted > 0 ? note : showHelp ? "" : near ? story->has(BOWL) ? "E: give the farmer the bowl" : "E: talk to the farmer" : facing && byStones ? story->has(WHISTLE) ? "E: blow the whistle" : "The dog won't let you by. He would listen to a whistle." : facing ? story->has(BONE) ? "E: give the dog the bone" : "The dog won't let you through. He looks hungry."
-                : byCow ? story->has(ROPE) ? "E: put the rope round the cow's neck" : "The farmer's cow. On a rope she would come along." : byTree ? "E: tie the cow to the tree" : at == OLD_GATE ? story->has(Story::OLD_KEY) ? "E: open the gate with the old key" : "The gate is locked. An old key would fit." : at == CELL_GATE ? story->has(Story::KEY) ? "E: open the gate with the key" : "This gate is locked too." : at == STONE_PLATE ? "E: push the stone plate" : at == TRAPDOOR ? "E: go down through the trapdoor" : at == LADDER ? "E: climb back up to the catacombs" : at == TOMB_DOOR ? "E: try the door"
+            say(trip ? "" : life.talks ? story->words() : noted > 0 ? note : showHelp || beaten >= 0 ? "" : byBody ? "E: search him" : near ? story->has(BOWL) ? "E: give the farmer the bowl" : "E: talk to the farmer" : facing && byStones ? story->has(WHISTLE) ? "E: blow the whistle" : "The dog won't let you by. He would listen to a whistle." : facing ? story->has(BONE) ? "E: give the dog the bone" : "The dog won't let you through. He looks hungry."
+                : byCow ? story->has(ROPE) ? "E: put the rope round the cow's neck" : "The farmer's cow. On a rope she would come along." : byTree ? "E: tie the cow to the tree" : at == OLD_GATE ? story->has(Story::OLD_KEY) ? "E: open the gate with the old key" : "The gate is locked. An old key would fit." : at == CELL_GATE ? story->has(Story::KEY) ? "E: open the gate with the key" : "This gate is locked too." : at == STONE_PLATE ? "E: push the stone plate" : at == TRAPDOOR ? "E: open the trapdoor, and jump down" : at == HATCH ? "E: jump up through the hatch" : at == TOMB_DOOR ? "E: try the door"
                 : before ? std::string("E: take the ") + before->name : "", life.talks);
         }
         if ((due -= passed) < 0) remember();
@@ -993,7 +1237,7 @@ int run(int argc, char** argv) {
     }
     if (window && !SDL_InitSubSystem(SDL_INIT_AUDIO)) std::fprintf(stderr, "No sound: %s\n", SDL_GetError());
     std::unique_ptr<Story> story(o.walk ? nullptr : new Story(res));
-    if (story && o.have > 0) story->take(o.have);
+    if (story && o.have > 0) { if (story->arms(o.have)) story->put(o.have); else story->take(o.have); }
     if (story && o.cow >= 0) story->setCow(o.cow);
     std::unique_ptr<Cow> cow;     // (she comes along)
     std::string news;
@@ -1014,9 +1258,10 @@ int run(int argc, char** argv) {
             news = "You go on where you were.";
         }
     }
+    Jump jump = WALKED;
     while (which >= 0) {
         std::vector<std::array<float, 4>> arrive;
-        which = visit(which, o, arrive, res, story.get(), window, gpu, cow, news, keeper, anew), o.at = arrive, o.cowAt = {};
+        which = visit(which, o, arrive, res, story.get(), window, gpu, cow, news, keeper, anew, jump), o.at = arrive, o.cowAt = {};
         if (anew) {
             fresh(), story = std::make_unique<Story>(res);
             for (int n = 0; n < MANY && !res.tryLoad(std::string(PLACES[which].file) + ".KFG"); n++) which = n;

@@ -131,7 +131,7 @@ SDL_Surface* Story::icon(int n) const {
 void Story::next() {
     const int most = int(world_.objects.size()), from = held();
     int n = from + 1;
-    while (n <= most && !has(n)) n++;
+    while (n <= most && (!has(n) || arms(n))) n++;
     if (from) world_.stow();
     if (n <= most && !held()) world_.hold(n);
 }
@@ -202,12 +202,15 @@ void Story::stowAway() {
     if (world_.held) return;                 // (no room: it stays in the hand)
     if (world_.weapon) world_.takeOff(0), world_.stow();
 }
+bool Story::arms(int n) const {
+    return n >= 1 && size_t(n) <= world_.objectDetails.size() && world_.objectDetails[size_t(n - 1)].size() > 0x20 && world_.objectDetails[size_t(n - 1)][0x1c] == 8 && dl::rd16(&world_.objectDetails[size_t(n - 1)][0x1f]) > 0;
+}
 int Story::another() {
     const int from = world_.weapon, most = int(world_.objects.size());
     stowAway();
     if (world_.held) return world_.weapon;
     for (int n = from + 1; n <= most; n++)
-        if (world_.objectState(n) == 1 && size_t(n) <= world_.objectDetails.size() && world_.objectDetails[size_t(n - 1)][0x1c] == 8 && dl::rd16(&world_.objectDetails[size_t(n - 1)][0x1f]) > 0) {
+        if (world_.objectState(n) == 1 && arms(n)) {
             world_.hold(n), world_.equipHeld();
             break;
         }
@@ -215,13 +218,12 @@ int Story::another() {
 }
 int Story::put(int n) {
     if (n < 1 || size_t(n) > world_.objects.size() || size_t(n) > world_.objectDetails.size()) return 0;
-    const dl::Bytes& d = world_.objectDetails[size_t(n - 1)];
-    const bool arms = d[0x1c] == 8;
-    if (arms) stowAway();
+    const bool blade = arms(n);
+    if (blade) stowAway();
     else if (world_.held) world_.stow();
     if (world_.held) { const int was = world_.held; world_.held = 0, world_.hold(n), world_.stow(), world_.held = was; return 0; }
     world_.hold(n);
-    if (arms) world_.equipHeld();
+    if (blade) world_.equipHeld();
     else for (int slot : {1, 4}) if (world_.held) world_.wear(slot);
     if (!world_.held) return 1;
     world_.stow();
@@ -254,6 +256,16 @@ std::vector<int> Story::carried(int l) const {
     std::vector<int> o;
     if (l >= 1 && size_t(l) <= world_.monsters.size() && world_.monsters[size_t(l - 1)].size() >= 0x23)
         for (int k = 0x1f; k < 0x23; k++) if (const int n = world_.monsters[size_t(l - 1)][size_t(k)]; n && (world_.objectState(n) == 4 || (world_.objectState(n) == 2 && !has(n) && world_.weapon != n && !wears(n)))) o.push_back(n);
+    return o;
+}
+
+std::vector<int> Story::search(int l) {
+    std::vector<int> o = carried(l);
+    std::stable_partition(o.begin(), o.end(), [&](int n) { return !arms(n); });     // (the weapon last: it stays in the hand)
+    for (int n : o) {
+        put(n);
+        for (size_t k = 0x1f; k < 0x23; k++) if (world_.monsters[size_t(l - 1)][k] == n) world_.monsters[size_t(l - 1)][k] = 0;
+    }
     return o;
 }
 

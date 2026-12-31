@@ -112,6 +112,8 @@ public:
     bool alive(int location) const { return life(location) > 0; }
     // What somebody who is dead still has with him.
     std::vector<int> carried(int location) const;
+    std::vector<int> search(int location);   // takes all of it
+    bool arms(int n) const;                  // whether it is a weapon
 
     void step(double seconds, float gain);    // gain: how loud he is from here
     // While somebody talks: the words, the picture of the talking head for now (-1: as before), how loud it is (0 to 1), and whether the lips are closed.
