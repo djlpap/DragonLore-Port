@@ -189,7 +189,7 @@ struct Catacombs : Tomb {
         Patch& under = of(iron, "trapdoor slab", kBark);
         under.part = LID;
         bar(under, at(mid, DOWN - 1.6f, z0 + 0.8f), at(mid, DOWN - 1.6f, z1 - 0.8f), {1, 0, 0}, (x1 - x0 - 1.6f) * K, 6 * K);
-        shade = 0;
+        shade = 0.02f;
         bar(of(iron, "trapdoor pit", kBark), at(mid, DOWN - 0.05f, z0 - 0.5f), at(mid, DOWN - 0.05f, z1 + 0.5f), {1, 0, 0}, (x1 - x0 + 1) * K, 0.5f * K);
         Patch& d = of(iron, "trapdoor rim", kBark);
         shade = 0.12f;

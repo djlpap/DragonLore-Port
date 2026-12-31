@@ -20,6 +20,7 @@ vec3 Lights(vec3 n, vec3 flat_, vec3 v, float gloss, bool shadows) {
         float far = length(d), k = max(1.0 - far / abs(light[i].w), 0.0);
         if (k <= 0.0) continue;
         d /= far;
+        if (gl_FragCoord.z < 0.04) far = max(far, 130.0);     // (one's own hand is not blinded by a lamp that one stands at)
         float fall = k * k / (1.0 + far * far * (i == int(walls.w) - 1 ? 0.000012 : 0.0006));   // (the fire is large, and carries far)
         if (i == int(walls.w) - 1) fall *= mix(0.30, 1.0, smoothstep(40.0, 190.0, far));      // (nor does it blind close by)
         float shine = pow(max(dot(n, normalize(d + v)), 0.0), 40.0) * gloss;

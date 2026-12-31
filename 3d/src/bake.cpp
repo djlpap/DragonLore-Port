@@ -283,6 +283,8 @@ void gather(const Patch& p, const std::vector<Texel>& t, const std::vector<uint8
         found.push_back({(fine / float(many) / mean - 0.12f * (high / low - 1)) * std::min(1.f, mean / 30), {x, y}});
     }
     std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::vector<Texel> whole;             // (with what no view shows filled smoothly: a piece must have no holes)
+    if (!rare && !found.empty()) whole = t, fill(whole, p.pw, p.ph);
     std::vector<std::pair<int, int>> had;
     for (const auto& f : found) {
         const int x = f.second.first, y = f.second.second;
@@ -297,7 +299,7 @@ void gather(const Patch& p, const std::vector<Texel>& t, const std::vector<uint8
                 const size_t q = size_t(y + (p.along ? j : i)) * p.pw + size_t(x + (p.along ? i : j));
                 const float m = wide[q].r;
                 // (its own colour, against the mean brightness round about: the mean colour is taken off below)
-                const Texel& c = rare && t[q].w <= 0 ? t[size_t(y + ly / 2) * p.pw + size_t(x + lx / 2)] : t[q];
+                const Texel& c = rare && t[q].w <= 0 ? t[size_t(y + ly / 2) * p.pw + size_t(x + lx / 2)] : rare ? t[q] : whole[q];
                 o.t.push_back(V3{c.r + 1, c.g + 1, c.b + 1} * (1 / m));
             }
         V3 mean;
