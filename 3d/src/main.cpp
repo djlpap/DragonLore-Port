@@ -1,10 +1,11 @@
 // Dragon Lore in 3D, a trial: the farm, the cabin on it, the road by it, the standing stones, the kennel, the pasture and the tavern, to walk about in.
 //
-//   lore3d [FOLDER] [--place farm|tavern|cabin|kennel|pasture|road|stones] [--again]
+//   lore3d [FOLDER] [--place farm|tavern|cabin|kennel|pasture|road|stones] [--again] [--new]
 //                                FOLDER: with DRAGON1 and DRAGON2 (or CAB1.KFG and OBRG.KFG); without it: beside the
 //                                program, the current folder, those above them, and (Windows) the CD drives
 //   --again                      paints the place anew, even if it was kept from the last time
-// For tests:
+//   --new                        begins anew: what one had done is kept as lore3d.save.before
+// For tests (none of them reads or writes lore3d.save, nor do --at, --have, --cow and --line):
 //   --shot FILE.bmp [--size W,H] [--at X,Z,YAW,PITCH] [--old] [--flat] [--time S] [--view N]   one picture, no window
 //                                (--view -1: all of the game's views, FILE1.bmp and so on; the same with more than one --at)
 //   --walk                       walks round the place by itself, and says whether it got stuck
@@ -12,6 +13,7 @@
 #include "cow.h"
 #include "dog.h"
 #include "farmer.h"
+#include "keep.h"
 #include "talk.h"
 #include "gpu.h"
 #include "views.h"
@@ -62,6 +64,7 @@ struct Options {
     std::string keep;   // the folder for what is painted, the program's own; "": none
     double when = 3;
     int line = 0, have = 0, cow = -1;     // in tests: that the farmer says; the thing that one carries; how far it is with the cow
+    std::array<float, 3> cowAt{};         // going on where one was: where she stood on the rope (nothing: beside one)
     std::string farmer() const { return keep.empty() ? "" : keep + "farmer.painted"; }
     std::string dog() const { return keep.empty() ? "" : keep + "dog.painted"; }
     std::string cows() const { return keep.empty() ? "" : keep + "cow.painted"; }
@@ -166,7 +169,7 @@ float closer(const Life& life, V3 eye, float tall) {
 }
 
 // Everything at one place, until one leaves for another (returned: which; and where to begin there, if it was through a door) or quits (-1; in tests: -2 if it failed).
-int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive, const dl::Resources& res, Story* story, std::unique_ptr<SDL_Window, void (*)(SDL_Window*)>& window, std::unique_ptr<Gpu>& gpu_, std::unique_ptr<Cow>& cow, std::string& news) {
+int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive, const dl::Resources& res, Story* story, std::unique_ptr<SDL_Window, void (*)(SDL_Window*)>& window, std::unique_ptr<Gpu>& gpu_, std::unique_ptr<Cow>& cow, std::string& news, Keeper& keeper, bool& anew) {
     Look look;
     const std::string& shot = o.shot;
     const int w = o.w, h = o.h, view = o.view;
@@ -313,6 +316,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         if (which == PASTURE && now >= 3) { herd.put(COW_GRAZES.at, COW_GRAZES.yaw), tieHer(); return; }
         if (now < 1) { herd.put(COW_WAITS.at, COW_WAITS.yaw); return; }
         beside(room, look.eye, look.yaw, herd);
+        if (const auto& [x, z, yaw] = o.cowAt; x != 0 || z != 0) herd.put({x, 0, z}, yaw);
     };
     if (withCow && cow) cowComes();
     // The rope's other end: in one's right hand.
@@ -446,7 +450,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         "W A S D or arrows, or a finger on the left half: walk     Shift: run     Wheel: zoom",
         std::string("Tab (hold): the game's own picture from the nearest spot") + (talker ? "     E, or a click or tap when near: talk to the farmer" : guards() && !byStones ? "     E, or a click or tap when near: give the dog something" : withCow && cow && story && story->cow() < 3 ? "     E, or a click or tap: put the rope on the cow, tie her to the tree" : story && !room.things.empty() ? "     E, or a click or tap when near: take it" : ""),
         "1: the farm     2: the tavern     3: the cabin (or walk in at its door)     4: the kennel (or out of the farm's gate and right)     5: the pasture     6: the road (left of the gate)     7: the standing stones (west along the road)",
-        std::string("L: new light, or as the game painted it") + (room.outdoors ? "" : "     F: fire") + "     Q: what you hold     X: shadows     F11: full screen     H: this help",
+        std::string("L: new light, or as the game painted it") + (room.outdoors ? "" : "     F: fire") + "     Q: what you hold     X: shadows     F11: full screen     N, twice: begin anew     H: this help",
         std::to_string(large) + " of " + std::to_string(shots.size()) + " pictures AI upscaled" + (large ? "" : " (tools/upscale.py makes them sharper)") + "     " + gpu.card(),
     };
     bool showHelp = true, wantLight = true, wantFire = true, wantShadows = true, caught = SDL_GetWindowRelativeMouseMode(window.get()), full = SDL_GetWindowFlags(window.get()) & SDL_WINDOW_FULLSCREEN, comparing = false;
@@ -456,10 +460,21 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         SDL_DestroySurface(s);
     };
     words(showHelp = noted <= 0);            // (not over what there is to say)
+    // What one has done, and where one is: kept at once after whatever changes the story, else from time to time.
+    double due = 1;                          // seconds until then
+    Look from = look;                        // (while the game's own picture is shown: from where)
+    auto remember = [&] {
+        due = 20;
+        const Look& now = comparing ? from : look;
+        const bool led = withCow && cow && herd.does == Herd::LED;
+        if (keeper.save({place.name, now.eye.x, now.eye.z, now.yaw * 180 / PI, now.pitch * 180 / PI, led ? herd.at.x : 0, led ? herd.at.z : 0, led ? herd.yaw : 0, story ? story->saved() : dl::Bytes()})) return;
+        keeper.off(), std::fprintf(stderr, "Can't write lore3d.save beside the program\n");
+        tell("What you do can't be saved: the program's folder can't be written to."), noted = 8;
+    };
+    double asked = -9;                       // when one last pressed N
     double shown = 0;
     float speedX = 0, speedZ = 0, tall = look.tall, step = 0, glide = 0;
     int nearest = 0;
-    Look from = look;
     bool near = false, facing = false;       // to speak to him; the dog bars one's way
     bool byCow = false, byTree = false;      // near enough to put the rope on her, or to tie her
     const Thing* before = nullptr;           // what lies before one
@@ -480,7 +495,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     auto change = [&] {
         if (!story || story->talking()) return;
         const int was = story->held();
-        story->next(), carry(), words(showHelp = false);
+        story->next(), carry(), words(showHelp = false), due = 0;
         const int n = story->held();
         tell(n == WHISTLE ? story->name(n) + ". E: blow it" : n ? story->name(n) : was ? "You put it away." : "You have nothing with you.");
     };
@@ -503,6 +518,8 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             if (story->cow() == 3) tieHer(), low(), tell("You tie the cow to the tree. The farmer will be glad to hear it.");
         } else if (before) story->take(before->number), carry(), words(showHelp = false), tell(std::string("You take the ") + before->name + "."), before = nullptr;
         else if (story && story->has(WHISTLE) && (facing || story->held() == WHISTLE)) blow();
+        else return;
+        due = 0;
     };
     std::unique_ptr<SDL_Gamepad, void (*)(SDL_Gamepad*)> pad(nullptr, SDL_CloseGamepad);
     SDL_FingerID walking = 0, looking = 0;
@@ -569,6 +586,10 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
                 case SDLK_RETURN:
                 case SDLK_SPACE: speakTo(); break;
                 case SDLK_Q: change(); break;
+                case SDLK_N:
+                    if (look.seconds - asked < 5) anew = true, going = false;
+                    else asked = look.seconds, words(showHelp = false), tell("N again: begin anew, as if nothing had happened."), noted = 5;
+                    break;
                 case SDLK_L: wantLight = !wantLight; break;
                 case SDLK_F: wantFire = !wantFire; break;
                 case SDLK_X: wantShadows = !wantShadows; break;
@@ -721,10 +742,13 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             say(life.talks ? story->words() : noted > 0 ? note : showHelp ? "" : near ? story->has(BOWL) ? "E: give the farmer the bowl" : "E: talk to the farmer" : facing && byStones ? story->has(WHISTLE) ? "E: blow the whistle" : "The dog won't let you by. He would listen to a whistle." : facing ? story->has(BONE) ? "E: give the dog the bone" : "The dog won't let you through. He looks hungry."
                 : byCow ? story->has(ROPE) ? "E: put the rope round the cow's neck" : "The farmer's cow. On a rope she would come along." : byTree ? "E: tie the cow to the tree" : before ? std::string("E: take the ") + before->name : "", life.talks);
         }
+        if ((due -= passed) < 0) remember();
         gpu.draw(look);
     }
+    if (anew) { if (story) story->stop(), say("", false); return 0; }
     if (story) story->stop(), say("", false);
     if (story && which == PASTURE && next >= 0 && story->cow() == 2) story->fromPasture(), news = "The cow wasn't tied. She has gone back to the road.";
+    remember();
     std::error_code ec;
     if (next >= 0 && (o.again || !fs::exists(o.kept(next), ec))) {
         SDL_Surface* s = write({std::string("One moment: ") + PLACES[next].title + " is being painted from your pictures. (Only this once.)"});
@@ -738,7 +762,7 @@ int run(int argc, char** argv) {
     std::vector<std::string> dirs;
     Options o;
     int which = 0;
-    bool chosen = false;
+    bool chosen = false, anew = false;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         const char* next = i + 1 < argc ? argv[i + 1] : "";
@@ -762,6 +786,7 @@ int run(int argc, char** argv) {
         else if (a == "--flat") o.flat = true;
         else if (a == "--walk") o.walk = true;
         else if (a == "--again") o.again = true;
+        else if (a == "--new") anew = true;
         else dirs.push_back(a);
     }
     if (o.w < 16 || o.h < 16 || o.w > 8192 || o.h > 8192) throw std::runtime_error("--size: 16 to 8192");
@@ -769,12 +794,20 @@ int run(int argc, char** argv) {
     if (!SDL_Init(o.walk ? 0 : o.shot.empty() ? SDL_INIT_VIDEO | SDL_INIT_GAMEPAD : SDL_INIT_VIDEO)) throw std::runtime_error(SDL_GetError());
 
     if (const char* p = SDL_GetBasePath()) o.keep = p;
+    const bool test = !o.shot.empty() || o.walk || !o.at.empty() || o.have || o.cow >= 0 || o.line;
+    Keeper keeper(test || o.keep.empty() ? "" : o.keep + "lore3d.save");
+    Progress was;
+    const Kept kept = anew ? Kept::NONE : keeper.load(was);
+    const int begins = which;
+    if (kept == Kept::WHOLE && !chosen)
+        for (int n = 0; n < MANY; n++) if (was.place == PLACES[n].name) which = n;
     dl::Resources res;
     std::unique_ptr<SDL_Window, void (*)(SDL_Window*)> window(nullptr, SDL_DestroyWindow);
     std::unique_ptr<Gpu> gpu;   // (it goes before its window)
     if (!o.walk) {   // (a walk needs no graphics card, and none of the game's files)
         find(res, dirs);
         auto there = [&](int n) { return res.tryLoad(std::string(PLACES[n].file) + ".KFG").has_value(); };
+        if (!chosen && !there(which)) which = begins;
         for (int n = 0; n < MANY && !chosen && !there(which); n++) which = n;
         if (!there(which))
             throw std::runtime_error("The game's files weren't found. Put this beside the game's DRAGON1 and DRAGON2, or start it with their folder:\n\n    lore3d FOLDER");
@@ -789,9 +822,30 @@ int run(int argc, char** argv) {
     if (story && o.cow >= 0) story->setCow(o.cow);
     std::unique_ptr<Cow> cow;     // (she comes along)
     std::string news;
+    auto fresh = [&] {            // as if nothing had happened
+        if (!keeper.aside(".before")) keeper.off(), news = "What you had done can't be put aside, so from here on nothing is saved.";
+        else news = "You begin anew.";
+        anew = false;
+    };
+    if (anew) fresh();
+    else if (kept == Kept::DAMAGED) {
+        if (!keeper.aside(".damaged")) keeper.off();
+        news = "What was saved can't be read. You begin anew; the file is now lore3d.save.damaged.";
+    } else if (kept == Kept::WHOLE) {
+        if (!was.story.empty() && !story->restore(was.story)) keeper.off(), news = "What was saved belongs to other files of the game. It is left as it is, and nothing is saved now.";
+        else {
+            if (was.place == PLACES[which].name) o.at = {{was.x, was.z, was.yaw, was.pitch}}, o.cowAt = {was.cowX, was.cowZ, was.cowYaw};
+            if (which != PASTURE) story->fromPasture();
+            news = "You go on where you were.";
+        }
+    }
     while (which >= 0) {
         std::vector<std::array<float, 4>> arrive;
-        which = visit(which, o, arrive, res, story.get(), window, gpu, cow, news), o.at = arrive;
+        which = visit(which, o, arrive, res, story.get(), window, gpu, cow, news, keeper, anew), o.at = arrive, o.cowAt = {};
+        if (anew) {
+            fresh(), story = std::make_unique<Story>(res);
+            for (int n = 0; n < MANY && !res.tryLoad(std::string(PLACES[which].file) + ".KFG"); n++) which = n;
+        }
     }
     gpu.reset();
     return which == -2 ? 1 : 0;

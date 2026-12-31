@@ -2,6 +2,7 @@
 // say in DRAGENG.BIN, the voices and how the mouth moves with them in LE\.
 #pragma once
 #include "farmer.h"
+#include "save.h"
 #include "sound.h"
 #include "sprite.h"
 #include "world.h"
@@ -51,6 +52,10 @@ class Story {
 public:
     explicit Story(const dl::Resources& res);
     ~Story();
+    // All that has happened, as a save of the game itself; nothing: its files aren't here. restore: false, and nothing is
+    // changed, if it isn't one of the game as it is here.
+    dl::Bytes saved() const;
+    bool restore(const dl::Bytes& b);
     bool can(int location) const;         // whether somebody there talks, and the game's files for it are here
     void begin(int location);             // speaks to whoever is there: the script says what comes
     void say(int who, int line);          // for tests: just this
@@ -99,6 +104,7 @@ private:
     struct Line { int who, line; };
     const dl::Resources& res_;
     dl::World world_;
+    dl::SaveGame new_;                    // as a new game has it
     std::unique_ptr<dl::SpriteBank> font_;
     std::deque<Line> lines_;
     dl::LipSync lips_;

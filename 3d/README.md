@@ -59,7 +59,18 @@ The cow is there if both `RDOG.KFG` and `PAT1.KFG` are: her pictures are parts o
 
 The dog is there if `MO\DOGI0001.HNM` is, and growls with `SD\DOGI.SND`. If `PAT1.KFG` or the files for talking are missing, he lets you by; if `NICH.KFG` or
 those are, the cabin is open from the start.
-What you have done is not saved: it begins anew with the program. Keys 1 to 7 go anywhere, locked or not.
+Keys 1 to 7 go anywhere, locked or not.
+
+### Saving
+
+It saves by itself, and goes on where you were the next time: the place, where you stood and looked, what you carry, and all
+that has happened. It does so whenever you take, give or do something, whenever you leave a place, every 20 seconds, and when
+you quit. There is one save, `lore3d.save` (27 KB), beside the program; to keep a copy, copy that file.
+
+To begin anew, press N twice, or start with `--new`. What you had done is then kept as `lore3d.save.before`, in place of an
+earlier one; to go back to it, give it the name `lore3d.save` again while the program isn't running. A save that is damaged
+is put aside as `lore3d.save.damaged`, and one that doesn't belong to the game files you have is left as it is; you are told so.
+If the program's folder can't be written to, nothing is saved, and you are told that too.
 
 | | |
 |---|---|
@@ -73,11 +84,12 @@ What you have done is not saved: it begins anew with the program. Keys 1 to 7 go
 | 1, 2, 3, 4, 5, 6, 7 | to the farm, to the tavern, to the cabin, to the kennel, to the pasture, to the road, to the standing stones |
 | F | the hearth's fire, in the tavern and the cabin |
 | X | shadows on or off (off is quicker on a slow graphics card) |
+| N, twice | begin anew |
 | F11, H, Esc | full screen, help, quit |
 
 The first time, a place is painted from your pictures: some seconds, for the farm perhaps half a minute. The painting
 is then kept beside the program, in `farm.painted`, `cabin.painted`, `kennel.painted`, `pasture.painted`, `road.painted`, `stones.painted` and `tavern.painted` (40 to 75 MB each), and from then on
-it opens in about a second. The farmer is kept too, in `farmer.painted` (about 12 MB), the dog in `dog.painted` (about 38 MB) and the cow in `cow.painted` (about 12 MB). Nothing is written anywhere else. If the program's folder can't be written to, it paints each time.
+it opens in about a second. The farmer is kept too, in `farmer.painted` (about 12 MB), the dog in `dog.painted` (about 38 MB) and the cow in `cow.painted` (about 12 MB). Apart from these and your save, nothing is written, and nothing anywhere else. If the program's folder can't be written to, it paints each time.
 
 It is painted again by itself if the pictures change (say, once you have upscaled them), if a newer version of the program
 paints differently, or if the file is damaged; and with `--again`. The files can be deleted at any time. They are made of the
@@ -134,6 +146,7 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
   out. Then dark joints and cracks sink into the floor, the walls and the hearth. A blurred copy of the brightness is kept beside the colours.
   Out of doors, trees stand before everything: there it takes what most of the pictures of a spot agree on. The mountains
   are a ring far off, taken along it from the spot with the clearest sight of them.
+- `keep.cpp`: keeps what you have done, in `lore3d.save`; the story in it is a save as the game itself writes them (`port/src/save.cpp`).
 - `cache.cpp`: keeps the painted texture, packed, with a number that says what it was painted from and by.
 - `gpu.cpp` and `shaders/`: draws it with SDL3's GPU calls: light in high range with 4x smoothing, candles and fire that
   light what is near them, the sun through the windows with haze and dust in it, green glass, and glow.

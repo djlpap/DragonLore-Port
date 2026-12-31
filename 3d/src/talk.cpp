@@ -73,10 +73,29 @@ void Growls::step(double seconds, int anim, float gain, float rest) {
 
 Story::Story(const dl::Resources& res) : res_(res) {
     try { world_ = dl::World::load(res); } catch (const std::exception& e) { std::fprintf(stderr, "Nobody will talk: %s\n", e.what()), world_ = dl::World(); }
+    if (!world_.objects.empty()) new_ = dl::SaveGame::newGame(res);
+    for (dl::Bytes* b : {&new_.mon, &new_.arm, &new_.inv}) if (b->size() < 2) b->assign(2, 0);     // (a file that isn't here: a table with nothing in it)
     if (const auto b = res.tryLoad("FONT.SPR"))
         try { font_ = std::make_unique<dl::SpriteBank>(dl::Span(*b)); } catch (const std::exception&) {}
 }
 Story::~Story() { stop(); }
+
+dl::Bytes Story::saved() const {
+    if (world_.objects.empty()) return {};
+    dl::SaveGame s = new_;
+    world_.storeInto(s);
+    return s.serialize();
+}
+bool Story::restore(const dl::Bytes& b) {
+    try {
+        // As many of everything as a new game has here?
+        const dl::SaveGame s = dl::SaveGame::parse(b), n = dl::SaveGame::parse(new_.serialize());
+        if (world_.objects.empty() || s.objects.size() != n.objects.size() || s.globals.size() != n.globals.size() || s.mon.size() != n.mon.size() || s.doors.size() != n.doors.size()
+            || s.blocks.size() != n.blocks.size() || s.videos.size() != n.videos.size()) return false;
+        world_.applySave(s);
+        return true;
+    } catch (const std::exception&) { return false; }
+}
 
 bool Story::can(int location) const {
     return location >= 1 && size_t(location) <= world_.monsters.size() && !world_.dialogue.empty() && world_.monsterType(location) && world_.monsterClickScript(location);
