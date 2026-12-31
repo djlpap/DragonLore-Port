@@ -17,6 +17,11 @@ Room stones() {
     r.outdoors = true, r.eye = -GROUND, r.high = 380, r.flat = m.lay.house;
     r.ground = [lay = m.lay](float x, float z) { return lay.at(x, z) + std::max(0.f, mound(x, z) - 4); };
     r.grows = [](float x, float z) { return !paved(x, z) || (x - WEST_X) * (x - WEST_X) + (z - MID_Z) * (z - MID_Z) < 160 * 160; };
+    // The skulls stand before the circle's stones: those are never as dark as their eyes, nor as white as bone.
+    r.wrong = [](V3, V3 p, V3 c) {
+        const float d = std::hypot(p.x - CIRCLE_X, p.z - CIRCLE_Z);
+        return d > 700 && d < 930 && p.y > GROUND + mound(p.x, p.z) + 100 && (c.x < 58 || c.x > 185);
+    };
     r.start = {4380, 0, -3685}, r.startYaw = 270;
     r.doors = {{4640, -3900, 4760, -3470, {1, 0, 0}, "road", -3555, -2560, 90},
                {DOORS[0] - DOOR_WIDE, -2110, DOORS[0] + DOOR_WIDE, -1900, {0, 0, 1}, "chamber", -1000, -1.6f, 0},
