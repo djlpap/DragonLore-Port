@@ -1,6 +1,6 @@
-// Dragon Lore in 3D, a trial: the farm, the cabin on it, the road by it, the standing stones, the burial chamber, the kennel, the pasture and the tavern, to walk about in.
+// Dragon Lore in 3D, a trial: the farm, the cabin on it, the road by it, the standing stones, the burial chamber, the catacombs, the kennel, the pasture and the tavern, to walk about in.
 //
-//   lore3d [FOLDER] [--place farm|tavern|cabin|kennel|pasture|road|stones|chamber] [--again] [--new]
+//   lore3d [FOLDER] [--place farm|tavern|cabin|kennel|pasture|road|stones|chamber|catacombs] [--again] [--new]
 //                                FOLDER: with DRAGON1 and DRAGON2 (or CAB1.KFG and OBRG.KFG); without it: beside the
 //                                program, the current folder, those above them, and (Windows) the CD drives
 //   --again                      paints the place anew, even if it was kept from the last time
@@ -14,6 +14,7 @@
 #include "dog.h"
 #include "farmer.h"
 #include "keep.h"
+#include "skeleton.h"
 #include "talk.h"
 #include "gpu.h"
 #include "views.h"
@@ -32,8 +33,8 @@ namespace {
 constexpr float PI = 3.14159265f;
 
 struct Place { const char *name, *title, *file; Room (*build)(); };
-constexpr Place PLACES[] = {{"farm", "the farm", "CAB1", farm}, {"tavern", "the tavern", "OBRG", tavern}, {"cabin", "the cabin", "CAB1", cabin}, {"kennel", "the kennel", "NICH", kennel}, {"pasture", "the pasture", "PAT1", pasture}, {"road", "the road", "RDOG", road}, {"stones", "the standing stones", "DOL1", stones}, {"chamber", "the burial chamber", "CAT1", chamber}};
-constexpr int MANY = 8, KENNEL = 3, PASTURE = 4, ROAD = 5;
+constexpr Place PLACES[] = {{"farm", "the farm", "CAB1", farm}, {"tavern", "the tavern", "OBRG", tavern}, {"cabin", "the cabin", "CAB1", cabin}, {"kennel", "the kennel", "NICH", kennel}, {"pasture", "the pasture", "PAT1", pasture}, {"road", "the road", "RDOG", road}, {"stones", "the standing stones", "DOL1", stones}, {"chamber", "the burial chamber", "CAT1", chamber}, {"catacombs", "the catacombs", "CAT2", catacombs}};
+constexpr int MANY = 9, KENNEL = 3, PASTURE = 4, ROAD = 5, CHAMBER = 7, CATACOMBS = 8;
 // Where the farmer stands, as the game has it, and where he goes now and then.
 constexpr V3 HIS_PLACE{-107, 0, -996}, HIS_OTHER{-268, 0, -905};
 constexpr float HE_LOOKS = PI / 4;
@@ -47,7 +48,15 @@ constexpr int KENNEL_IS = 66, INNER_GATE = 3;    // the place's number in the ga
 constexpr V3 STONES_DOG{-2439, 0, -3563};
 constexpr float STONES_DOG_LOOKS = 80 * PI / 180;
 constexpr int ROAD_IS = 65, RING = 31, WHISTLE = 41;
-constexpr int WALKS = 1, SNARLS = 15;            // the numbers of what he does, for the sounds with it
+// The skeleton's round in the catacombs, as the game has it but for a little more room beside the pillars; without its last part
+// once the ball lies in pieces there.
+std::vector<V3> hisRound(bool all) {
+    std::vector<V3> p;
+    for (const auto& [x, z] : std::vector<std::pair<float, float>>{{676, -40}, {660, -18}, {-160, -14}, {-176, 60}, {-176, 436}, {-192, 470}, {-190, 60}, {-215, -18}, {-560, -18}, {-692, 40}, {-692, 440}, {-710, 480}, {-708, 40}, {-560, -40}}) p.push_back(V3{x, 0, z} * deep::K);
+    if (!all) p.erase(p.begin() + 9, p.begin() + 13);
+    return p;
+}
+constexpr int WALKS = 1, SNARLS = 15, ROARS = 6;            // the numbers of what he does, for the sounds with it
 
 // The farmer's cow stands by the road; once she is led along she is where you are, until she is tied to the tree in the pasture.
 constexpr int ROPE = 3;
@@ -232,6 +241,8 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     Atlas atlas;
     std::unique_ptr<Farmer> farmer;
     std::unique_ptr<Dog> dog;
+    std::unique_ptr<Skeleton> bones;
+    const bool below = which == CATACOMBS, scripted = below && story && story->scripted();
     // The dog of this place, if there is one: in the kennel's gate; on the road, as long as he hasn't heard the whistle.
     const bool byStones = which == ROAD;
     Watch watch(byStones ? STONES_DOG : DOG_PLACE, byStones ? STONES_DOG_LOOKS : DOG_LOOKS, byStones ? 0.9f : 0.35f);
@@ -270,6 +281,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             relieve(room, atlas);
             if (!which && !o.old) farmer = Farmer::make(res, o.farmer(), o.again);
             if (withDog) dog = Dog::make(res, o.dog(), o.again);
+            if (below && !o.old) bones = Skeleton::make(res);
             if (withCow && !cow) cow = Cow::make(res, o.cows(), o.again);
         } catch (const std::exception& e) { wrong = e.what(); }
         done = true;
@@ -324,8 +336,37 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
 
     if (dog) std::printf("the dog: %zu triangles, %d of his 320 pictures AI upscaled%s\n", dog->tri.size() / 3, dog->large, dog->kept ? "; painted before" : "");
 
+    if (bones) std::printf("the skeleton: %zu triangles\n", bones->tri.size() / 3);
+    // The catacombs' moving parts: how far each gate is open (0 to 1), and how far the ball has rolled.
+    using namespace deep;
+    float swung[2] = {}, rolled = 0, speed = 0, shake = 0;
+    bool rolls = false;
+    constexpr float LAST = (BALL - BREAKS) * K;
+    auto show = [&](Gpu& gpu, int n) {
+        const float t = n <= GATE_CELL ? swung[n - 1] * swung[n - 1] * (3 - 2 * swung[n - 1]) : 0;
+        if (n == GATE_IN) gpu.part(n, true, Gpu::turned(V3{HINGE, 0, GATE} * K, {0, 1, 0}, -1.82f * t));
+        if (n == GATE_CELL) gpu.part(n, true, Gpu::turned(V3{HINGE2, 0, GATE2} * K, {0, 1, 0}, 1.62f * t));
+        if (n == STONE_BALL) gpu.part(n, rolled < LAST, Gpu::turned(V3{BALL, DOWN + BIG - 7.6f, BALL_Z} * K, {0, 0, 1}, rolled / (BIG * K), {-rolled, 0, 0}));
+        if (n == SHARDS) gpu.part(n, rolled >= LAST), gpu.things(rolled >= LAST && (!story || !scripted || story->lies(Story::KEY)));
+        if (n == PLATE) gpu.part(n, true, Gpu::turned({}, {0, 1, 0}, 0, {0, 0, rolled > 0 || rolls ? -1.7f * K : 0}));
+    };
+    if (scripted) for (int d : {2, 3}) swung[d - 2] = story->locked(Story::DEEP, d) ? 0.f : 1.f;
+    if (scripted && story->sprung()) rolled = LAST;
+    Guard guard(hisRound(rolled < LAST), 8);
+
     if (!shot.empty()) {
         Gpu gpu(nullptr, room, atlas);
+        if (below && !o.old) {
+            if (o.line == 3) rolled = LAST, swung[0] = swung[1] = 1;
+            for (int n = 1; n < PARTS; n++) show(gpu, n);
+        }
+        if (bones) {
+            gpu.figure(bones->places, bones->tri, bones->atlas);
+            if (o.line == 2) guard.lie(*bones, DOWN * K);
+            if (o.line == 1) guard.rouse();
+            for (double t = 0; t < o.when; t += 1 / 60.) guard.step(1 / 60.f, look.eye, true, [](V3&) {});
+            gpu.stand(guard.now(*bones, DOWN * K, 1 / 60.f), guard.at);
+        }
         if (farmer) {
             gpu.figure(farmer->places, farmer->tri, farmer->atlas);
             const Farmer::Mouth mouth = o.line && story ? farmer->mouth() : Farmer::Mouth();
@@ -398,6 +439,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     auto carry = [&] {
         SDL_Surface* s = story && story->held() ? story->icon(story->held()) : nullptr;
         gpu.carry(s), SDL_DestroySurface(s);
+        if (below) { show(gpu, SHARDS); return; }
         gpu.things(!story || room.things.empty() || !story->can(HIS_FARM) || story->lies(room.things[0].number));
     };
     carry();
@@ -430,27 +472,70 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     auto guards = [&] { return byStones ? dog && story->barred() : fetch && story->locked(KENNEL_IS, INNER_GATE); };
     if (dog && !byStones && !guards()) watch.settle(DOG_GOES);
     const std::unique_ptr<Growls> growls = dog && story ? story->growls(byStones ? ROAD_IS : KENNEL_IS) : nullptr;
-    constexpr size_t PARTS = 3;
+    constexpr size_t OF_DOG = 3;
     // (before all others, which so have the last word: he pushes nobody through a fence)
-    if (dog) room.blocks.insert(room.blocks.begin(), PARTS + 1, Block{1e7f, 1e7f, 1e7f + 1, 1e7f + 1, 0});
+    if (dog) room.blocks.insert(room.blocks.begin(), OF_DOG + 1, Block{1e7f, 1e7f, 1e7f + 1, 1e7f + 1, 0});
     auto block = [&] {
-        static constexpr float ON[PARTS] = {62, 0, -66}, WIDE[PARTS] = {56, 52, 46};
-        for (size_t i = 0; i < PARTS; i++)
+        static constexpr float ON[OF_DOG] = {62, 0, -66}, WIDE[OF_DOG] = {56, 52, 46};
+        for (size_t i = 0; i < OF_DOG; i++)
             room.blocks[i] = {watch.at.x + std::sin(watch.yaw) * ON[i], watch.at.z + std::cos(watch.yaw) * ON[i], 0, 0, WIDE[i]};
-        room.blocks[PARTS] = watch.leaves() ? Block{1e7f, 1e7f, 1e7f + 1, 1e7f + 1, 0} : byStones ? Block{-2800, -4500, STONES_DOG.x - 60, -2700, 0} : Block{10, DOG_PLACE.z - 115, 272, DOG_PLACE.z, 0};
+        room.blocks[OF_DOG] = watch.leaves() ? Block{1e7f, 1e7f, 1e7f + 1, 1e7f + 1, 0} : byStones ? Block{-2800, -4500, STONES_DOG.x - 60, -2700, 0} : Block{10, DOG_PLACE.z - 115, 272, DOG_PLACE.z, 0};
     };
     if (dog) block();
     if (byStones && guards() && look.eye.x < STONES_DOG.x + 60) look.eye.x = STONES_DOG.x + 260;   // (from the stones, where one was without passing him: not into him)
     if (farmer) farmer->atlas = {};
     if (farmer) room.blocks.push_back({life.at.x, life.at.z, 0, 0, 62});
+    // What is in one's way in the catacombs besides the walls: the gates' leaves, the ball or its pieces, and the skeleton.
+    const size_t fixed = room.blocks.size();
+    const float floor = DOWN * K;
+    // (a gate whose key can't be fetched stands open)
+    if (scripted && story->locked(Story::DEEP, 2) && !story->has(Story::OLD_KEY) && !(story->lies(Story::OLD_KEY) && has(CHAMBER))) swung[0] = 1;
+    if (below && !scripted) swung[0] = swung[1] = 1;
+    constexpr Block NOWHERE{1e7f, 1e7f, 1e7f + 1, 1e7f + 1, 0};
+    auto bar = [&] {
+        auto box = [](float x0, float z0, float x1, float z1) { return Block{x0 * K, z0 * K, x1 * K, z1 * K, 0}; };
+        room.blocks.resize(fixed);
+        room.blocks.push_back(swung[0] < 0.5f ? box(HINGE, GATE - 3, -634, GATE + 3) : box(-791, GATE, HINGE - 6, GATE + 118));
+        room.blocks.push_back(swung[1] < 0.5f ? box(HINGE2, GATE2 - 3, 657, GATE2 + 3) : box(HINGE2 - 8, GATE2 - 122, HINGE2 + 3, GATE2));
+        room.blocks.push_back(bones ? Block{guard.at.x, guard.at.z, 0, 0, guard.dead() ? 0.01f : 50.f} : NOWHERE);
+        room.blocks.push_back(rolled < LAST ? Block{BALL * K - rolled, BALL_Z * K, 0, 0, BIG * K} : Block{-716 * K, -46 * K, 0, 0, 40});
+    };
+    if (below) { for (int n = 1; n < PARTS; n++) show(gpu, n); bar(); }
+    if (bones) {
+        gpu.figure(bones->places, bones->tri, bones->atlas), bones->atlas = {};
+        if (scripted && !story->guarded()) guard.lie(*bones, floor);
+        else if (rolled >= LAST || std::hypot(guard.at.x - look.eye.x, guard.at.z - look.eye.z) < 500) guard = Guard(hisRound(rolled < LAST), look.eye.x < 0 ? 0 : 6);
+    }
+    const std::unique_ptr<Growls> rattles = bones && story ? story->growls(Story::DEEP) : nullptr;
+    Voice gateVoice, ballVoice, dramaVoice;
+    const dl::Pcm creak = below && story ? story->sound("DOOR07.VOC") : dl::Pcm(), drama = below && story ? story->sound("DRAMA1.MUS") : dl::Pcm();
+    // The ball's rolling and its end are heard only in the film's music: here a low rumble, and stones breaking.
+    dl::Pcm rumble, crash;
+    if (below) {
+        rumble.rate = crash.rate = 11025;
+        uint32_t dice = 99;
+        auto noise = [&] { dice = dice * 1103515245u + 12345u; return float(dice >> 16 & 0x7FFF) / 16384 - 1; };
+        float low = 0, lower = 0, sharp = 0;
+        for (int i = 0; i < 11025 * 8; i++) {
+            const float t = float(i) / 11025;
+            low += (noise() - low) * 0.045f, lower += (low - lower) * 0.05f;
+            rumble.samples.push_back(uint8_t(std::clamp(128 + (low * 170 + lower * 900) * (0.75f + 0.25f * std::sin(t * 9 + std::sin(t * 3.1f))) * std::min(1.f, t * 2), 1.f, 255.f)));
+        }
+        for (int i = 0; i < 11025 * 2; i++) {
+            const float t = float(i) / 11025, knock = std::exp(-std::fmod(t, 0.11f + 0.05f * std::floor(t * 3)) * 45) * std::exp(-t * 2.6f);
+            sharp += (noise() - sharp) * 0.35f, low += (noise() - low) * 0.06f;
+            crash.samples.push_back(uint8_t(std::clamp(128 + sharp * 190 * knock + low * 620 * std::exp(-t * 4), 1.f, 255.f)));
+        }
+    }
+    enum At { NOTHING, OLD_GATE, STONE_PLATE, CELL_GATE, TRAPDOOR } at = NOTHING;      // what one stands before there
     SDL_SetWindowTitle(window.get(), ("Dragon Lore in 3D: " + std::string(place.title)).c_str());
 
     const std::vector<std::string> help = {
         "Mouse, or drag a finger on the right half: look   (click: catch the mouse, Esc: let it go)",
         "W A S D or arrows, or a finger on the left half: walk     Shift: run     Wheel: zoom",
-        std::string("Tab (hold): the game's own picture from the nearest spot") + (talker ? "     E, or a click or tap when near: talk to the farmer" : guards() && !byStones ? "     E, or a click or tap when near: give the dog something" : withCow && cow && story && story->cow() < 3 ? "     E, or a click or tap: put the rope on the cow, tie her to the tree" : story && !room.things.empty() ? "     E, or a click or tap when near: take it" : ""),
-        "1: the farm     2: the tavern     3: the cabin (or walk in at its door)     4: the kennel (or out of the farm's gate and right)     5: the pasture     6: the road (left of the gate)     7: the standing stones (west along the road)     8: the burial chamber (the western door there)",
-        std::string("L: new light, or as the game painted it") + (room.outdoors ? "" : "     F: fire") + "     Q: what you hold     X: shadows     F11: full screen     N, twice: begin anew     H: this help",
+        std::string("Tab (hold): the game's own picture from the nearest spot") + (talker ? "     E, or a click or tap when near: talk to the farmer" : guards() && !byStones ? "     E, or a click or tap when near: give the dog something" : withCow && cow && story && story->cow() < 3 ? "     E, or a click or tap: put the rope on the cow, tie her to the tree" : below ? "     E, or a click or tap when near: open it, push it, take it" : story && !room.things.empty() ? "     E, or a click or tap when near: take it" : ""),
+        "1: the farm     2: the tavern     3: the cabin (or walk in at its door)     4: the kennel (or out of the farm's gate and right)     5: the pasture     6: the road (left of the gate)     7: the standing stones (west along the road)     8: the burial chamber (the western door there)     9: the catacombs (the eastern one)",
+        std::string("L: new light, or as the game painted it") + (room.outdoors || !room.fire ? "" : "     F: fire") + "     Q: what you hold     X: shadows     F11: full screen     N, twice: begin anew     H: this help",
         std::to_string(large) + " of " + std::to_string(shots.size()) + " pictures AI upscaled" + (large ? "" : " (tools/upscale.py makes them sharper)") + "     " + gpu.card(),
     };
     bool showHelp = true, wantLight = true, wantFire = true, wantShadows = true, caught = SDL_GetWindowRelativeMouseMode(window.get()), full = SDL_GetWindowFlags(window.get()) & SDL_WINDOW_FULLSCREEN, comparing = false;
@@ -516,7 +601,26 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         } else if (byTree) {
             story->ready(ROPE), story->tie(), carry(), words(showHelp = false);
             if (story->cow() == 3) tieHer(), low(), tell("You tie the cow to the tree. The farmer will be glad to hear it.");
-        } else if (before) story->take(before->number), carry(), words(showHelp = false), tell(std::string("You take the ") + before->name + "."), before = nullptr;
+        } else if (at == OLD_GATE || at == CELL_GATE) {
+            const int n = at == OLD_GATE ? 0 : 1;
+            words(showHelp = false);
+            if (!story->open(n + 2)) { tell(n ? "It is locked. Its key must be somewhere down here." : "It is locked. An old key would fit."); return; }
+            carry(), swung[n] = 0.001f, bar(), at = NOTHING;
+            if (!creak.samples.empty()) gateVoice.gain(0.9f), gateVoice.play(creak);
+            if (story->roused() && bones && !guard.dead()) {
+                if (std::hypot(guard.at.x - look.eye.x, guard.at.z - look.eye.z) > 900) guard.put(V3{-350, 0, -18} * K, 8);      // (round the corner, out of sight)
+                guard.rouse();
+            }
+            tell(n ? "The key turns. Behind the gate there is a trapdoor." : bones && !guard.dead() ? "The old key turns, and stays in the lock. Something in there has heard it." : "The old key turns, and stays in the lock.");
+        } else if (at == STONE_PLATE) {
+            words(showHelp = false);
+            if (!story->press()) return;
+            rolls = true, at = NOTHING, show(gpu, PLATE);
+            if (!drama.samples.empty()) dramaVoice.gain(0.7f), dramaVoice.play(drama);
+            ballVoice.gain(0.2f), ballVoice.play(rumble);
+            tell("The stone gives way. At the end of the corridor something starts to roll...");
+        } else if (at == TRAPDOOR) words(showHelp = false), tell("It leads further down, to a place that isn't here yet.");
+        else if (before) story->take(before->number), carry(), words(showHelp = false), tell(std::string("You take the ") + before->name + "."), before = nullptr;
         else if (story && story->has(WHISTLE) && (facing || story->held() == WHISTLE)) blow();
         else return;
         due = 0;
@@ -581,7 +685,9 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
                 case SDLK_6:
                 case SDLK_7:
                 case SDLK_8:
+                case SDLK_9:
                     if (const int to = int(e.key.key - SDLK_1); to != which && has(to)) next = to, going = false;
+                    else if (to != which) tell(std::string("The way to ") + PLACES[to].title + " needs " + PLACES[to].file + ".KFG, which isn't here.");
                     break;
                 case SDLK_E:
                 case SDLK_RETURN:
@@ -683,6 +789,45 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         look.fire += ((wantFire ? 1.f : 0.f) - look.fire) * (1 - std::exp(-dt * 3));
         look.shadows += ((wantShadows ? 1.f : 0.f) - look.shadows) * (1 - std::exp(-dt * 5));
         if (!wantShadows && look.shadows < 0.004f) look.shadows = 0;
+        if (below) {
+            const V3 you = look.eye;
+            // (whether a wall or a closed gate is between two places)
+            auto open = [&](V3 a, V3 b) {
+                for (int i = 1; i < 24; i++) {
+                    const V3 p = mix(a, b, float(i) / 24);
+                    for (size_t n = 0; n < fixed + 2; n++) { const Block& q = room.blocks[n]; if (q.r > 0 ? std::hypot(p.x - q.x0, p.z - q.z0) < q.r : p.x > q.x0 && p.x < q.x1 && p.z > q.z0 && p.z < q.z1) return false; }
+                }
+                return true;
+            };
+            for (int n = 0; n < 2; n++) if (swung[n] > 0 && swung[n] < 1) swung[n] = std::min(1.f, swung[n] + dt / 1.7f), show(gpu, n + 1);
+            if (rolls) {
+                speed = std::min(speed + 210 * dt, 470.f), rolled = std::min(LAST, rolled + speed * dt);
+                const float x = BALL * K - rolled, off = std::hypot(x - you.x, BALL_Z * K - you.z);
+                ballVoice.gain(std::clamp(1.15f - off / 2600, 0.12f, 1.f));
+                shake = std::clamp(1.2f - off / 900, 0.f, 1.f) * std::min(1.f, speed / 300);
+                if (bones && !guard.dead() && x - guard.at.x < BIG * K + 26 && x - guard.at.x > -BIG * K && std::fabs(guard.at.z - BALL_Z * K) < BIG * K + 20)
+                    guard.burst({-speed * 0.9f, 60, 0}), tell("The ball runs the skeleton down.");
+                if (rolled >= LAST) {
+                    rolls = false, shake = 1.6f, ballVoice.gain(std::clamp(1.2f - off / 2600, 0.3f, 1.f)), ballVoice.play(crash);
+                    show(gpu, SHARDS), tell(std::string("The ball breaks to pieces at the corridor's end.") + (story->lies(Story::KEY) ? " Something fell out of it." : "")), noted = 7;
+                    if (!guard.dead()) guard.keep(hisRound(false));
+                }
+                show(gpu, STONE_BALL);
+            } else shake *= std::exp(-dt * 3.5f);
+            if (guard.dead() && scripted && story->guarded()) story->broken(), due = 0;
+            bar();
+            if (!comparing) keepOut(room, look.eye);
+            auto sees = [&](float x, float z, float far) { const float dx = x * K - you.x, dz = z * K - you.z; return !comparing && std::hypot(dx, dz) < far && std::fabs(turnTo(look.yaw, std::atan2(dx, dz))) < 0.7f; };
+            at = !scripted ? NOTHING : swung[0] <= 0 && sees(-696, GATE, 230) ? OLD_GATE : swung[1] <= 0 && sees(594, GATE2, 230) ? CELL_GATE : !story->sprung() && sees(PRESSED, SOUTH, 230) ? STONE_PLATE : sees(TRAP_X, TRAP_Z, 220) ? TRAPDOOR : NOTHING;
+            if (bones) {
+                const float far = std::hypot(guard.at.x - you.x, guard.at.z - you.z);
+                guard.step(dt, you, !comparing && open(guard.at, you), [&](V3& p) { for (int k = 0; k < 2; k++) { room.blocks[fixed + 2] = NOWHERE, keepOut(room, p); } });
+                if (rattles) rattles->step(passed, guard.dead() ? 0 : guard.walks() ? WALKS : guard.snarls() && far < 700 ? ROARS : 0, std::clamp(1.1f - far / 1500, 0.f, 1.f), guard.walks() ? 0.f : 3.f, guard.walks() ? 26 : 40);
+                bar();
+                if (!comparing) keepOut(room, look.eye);
+                gpu.stand(guard.now(*bones, floor, dt), guard.at);
+            }
+        }
         if (farmer) {
             const V3 to{life.at.x - look.eye.x, life.at.y + HIS_MIDDLE - look.eye.y, life.at.z - look.eye.z};
             const float far = std::sqrt(to.x * to.x + to.z * to.z), aside = turnTo(look.yaw, std::atan2(to.x, to.z));
@@ -737,14 +882,20 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             before = nullptr;
             for (const Thing& t : room.things) {
                 const float x = t.at.x - look.eye.x, z = t.at.z - look.eye.z;
-                if (story->can(HIS_FARM) && story->lies(t.number) && !comparing && std::sqrt(x * x + z * z) < 3.1f * room.eye && std::fabs(turnTo(look.yaw, std::atan2(x, z))) < 0.6f) before = &t;
+                if ((below ? rolled >= LAST : story->can(HIS_FARM)) && story->lies(t.number) && !comparing && std::sqrt(x * x + z * z) < 3.1f * room.eye && std::fabs(turnTo(look.yaw, std::atan2(x, z))) < 0.6f) before = &t;
             }
             noted -= passed;
             say(life.talks ? story->words() : noted > 0 ? note : showHelp ? "" : near ? story->has(BOWL) ? "E: give the farmer the bowl" : "E: talk to the farmer" : facing && byStones ? story->has(WHISTLE) ? "E: blow the whistle" : "The dog won't let you by. He would listen to a whistle." : facing ? story->has(BONE) ? "E: give the dog the bone" : "The dog won't let you through. He looks hungry."
-                : byCow ? story->has(ROPE) ? "E: put the rope round the cow's neck" : "The farmer's cow. On a rope she would come along." : byTree ? "E: tie the cow to the tree" : before ? std::string("E: take the ") + before->name : "", life.talks);
+                : byCow ? story->has(ROPE) ? "E: put the rope round the cow's neck" : "The farmer's cow. On a rope she would come along." : byTree ? "E: tie the cow to the tree" : at == OLD_GATE ? story->has(Story::OLD_KEY) ? "E: open the gate with the old key" : "The gate is locked. An old key would fit." : at == CELL_GATE ? story->has(Story::KEY) ? "E: open the gate with the key" : "This gate is locked too." : at == STONE_PLATE ? "E: push the stone plate" : at == TRAPDOOR ? "E: lift the trapdoor"
+                : before ? std::string("E: take the ") + before->name : "", life.talks);
         }
         if ((due -= passed) < 0) remember();
-        gpu.draw(look);
+        if (shake > 0.01f && !comparing) {        // the ground trembles
+            Look now_ = look;
+            const float t = float(look.seconds);
+            now_.eye.y += shake * 1.6f * std::sin(t * 61), now_.pitch += shake * 0.006f * std::sin(t * 47 + 1), now_.yaw += shake * 0.004f * std::sin(t * 53);
+            gpu.draw(now_);
+        } else gpu.draw(look);
     }
     if (anew) { if (story) story->stop(), say("", false); return 0; }
     if (story) story->stop(), say("", false);
@@ -752,7 +903,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     remember();
     std::error_code ec;
     if (next >= 0 && (o.again || !fs::exists(o.kept(next), ec))) {
-        SDL_Surface* s = write({std::string("One moment: ") + PLACES[next].title + (std::string(PLACES[next].name) == "stones" ? " are" : " is") + " being painted from your pictures. (Only this once.)"});
+        SDL_Surface* s = write({std::string("One moment: ") + PLACES[next].title + (next == CATACOMBS || std::string(PLACES[next].name) == "stones" ? " are" : " is") + " being painted from your pictures. (Only this once.)"});
         gpu.text(s), SDL_DestroySurface(s);
         gpu.draw(look);
     }
@@ -770,7 +921,7 @@ int run(int argc, char** argv) {
         if (a == "--shot") o.shot = next, i++;
         else if (a == "--place") {
             for (which = 0; which < MANY && std::string(next) != PLACES[which].name;) which++;
-            if (which == MANY) throw std::runtime_error("--place: farm, tavern, cabin, kennel, pasture, road, stones or chamber");
+            if (which == MANY) throw std::runtime_error("--place: farm, tavern, cabin, kennel, pasture, road, stones, chamber or catacombs");
             chosen = true, i++;
         } else if (a == "--size") std::sscanf(next, "%d,%d", &o.w, &o.h), i++;
         else if (a == "--at") {

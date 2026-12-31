@@ -307,7 +307,7 @@ Room stones() {
     r.start = {4380, 0, -3685}, r.startYaw = 270;
     r.doors = {{4640, -3900, 4760, -3470, {1, 0, 0}, "road", -3555, -2560, 90},
                {DOORS[0] - DOOR_WIDE, -2110, DOORS[0] + DOOR_WIDE, -1900, {0, 0, 1}, "chamber", -1000, -1.6f, 0},
-               {DOORS[1] - DOOR_WIDE, -2110, DOORS[1] + DOOR_WIDE, -1900, {0, 0, 1}, "", 0, 0, 0, "This door leads under the mound, to a place that isn't here yet."},
+               {DOORS[1] - DOOR_WIDE, -2110, DOORS[1] + DOOR_WIDE, -1900, {0, 0, 1}, "catacombs", -781, -1093, 0},
                {-330, -2140, 30, -2000, {0, 0, 1}, "", 0, 0, 0, "Up there is the circle of stones, a place that isn't here yet."},
                {-3100, -3900, -2950, -3470, {-1, 0, 0}, "", 0, 0, 0, "The way goes on to the west, to a place that isn't here yet."}};
     r.round = {{4380, 0, -3685}, {4100, 0, -3400}, {3700, 0, -3300}, {3171, 0, -3685}, {2382, 0, -3685}, {1656, 0, -3685}, {876, 0, -3685}, {165, 0, -3696}, {-140, 0, -3399}, {-150, 0, -2829}, {-149, 0, -2295}, {603, 0, -2295}, {-149, 0, -2350},

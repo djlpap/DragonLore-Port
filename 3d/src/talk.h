@@ -32,8 +32,8 @@ class Growls {
 public:
     Growls(const dl::Resources& res, const dl::World& world, int type);
     // anim: which of its animations it is in, 0: it is quiet; gain: how loud it is from here; rest: how many seconds
-    // it pauses at the most before it does the same again.
-    void step(double seconds, int anim, float gain, float rest);
+    // it pauses at the most before it does the same again; frames: how many the animation has, 25 a second.
+    void step(double seconds, int anim, float gain, float rest, int frames = 40);
     float loud() const { return loud_; }          // now, 0 to 1
 
 private:
@@ -85,6 +85,16 @@ public:
     int held() const { return world_.held; }          // what one carries; 0: nothing
     SDL_Surface* icon(int n) const;       // the game's small picture of it; null: there is none. The caller destroys it
     bool locked(int location, int door) const;
+    // The catacombs (the place's number is 58), by its scripts: its gates, of which each wants its key in one's hand, the stone
+    // plate that lets the ball go, and whoever keeps watch there.
+    static constexpr int DEEP = 58, OLD_KEY = 18, KEY = 19;
+    bool open(int door);                  // with what one has: whether it is open now
+    bool press();                         // whether the ball rolls now
+    bool sprung() const;                  // whether it has
+    bool roused();                        // whether a script just set him on you; once
+    bool guarded() const { return DEEP <= int(world_.monsters.size()) && world_.monsterType(DEEP) && world_.monsters[DEEP - 1][0x11]; }
+    void broken() { if (guarded()) world_.monsters[DEEP - 1][0x11] = 0; }
+    bool scripted() const { return !world_.objects.empty() && world_.doorScript(DEEP, 1) && world_.doorScript(DEEP, 2) && world_.doorScript(DEEP, 3); }
     std::unique_ptr<Growls> growls(int location) const;       // of whoever is there
     bool talking() const { return !lines_.empty(); }
 

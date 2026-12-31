@@ -86,6 +86,7 @@ std::vector<Shot> Views::things(const Room& room) const {
         dl::Bytes px = v.composite();
         const auto lying = files_[0]->here.objectSprites(i);
         if (const auto s = lying.find(p.object); s != lying.end()) dl::View::draw(px, s->second);
+        if (p.object > 1000) for (const auto& [n, sprites] : files_[0]->here.obstacleSprites(i)) if (n == p.object - 1000 && !sprites.empty()) dl::View::draw(px, sprites[0]);
         Shot s;
         s.number = p.from, s.object = p.object, s.picture = {320, 200, std::vector<uint32_t>(64000)};
         for (size_t k = 0; k < 64000; k++) {

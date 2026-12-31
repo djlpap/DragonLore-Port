@@ -16,7 +16,7 @@ vec3 Lights(vec3 n, vec3 flat_, vec3 v, float gloss, bool shadows) {
     vec3 sum = vec3(0.0);
     for (int i = 0; i < int(walls.w); i++) {
         vec3 d = light[i].xyz - at;
-        float far = length(d), k = max(1.0 - far / light[i].w, 0.0);
+        float far = length(d), k = max(1.0 - far / abs(light[i].w), 0.0);
         if (k <= 0.0) continue;
         d /= far;
         float fall = k * k / (1.0 + far * far * (i == int(walls.w) - 1 ? 0.000012 : 0.0006));   // (the fire is large, and carries far)
@@ -25,7 +25,7 @@ vec3 Lights(vec3 n, vec3 flat_, vec3 v, float gloss, bool shadows) {
         float open = 1.0;
         if (shadows && fall > 0.0004) open = mix(1.0, dot(flat_, d) > -0.05 ? Lamp(i, at, flat_, turn) : 0.0, glow[0].w);
         // (some light comes back from the walls into the shadow)
-        sum += glow[i].rgb * fall * ((max(dot(n, d), 0.0) * 0.8 + shine) * open + 0.2 * mix(0.45, 1.0, open)) * Flicker(float(i));
+        sum += glow[i].rgb * fall * ((max(dot(n, d), 0.0) * 0.8 + shine) * open + 0.2 * mix(0.45, 1.0, open)) * (light[i].w > 0.0 ? Flicker(float(i)) : 0.94);
     }
     return sum;
 }
@@ -50,7 +50,7 @@ void main() {
         return;
     }
     vec3 c = t.rgb;                          // (already linear)
-    if (material == 7) c *= length(normal);  // (made of a piece of a picture: some darker than others)
+    if (material == 7 || material == 12) c *= length(normal);  // (made of a piece of a picture: some darker than others)
     float about = pow(t.a, 2.2);             // the light painted there, to be taken off: what is left is the thing's own colour
     vec3 own = clamp(c / (about + 0.007), 0.0, 1.8) * 0.36;
     own = mix(vec3(0.10, 0.075, 0.055), own, smoothstep(0.0, 0.0011, about));   // (pitch black: there is no telling its colour)
@@ -69,7 +69,8 @@ void main() {
     l += mix(vec3(1.0, 0.80, 0.50), vec3(0.86, 0.95, 0.84), glow[1].w) * s * (1.0 - 0.45 * glow[0].w);
     if (glow[1].w > 0.5) {                   // the grey day at the passage's end: from all of the opening, less further in
         float in_ = max(at.z - walls.x, 0.0);
-        l += vec3(0.62, 0.70, 0.64) * (0.30 + 0.70 * max(-m.z, 0.0) + 0.15 * m.y) / (1.0 + in_ * in_ * 0.000009);
+        float aside = max(abs(at.x - 0.5 * (window[0].x + window[0].y)) - 0.5 * (window[0].y - window[0].x), 0.0) * glow[2].w;
+        l += vec3(0.62, 0.70, 0.64) * (0.30 + 0.70 * max(-m.z, 0.0) + 0.15 * m.y) / (1.0 + in_ * in_ * 0.000009 + aside * aside * 0.0001);
     }
     // The far side of things is no lighter than it was: what was painted stays under it all.
     colour = vec4(c * mix(1.0, 0.95 - 0.50 * glow[0].w, fresh) + own * l * fresh * (1.0 + 1.7 * glow[0].w) + Haze(at, gl_FragCoord.xy), 1.0);

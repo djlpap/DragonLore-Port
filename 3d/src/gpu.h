@@ -17,18 +17,23 @@ struct Look {                      // the camera, and what is on
     float compare = 0;             // how much of the original picture is laid over it
 };
 
+struct Pose { V3 x{1, 0, 0}, y{0, 1, 0}, z{0, 0, 1}, at; };       // a point p goes to at + x p.x + y p.y + z p.z
+
 class Gpu {
 public:
     // window may be null: then only shot() has the picture. Throws std::runtime_error with what is wrong.
     Gpu(SDL_Window* window, const Room& room, const Atlas& atlas);
     ~Gpu();
-    // Out of doors: the farmer or the dog, to be drawn wherever his points are now; none: he isn't there. places must stay.
+    // The farmer, the dog or the skeleton, to be drawn wherever his points are now; none: he isn't there. places must stay.
     // second: one that may be there with him, the cow.
     void figure(const std::vector<Farmer::Place>& places, const std::vector<uint32_t>& tri, const Atlas& atlas, bool second = false);
     void stand(const std::vector<Farmer::Point>& points, V3 at, float yaw = 0, bool second = false);
     void mouth(const Farmer::Mouth& m, int n);             // the farmer's: the n-th
     void caption(const SDL_Surface* s);                    // drawn in the middle, at the bottom; null: none
     void original(const Picture& p);                       // the picture `compare` shows
+    // Indoors: one of the room's moving parts (Patch::part): whether it is there, and where it has moved from where the model has it.
+    static Pose turned(V3 about, V3 axis, float angle, V3 moved = {});
+    void part(int n, bool there, const Pose& pose = {});
     void things(bool there);                               // whether what can be taken along lies there
     void carry(const SDL_Surface* s);                      // drawn at the bottom right; null: none
     void text(const SDL_Surface* s);                       // drawn at the bottom left; null: none

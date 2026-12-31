@@ -35,7 +35,7 @@ float Lamp(int i, vec3 p, vec3 n, float turn) {
     float at_ = sum / many, off = (1.0 - at_) / max(at_, 0.05);      // so much larger than itself is what the light does at its edges
     float t = eye.w, own = float(i) * 5.1;
     vec3 sway = vec3(sin(t * 2.3 + own) * sin(t * 1.1 + own * 2.0), 0.4 * sin(t * 3.7 + own), sin(t * 1.9 + own * 1.7)) * size * 0.35;
-    d -= sway * min(off, 1.5);
+    if (light[i].w > 0.0) d -= sway * min(off, 1.5);
     wide = clamp(size * off, 0.004 * far, 0.16 * far);
     float seen = 0.0;
     for (int k = 0; k < TAPS; k++) {

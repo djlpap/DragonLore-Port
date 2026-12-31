@@ -41,14 +41,27 @@ struct Patch {
     bool one = false;            // all from one view, that which has it best: small and far off, it would only blur
     bool loose = false;          // it isn't just where the views have it (a tree): it hides nothing from them
     bool ghost = false;          // only the views have it (a gate, closed): it hides from them what is behind it, and isn't drawn
-    int object = 0;              // of a piece: the game's object that lies in the view there
+    int object = 0;              // of a piece: the game's object that lies in the view there; 1000 and more: the obstacle of that number less 1000
+    int part = 0;                // it goes with that one of the room's moving parts (Gpu::part)
     int from = 0;                // a piece cut out of this view (from 1), for others to be made of: it has no surface of its own
     float quad[8] = {};          // its corners there, from the top left round to the right (320 x 200)
     int like = -1;               // made of that piece: its u and v are on it, and it has no place of its own
     int x = 0, y = 0, pw = 0, ph = 0;   // its place in the texture, in pixels
 };
 
+// The moving parts of the catacombs, and their numbers (Patch::part).
+enum Moving { STILL, GATE_IN, GATE_CELL, STONE_BALL, SHARDS, PLATE, PARTS };
+// Where they are, as the game counts there; its room is made larger by K.
+namespace deep {
+constexpr float K = 1.562f;
+constexpr float DOWN = -84.4f, SOUTH = -126.4f, IN = -700;        // the floor, the corridor's southern wall, the way in
+constexpr float GATE = -155.5f, HINGE = -757, GATE2 = -158, HINGE2 = 535;      // the two gates, and where they are hung
+constexpr float BALL = 840, BALL_Z = -33, BIG = 68, BREAKS = -688;             // the ball: where it lies in wait, how big it is, where it breaks
+constexpr float PRESSED = 103, TRAP_X = 601, TRAP_Z = -437;       // the plate that lets it go; the trapdoor
+}
+
 struct Candle { V3 flame; float size; };          // where the flame is
+struct Lamp { V3 at, colour; float reach; };      // a light that nobody sees where it comes from: it stands quite still
 struct Veil { V3 at; float wide, high; bool tree = false; };   // a plant the views have before things: an egg-shaped space
 struct Block { float x0, z0, x1, z1; float r; };  // one cannot walk there: r 0: a box; else round, about x0 z0
 
@@ -97,6 +110,7 @@ struct Room {
     std::function<float(float, float)> ground;    // how high the ground is there
     std::vector<Patch> patches;
     std::vector<Candle> candles;
+    std::vector<Lamp> lamps;                      // with the candles, eleven at the most
     std::vector<Block> blocks;
     std::vector<Veil> veils;
     float x0 = 0, z0 = 0, x1 = 0, z1 = 0;         // the walls
@@ -104,6 +118,7 @@ struct Room {
     std::vector<std::array<float, 4>> windows;    // those the sun comes in at, in the left wall: z from and to, y from and to
     bool windowsAhead = false;                    // they are in the wall at z1 instead: x from and to, y from and to
     bool windowsBehind = false;                   // or in that at z0: light from a grey day
+    float aside = 0;                              // how little of that comes round corners: 0: as much as straight ahead
     bool fire = true;                             // there is a hearth; else: the light is at `hearth` itself, over the floor
     V3 hearth;                                    // where a fire would be
     float hearthOut = 30;                         // its light: so much further on z
@@ -131,4 +146,5 @@ Room kennel();   // the shed south of the farm, with its bowl: NICH.KFG
 Room road();     // the one west of it, where the cow strays: RDOG.KFG
 Room pasture();  // the meadow east of it, where the bone lies: PAT1.KFG
 Room chamber();  // the burial chamber under one of the mounds there: CAT1.KFG
+Room catacombs();   // under the other: CAT2.KFG
 Room stones();   // the standing stones, west along the road: DOL1.KFG and DOL2.KFG

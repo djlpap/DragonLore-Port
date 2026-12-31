@@ -38,15 +38,14 @@ Growls::Growls(const dl::Resources& res, const dl::World& world, int type) {
         for (const auto& c : anim) if (!c.sounds.empty()) cues_.back().push_back({c.frame, c.sounds[0]});
     }
 }
-void Growls::step(double seconds, int anim, float gain, float rest) {
-    constexpr int FRAMES = 40;                    // of each animation of his, 25 a second
+void Growls::step(double seconds, int anim, float gain, float rest, int frames) {
     if (anim != anim_) anim_ = anim, clock_ = rest_ = 0, frame_ = -1;
     at_ += seconds;
     seconds = std::min(seconds, 0.1);             // (held up: go on from there, don't hurry after it)
     voice_.gain(gain);
     if (rest_ > 0) rest_ -= seconds;
     else clock_ += seconds;
-    if (clock_ * 25 >= FRAMES) {
+    if (clock_ * 25 >= frames) {
         clock_ = 0, frame_ = -1;
         dice_ = dice_ * 1103515245u + 12345u;
         rest_ = double(rest) * (0.35 + 0.65 * double(dice_ >> 16 & 1023) / 1023);
@@ -163,14 +162,33 @@ bool Story::canLead() const {
         && !world_.videoScripts.empty() && !world_.doorScripts.empty();
 }
 void Story::run(const std::vector<dl::Script>& scripts, int location, int number) {
-    if (!canLead()) return;
+    if (world_.objects.empty() || number < 1) return;
     world_.location = location;
     dl::runScript(scripts, number, world_);       // (its films are what one sees here anyhow)
 }
-void Story::lead() { run(world_.videoScripts, 65, world_.videoScript(65, 1)); }
-void Story::tie() { run(world_.videoScripts, 51, world_.videoScript(51, 1)); }
-void Story::toPasture() { if (cow() == 1) run(world_.doorScripts, 66, world_.doorScript(66, 2)); }
-void Story::fromPasture() { if (cow() == 2) run(world_.doorScripts, 51, world_.doorScript(51, 1)); }
+void Story::lead() { if (canLead()) run(world_.videoScripts, 65, world_.videoScript(65, 1)); }
+void Story::tie() { if (canLead()) run(world_.videoScripts, 51, world_.videoScript(51, 1)); }
+void Story::toPasture() { if (canLead() && cow() == 1) run(world_.doorScripts, 66, world_.doorScript(66, 2)); }
+void Story::fromPasture() { if (canLead() && cow() == 2) run(world_.doorScripts, 51, world_.doorScript(51, 1)); }
+
+bool Story::open(int door) {
+    if (const int key = door == 2 ? OLD_KEY : KEY; has(key)) ready(key), run(world_.doorScripts, DEEP, world_.doorScript(DEEP, door));
+    return !locked(DEEP, door);
+}
+bool Story::sprung() const {
+    const dl::Bytes* b = world_.record(world_.blocks, DEEP, 1);
+    return b && !b->empty() && !(*b)[0];
+}
+bool Story::press() {
+    if (sprung()) return false;
+    run(world_.doorScripts, DEEP, world_.doorScript(DEEP, 1));
+    return sprung();
+}
+bool Story::roused() {
+    const bool was = world_.requestAttack;
+    world_.requestAttack = false;
+    return was;
+}
 
 std::unique_ptr<Growls> Story::growls(int location) const {
     return std::make_unique<Growls>(res_, world_, location >= 1 && size_t(location) <= world_.monsters.size() ? world_.monsterType(location) : 0);
