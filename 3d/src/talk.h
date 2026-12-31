@@ -61,6 +61,12 @@ public:
     void take(int n) { if (held() != n) world_.stow(), world_.hold(n); }
     bool has(int n) const { return world_.held == n || world_.objectState(n) == 1; }      // in one's hand or in the bag
     void ready(int n) { if (has(n)) take(n); }        // into the hand, for a script that asks for it
+    void next();                          // of what one has, another thing into the hand; after the last: none
+    std::string name(int n) const;        // as the game calls it
+    // The dog by the standing stones, by the script of the road: whether he still keeps one from going on; whistle: with
+    // the whistle that one has, he goes away.
+    bool barred() const;
+    void whistle();
     dl::Pcm sound(const std::string& name) const;     // one of the game's; nothing in it: it isn't here
     // The cow, by the scripts of the places: 0: she stands by the road; 1: she comes along; 2: she has come to the pasture; 3 and more: she is tied there.
     int cow() const { return world_.globals[COW]; }

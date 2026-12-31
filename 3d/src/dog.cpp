@@ -682,21 +682,23 @@ void Watch::step(float dt, V3 you) {
     // With his bone he first goes back a few steps, out of the gate: there is room to turn round.
     const V3 behind = home_ - V3{std::sin(homeYaw_), 0, std::cos(homeYaw_)} * 190.f;
     const bool backs = leaves_ && !turned_;
-    const V3 goal = backs ? behind : to_, way{goal.x - at.x, 0, goal.z - at.z};
-    const bool left = leaves_ && length(way) > 8;
-    const bool blocked = far < 210 && dot(unit(way), unit(d)) > 0.6f;     // somebody stands in his way: he waits
+    while (!way_.empty() && std::hypot(way_[0].x - at.x, way_[0].z - at.z) < 60) way_.erase(way_.begin());
+    hears_ = std::max(0.f, hears_ - dt);
+    const V3 goal = backs ? behind : way_.empty() ? to_ : way_[0], way{goal.x - at.x, 0, goal.z - at.z};
+    const bool left = leaves_ && hears_ <= 0 && length(way) > 8;
+    const bool blocked = pace_ < 1 && far < 210 && dot(unit(way), unit(d)) > 0.6f;     // somebody stands in his way: he waits (not if he was whistled at)
     const bool walks = left && !blocked;
     if (backs && !left) turned_ = true;
     go(anger_, !leaves_ && far < 620 ? 1.f : 0.f, 1.4f);
     // He faces whoever comes, as far as the gate lets him.
     const float to = std::atan2(d.x, d.z);
-    const float want = backs ? homeYaw_ : walks ? std::atan2(way.x, way.z) : leaves_ ? (far < 500 ? to : yaw) : homeYaw_ + (far < 620 ? std::clamp(std::remainder(to - homeYaw_, 2 * PI), -0.35f, 0.35f) : 0.f);
+    const float want = backs ? homeYaw_ : walks ? std::atan2(way.x, way.z) : leaves_ ? (far < 500 ? to : yaw) : homeYaw_ + (far < 620 ? std::clamp(std::remainder(to - homeYaw_, 2 * PI), -about_, about_) : 0.f);
     const float off = std::remainder(want - yaw, 2 * PI);
     const bool turns = std::fabs(off) > (turning_ > 0.05f || walks ? 0.04f : leaves_ ? 0.9f : 0.2f);
     go(turning_, turns ? 1.f : 0.f, 3);
     yaw += std::clamp(off, -1.5f * dt, 1.5f * dt) * turning_;
     go(going_, walks && std::fabs(off) < 0.6f ? 1.f : 0.f, 1.8f);
-    const float pace = backs ? 0.55f : 0.8f;     // double steps a second
+    const float pace = backs ? 0.55f : pace_;
     if (going_ > 0 || turning_ > 0) phase_ += dt * pace * std::max(going_, turning_ * 0.8f) * (backs ? -1.f : 1.f), phase_ -= std::floor(phase_);
     const float on = std::min(Dog::stride() * pace * going_ * dt, length(way));
     if (on > 0 && walks) at = at + unit(way) * on;
@@ -704,7 +706,7 @@ void Watch::step(float dt, V3 you) {
     const bool looks = !walks && far < 900 && std::fabs(seen) < 1.5f;
     const float k = 1 - std::exp(-dt * 4);
     headYaw_ += ((looks ? std::clamp(seen, -0.7f, 0.7f) : 0.f) - headYaw_) * k;
-    headPitch_ += ((looks ? -0.10f : 0.05f) - headPitch_) * k;
+    headPitch_ += ((hears_ > 0 ? -0.30f : looks ? -0.10f : 0.05f) - headPitch_) * k;
     bark_ += (growl - bark_) * (1 - std::exp(-dt * 14));
 }
 

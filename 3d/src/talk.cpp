@@ -108,6 +108,29 @@ SDL_Surface* Story::icon(int n) const {
     } catch (const std::exception&) { return nullptr; }
 }
 
+void Story::next() {
+    const int most = int(world_.objects.size()), from = held();
+    int n = from + 1;
+    while (n <= most && !has(n)) n++;
+    if (from) world_.stow();
+    if (n <= most && !held()) world_.hold(n);
+}
+
+std::string Story::name(int n) const {
+    const std::string s = world_.itemName(n);
+    return !s.empty() ? s : n == 3 ? "The rope" : n == 20 ? "The bone" : n == 21 ? "The bowl" : n == 31 ? "The ring" : n == 41 ? "The whistle" : "Something";
+}
+
+bool Story::barred() const {
+    return world_.invScripts.size() > 65 && world_.invScripts[65] && !world_.invScripts2.empty() && world_.objectState(41) >= 0 && size_t(65) <= world_.monsters.size() && world_.monsterType(65) && locked(65, 1);
+}
+void Story::whistle() {
+    if (!barred() || !has(41)) return;
+    ready(41);
+    world_.location = 65;
+    dl::runScript(world_.invScripts2, world_.invScripts[65], world_);     // (its film is what one sees here anyhow)
+}
+
 dl::Pcm Story::sound(const std::string& name) const {
     auto b = res_.tryLoad("SD\\" + name);
     if (!b) b = res_.tryLoad(name);

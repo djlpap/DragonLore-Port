@@ -40,7 +40,16 @@ decides what happens; then the farmer wants his cow.
 She stands by the road to the farm, near the pond. A rope hangs in the cabin, on the post by the door: take it with E, go up to her, and press E
 again. She comes along then, beside you or behind, through the gates too. Lead her to the pasture, stand by the tree near the white
 shelter and press E: she is tied to it. If you leave the pasture before you have tied her, she goes back to the road, as in the game. Then
-the farmer has more to say, and gives you a ring and a whistle. They can't be used here yet.
+the farmer has more to say, and gives you a ring and a whistle.
+
+### The whistle and the ring
+
+Q takes another of the things you have into your hand, with its name (from `SMALLENG.BIN`), and after the last puts it away. With the whistle in your hand, E blows it.
+At the other end of the road, before the standing stones, stands a second dog, and lets nobody by. When he hears the whistle, anywhere on that
+road, he looks up, turns and trots off along the stones, out of sight. The whistle is used up then, as in the game, and the way is free. It leads to
+places that aren't here yet, and one of them, a tomb, is what the ring opens: for now you can only carry it.
+
+This dog is there if `COND.INV` and `VARIABLE.INV` are, and the first dog's files. The whistle sounds with `SD\SIFFLET.VOC`.
 
 The cow is there if both `RDOG.KFG` and `PAT1.KFG` are: her pictures are parts of those places' own. She lows with `SD\COW01.VOC`. For the quest `COND.VID` and `VARIABLE.VID` have to be there too.
 
@@ -54,6 +63,7 @@ What you have done is not saved: it begins anew with the program. Keys 1 to 5 go
 | W A S D or the arrows | walk; with Shift, run |
 | Wheel | zoom |
 | E, Space or a click; a tap; a controller's X | near the farmer: talk to him, or give him the bowl. Again: his next words, or no more. Near the bone or the bowl: take it. Near the dog: give him the bone. Near the rope: take it. Near the cow, with the rope: lead her; by the tree in the pasture: tie her |
+| Q, the right mouse button, a controller's Y, or a tap on what you hold | another of your things into the hand, or none |
 | Tab, held | the game's own picture from the nearest spot, to compare |
 | L | new light, or as the game painted it |
 | 1, 2, 3, 4, 5, 6 | to the farm, to the tavern, to the cabin, to the kennel, to the pasture, to the road |
@@ -107,7 +117,7 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
   cut out of all the outlines, his arms, neck and feet are run together into one skin (about 316,000 triangles), and it is painted from the pictures.
 - `dog.cpp`: the dog. The game has him as 320 pictures of walking, from eight sides; his bones and how they move were measured from those as the farmer's
   were. His body is one skin, cut out of the outlines on your computer, with teeth, tongue, eyes and claws, and some 60,000
-  tufts of hair that take their colour from the pictures. Also how he guards the gate, and walks off.
+  tufts of hair that take their colour from the pictures. Also how he guards the gate, and walks off; the one by the standing stones is the same.
 - `cow.cpp`: the cow. The game has no pictures of her walking, only 29 views of her standing in two places. Her shape was measured from those; on
   your computer it is made as one skin (about 117,000 triangles) and painted from the pictures. How she walks, grazes, chews and blinks is made up. Also how she follows on the rope.
 - `sheet.cpp`: a figure's pictures, sorted by side and step, for the farmer and the dog.
@@ -138,7 +148,7 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
 - The farm needs up to 3 GB of memory while it is being painted (2 GB without upscaled pictures), the kennel nearly 4 GB, and probably more with
   upscaled pictures. That is only the first time.
 - It takes about 200 MB of the graphics card's memory.
-- The farmer only stands and carves, strolls a few steps when nobody is near, looks at whoever comes, and talks. The bone, the bowl and the rope are the only things to find and carry yet, and
+- The farmer only stands and carves, strolls a few steps when nobody is near, looks at whoever comes, and talks. The bone, the bowl, the rope, the ring and the whistle are the only things to carry yet, and
   he doesn't walk off to put it away, as he does in the game: a line of words says so.
   His neck is longer than in the game's pictures, where his beard lies on his chest. The stick he carves, the top of his head and what his arms
   always cover are guesses.
