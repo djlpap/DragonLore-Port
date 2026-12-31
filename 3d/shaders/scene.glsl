@@ -7,7 +7,8 @@ layout(std140, set = SCENE_SET, binding = 0) uniform Scene {
     vec4 window[3];    // the left wall's: z from and to, y from and to (out of doors other things: land.glsl)
     vec4 walls;        // x of the left wall (z of that ahead), whether the windows are ahead, y of the floor, lights
     vec4 light[12];    // (w less than 0: as far, but it stands quite still)
-    vec4 glow[12];     // the first's w: how much of the shadows there is; the second's: whether a grey day comes in, not the sun; the third's: how little of that comes round corners
+    vec4 glow[12];     // the first's w: how much of the shadows there is; the second's: whether a grey day comes in, not the sun; the third's: how little of that comes round corners;
+                       // the fourth's: 1 while the picture that a polished floor mirrors is drawn; the next two's: 1 / that picture's size
     mat4 sunView;      // the room as the sun sees it
 };
 #ifdef SHADOWS

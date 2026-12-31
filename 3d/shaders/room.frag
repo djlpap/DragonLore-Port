@@ -4,6 +4,7 @@
 #define SHADOWS
 #include "scene.glsl"
 layout(set = 2, binding = 0) uniform sampler2D paint;   // the views' pictures; a: how light it is painted round about
+layout(set = 2, binding = 5) uniform sampler2D mirror;  // the room as a polished floor shows it
 layout(location = 0) centroid in vec3 at;
 layout(location = 1) centroid in vec3 normal;
 layout(location = 2) centroid in vec2 uv;
@@ -31,6 +32,7 @@ vec3 Lights(vec3 n, vec3 flat_, vec3 v, float gloss, bool shadows) {
 }
 
 void main() {
+    if (glow[3].w > 0.5 && at.y < walls.z + 0.4) discard;       // (nothing under the floor is mirrored in it)
     vec3 v = normalize(eye.xyz - at), n = normalize(normal);
     if (dot(n, v) < 0.0) n = -n;
     float fresh = right.w;
@@ -74,4 +76,12 @@ void main() {
     }
     // The far side of things is no lighter than it was: what was painted stays under it all.
     colour = vec4(c * mix(1.0, 0.95 - 0.50 * glow[0].w, fresh) + own * l * fresh * (1.0 + 1.7 * glow[0].w) + Haze(at, gl_FragCoord.xy), 1.0);
+    if (material == 13 && glow[4].w > 0.0) {  // polished: the flatter one looks, the more it mirrors; its joints less
+        float turn = Turn(gl_FragCoord.xy), far = length(eye.xyz - at);
+        vec2 to = gl_FragCoord.xy * vec2(glow[4].w, glow[5].w) + (m.xz - n.xz) * 0.02;
+        vec3 r = vec3(0.0);
+        for (int i = 0; i < 6; i++) r += min(textureLod(mirror, to + Disc(i, 6, turn) * vec2(glow[4].w / glow[5].w, 1.0) * 0.0035, 0.0).rgb, vec3(3.0));
+        float k = fresh * mix(0.20, 0.72, pow(1.0 - max(dot(n, v), 0.0), 2.5)) * smoothstep(0.35, 0.8, h);
+        colour.rgb = mix(colour.rgb, r / 6.0, k);
+    }
 }

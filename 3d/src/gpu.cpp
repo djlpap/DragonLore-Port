@@ -34,7 +34,7 @@ struct Gpu::Parts {
     SDL_GPUDevice* dev = nullptr;
     SDL_GPUTextureFormat out = PLAIN, depthFormat = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
     SDL_GPUSampleCount smooth = SDL_GPU_SAMPLECOUNT_4;
-    SDL_GPUGraphicsPipeline *solid = nullptr, *glass = nullptr, *flame = nullptr, *small = nullptr, *last = nullptr, *over = nullptr, *lastShot = nullptr, *overShot = nullptr, *shadow = nullptr, *mirrored = nullptr, *grass = nullptr;
+    SDL_GPUGraphicsPipeline *solid = nullptr, *glass = nullptr, *flame = nullptr, *small = nullptr, *last = nullptr, *over = nullptr, *lastShot = nullptr, *overShot = nullptr, *shadow = nullptr, *mirrored = nullptr, *mirroredFlame = nullptr, *grass = nullptr;
     SDL_GPUBuffer *points = nullptr, *corners = nullptr;
     Uint32 solids = 0, things = 0, glasses = 0, flames = 0;   // indices, one after the other; things: the last of the solids
     bool thingsThere = true;
@@ -65,7 +65,7 @@ struct Gpu::Parts {
     } men[2];
     SDL_GPUTexture* manLit = nullptr;                 // their shadows, side by side
     Lens lens;
-    bool outdoors = false;
+    bool outdoors = false, polished = false;          // polished: the floor mirrors
     Part water{0, 0, {}, 0, false};
     Scene scene{};
     V3 hearth;
@@ -75,7 +75,7 @@ struct Gpu::Parts {
         if (!dev) return;
         SDL_WaitForGPUIdle(dev);
         between(0, 0);
-        for (auto* p : {solid, glass, flame, small, last, over, lastShot, overShot, shadow, mirrored, grass}) if (p) SDL_ReleaseGPUGraphicsPipeline(dev, p);
+        for (auto* p : {solid, glass, flame, small, last, over, lastShot, overShot, shadow, mirrored, mirroredFlame, grass}) if (p) SDL_ReleaseGPUGraphicsPipeline(dev, p);
         for (Man& m : men) {
             if (m.up) SDL_ReleaseGPUTransferBuffer(dev, m.up);
             for (auto* b : {m.points, m.corners}) if (b) SDL_ReleaseGPUBuffer(dev, b);
@@ -186,7 +186,7 @@ struct Gpu::Parts {
         if (smooth != SDL_GPU_SAMPLECOUNT_1) color = texture(HDR, SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, w, h, 1, smooth);
         depth = texture(depthFormat, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET, w, h, 1, smooth);
         flat = texture(HDR, both, w, h);
-        if (outdoors) mirror = texture(HDR, both, std::max(1, w / 2), std::max(1, h / 2)), mirrorDepth = texture(depthFormat, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET, std::max(1, w / 2), std::max(1, h / 2));
+        if (outdoors || polished) mirror = texture(HDR, both, std::max(1, w / 2), std::max(1, h / 2)), mirrorDepth = texture(depthFormat, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET, std::max(1, w / 2), std::max(1, h / 2));
         for (int i = 0; i < GLOWS; i++) glow[i] = texture(HDR, both, std::max(1, w >> (i + 1)), std::max(1, h >> (i + 1)));
     }
 
@@ -252,6 +252,33 @@ struct Gpu::Parts {
                 SDL_EndGPURenderPass(on);
             }
         }
+        if (polished) {
+            scene.glow[3][3] = 0, scene.glow[4][3] = 1 / float(tw), scene.glow[5][3] = 1 / float(th);
+            if (l.fresh > 0 && f.y - l.tall < 0.05f) {       // (else one sees no floor)
+                Scene s = scene;
+                M4 turned;
+                turned.m[0] = turned.m[10] = turned.m[15] = 1, turned.m[5] = -1, turned.m[13] = 2 * scene.walls[2];
+                const M4 under = view * turned;
+                std::memcpy(s.view, under.m, sizeof s.view);
+                s.eye[1] = 2 * scene.walls[2] - l.eye.y, s.glow[3][3] = 1;
+                SDL_GPUColorTargetInfo c{};
+                c.texture = mirror, c.clear_color = {0, 0, 0, 1}, c.load_op = SDL_GPU_LOADOP_CLEAR, c.store_op = SDL_GPU_STOREOP_STORE;
+                SDL_GPUDepthStencilTargetInfo d{};
+                d.texture = mirrorDepth, d.clear_depth = 1, d.load_op = SDL_GPU_LOADOP_CLEAR, d.store_op = SDL_GPU_STOREOP_DONT_CARE;
+                d.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE, d.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+                SDL_GPURenderPass* on = SDL_BeginGPURenderPass(cmd, &c, 1, &d);
+                SDL_PushGPUVertexUniformData(cmd, 0, &s, sizeof s);
+                SDL_PushGPUFragmentUniformData(cmd, 0, &s, sizeof s);
+                SDL_BindGPUGraphicsPipeline(on, mirrored);
+                SDL_BindGPUVertexBuffers(on, 0, &v, 1);
+                SDL_BindGPUIndexBuffer(on, &x, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+                const SDL_GPUTextureSamplerBinding none[6] = {{paint, fine}, {lamps, nearer}, {lamps, point}, {sunlit, nearer}, {sunlit, point}, {paint, plain}};
+                SDL_BindGPUFragmentSamplers(on, 0, none, 6);
+                SDL_DrawGPUIndexedPrimitives(on, solids, 1, 0, 0, 0);
+                if (flames) SDL_BindGPUGraphicsPipeline(on, mirroredFlame), SDL_DrawGPUIndexedPrimitives(on, flames, 1, solids + glasses, 0, 0);
+                SDL_EndGPURenderPass(on);
+            }
+        }
         SDL_GPUColorTargetInfo c{};
         c.clear_color = {0, 0, 0, 1}, c.load_op = SDL_GPU_LOADOP_CLEAR;
         if (color) c.texture = color, c.resolve_texture = flat, c.store_op = SDL_GPU_STOREOP_RESOLVE;
@@ -262,9 +289,9 @@ struct Gpu::Parts {
         SDL_GPURenderPass* on = SDL_BeginGPURenderPass(cmd, &c, 1, &d);
         SDL_PushGPUVertexUniformData(cmd, 0, &scene, sizeof scene);
         SDL_PushGPUFragmentUniformData(cmd, 0, &scene, sizeof scene);
-        const SDL_GPUTextureSamplerBinding inside[5] = {{paint, fine}, {lamps, nearer}, {lamps, point}, {sunlit, nearer}, {sunlit, point}};
+        const SDL_GPUTextureSamplerBinding inside[6] = {{paint, fine}, {lamps, nearer}, {lamps, point}, {sunlit, nearer}, {sunlit, point}, {polished ? mirror : paint, plain}};
         const SDL_GPUTextureSamplerBinding* s = outdoors ? day : inside;
-        const Uint32 many = outdoors ? 6 : 5;
+        const Uint32 many = 6;
         SDL_BindGPUGraphicsPipeline(on, solid);
         SDL_BindGPUVertexBuffers(on, 0, &v, 1);
         SDL_BindGPUIndexBuffer(on, &x, SDL_GPU_INDEXELEMENTSIZE_32BIT);
@@ -275,8 +302,8 @@ struct Gpu::Parts {
             if (outdoors) drawMen(on, day[5]);
             else {
                 bindMan(on, men[0]);
-                const SDL_GPUTextureSamplerBinding own[5] = {{men[0].paint, fine}, s[1], s[2], s[3], s[4]};
-                SDL_BindGPUFragmentSamplers(on, 0, own, 5);
+                const SDL_GPUTextureSamplerBinding own[6] = {{men[0].paint, fine}, s[1], s[2], s[3], s[4], s[5]};
+                SDL_BindGPUFragmentSamplers(on, 0, own, 6);
                 SDL_DrawGPUIndexedPrimitives(on, men[0].faces, 1, 0, 0, 0);
             }
             SDL_BindGPUVertexBuffers(on, 0, &v, 1);
@@ -570,14 +597,14 @@ Gpu::Gpu(SDL_Window* window, const Room& room, const Atlas& atlas) : p_(new Part
     if (!SDL_GPUTextureSupportsSampleCount(p.dev, HDR, p.smooth) || !SDL_GPUTextureSupportsSampleCount(p.dev, p.depthFormat, p.smooth)) p.smooth = SDL_GPU_SAMPLECOUNT_1;
 
     SDL_GPUShader* rv = p.shader(room_vert, true, 0, 1);
-    SDL_GPUShader* rf = p.shader(room_frag, false, 5, 1);
+    SDL_GPUShader* rf = p.shader(room_frag, false, 6, 1);
     SDL_GPUShader* fv = p.shader(flame_vert, true, 0, 1);
     SDL_GPUShader* ff = p.shader(flame_frag, false, 0, 1);
     SDL_GPUShader* ov = p.shader(over_vert, true, 0, 1);
     SDL_GPUShader* cf = p.shader(copy_frag, false, 1, 1);
     SDL_GPUShader* sf = p.shader(small_frag, false, 1, 1);
     SDL_GPUShader* lf = p.shader(last_frag, false, 5, 1);
-    p.lens = room.lens, p.outdoors = room.outdoors;
+    p.lens = room.lens, p.outdoors = room.outdoors, p.polished = room.polished && !room.outdoors;
     if (room.outdoors) {
         SDL_GPUShader* lv = p.shader(land_vert, true, 0, 1);
         SDL_GPUShader* lt = p.shader(land_frag, false, 6, 1);
@@ -591,6 +618,7 @@ Gpu::Gpu(SDL_Window* window, const Room& room, const Atlas& atlas) : p_(new Part
     } else {
         p.solid = p.pipe(rv, rf, true, Parts::kSolid, HDR);
         p.glass = p.pipe(rv, rf, true, Parts::kOver, HDR);
+        if (p.polished) p.mirrored = p.pipe(rv, rf, true, Parts::kSolid, HDR, true, true), p.mirroredFlame = p.pipe(fv, ff, true, Parts::kAdd, HDR, true, true);
     }
     p.flame = p.pipe(fv, ff, true, Parts::kAdd, HDR);
     p.small = p.pipe(ov, sf, false, Parts::kSolid, HDR);
@@ -656,8 +684,10 @@ Gpu::Gpu(SDL_Window* window, const Room& room, const Atlas& atlas) : p_(new Part
     }
     for (float i = 0; i < 3 && !room.outdoors && room.fire; i++) square({room.hearth.x + (i - 1) * 7, room.floor + 13 + 24, room.hearth.z + std::copysign(i * 5, room.hearthOut)}, 38 - 4 * i, 24, 3 + i * 5, 2);
     for (size_t i = 0; i < room.candles.size(); i++) {
-        square(room.candles[i].flame, 1.5f, 3.4f, float(i), 0);
-        square(room.candles[i].flame, 17, 17, float(i), 1);
+        const Candle& q = room.candles[i];
+        if (q.size > 1) { square(q.flame, 2.3f * q.size, 4 * q.size, float(i), 4), square(q.flame, 9 * q.size, 9 * q.size, float(i), 1); continue; }
+        square(q.flame, 1.5f, 3.4f, float(i), 0);
+        square(q.flame, 17, 17, float(i), 1);
     }
     p.flames = Uint32(corners.size()) - p.solids - p.glasses;
     // What moves comes last, each part by itself.
@@ -680,8 +710,8 @@ Gpu::Gpu(SDL_Window* window, const Room& room, const Atlas& atlas) : p_(new Part
     Scene& c = p.scene;
     p.candles = std::min(11, int(room.candles.size()));
     for (int i = 0; i < p.candles; i++) {
-        const V3 f = room.candles[size_t(i)].flame;
-        const float l[4] = {f.x, f.y + 2, f.z, 300}, g[4] = {1.5f, 0.78f, 0.30f, 0};
+        const V3 f = room.candles[size_t(i)].flame + room.candles[size_t(i)].out;
+        const float s = room.candles[size_t(i)].size, l[4] = {f.x, f.y + 2, f.z, s > 1 ? 1000.f : 300.f}, k = s > 1 ? 1.2f * s : 1, g[4] = {1.5f * k, (s > 1 ? 0.88f : 0.78f) * k, (s > 1 ? 0.42f : 0.30f) * k, 0};
         std::memcpy(c.light[i], l, 16), std::memcpy(c.glow[i], g, 16);
     }
     for (const Lamp& l : room.lamps) {       // (less than 0: it stands still)

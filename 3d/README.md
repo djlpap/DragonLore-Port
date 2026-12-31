@@ -1,11 +1,11 @@
-# The farm, the cabin, the road, the standing stones, the burial chamber, the catacombs, the kennel, the pasture and the tavern in 3D
+# The farm, the cabin, the road, the standing stones, the burial chamber, the catacombs, the hall under them, the kennel, the pasture and the tavern in 3D
 
-A trial: places of Dragon Lore to walk about in freely: the farm where the game begins, the cabin on it, the kennel down the road, the pasture beside that, the standing stones at the road's other end, the burial chamber and the catacombs under them, and the tavern. It is a
+A trial: places of Dragon Lore to walk about in freely: the farm where the game begins, the cabin on it, the kennel down the road, the pasture beside that, the standing stones at the road's other end, the burial chamber and the catacombs under them, the hall further down, and the tavern. It is a
 program of its own, beside the port, and changes nothing in it.
 
-The game shows a place as pictures from fixed spots, eight ways to look from each: 24 of the tavern, 176 of the farm, 8 of the fork outside its gate, 16 of the cabin, 160 of the kennel, 184 of the pasture, 120 of the road, 96 of the standing stones, 96 of the burial chamber, 98 of the catacombs.
+The game shows a place as pictures from fixed spots, eight ways to look from each: 24 of the tavern, 176 of the farm, 8 of the fork outside its gate, 16 of the cabin, 160 of the kennel, 184 of the pasture, 120 of the road, 96 of the standing stones, 96 of the burial chamber, 98 of the catacombs, 48 of the hall under them.
 They were rendered with one exact camera, so a place's shape can be measured from them. `src/farm.cpp`,
-`src/cabin.cpp`, `src/kennel.cpp`, `src/pasture.cpp`, `src/road.cpp`, `src/stones.cpp`, `src/chamber.cpp`, `src/catacombs.cpp` and `src/tavern.cpp` are those shapes. The pictures are laid back on to them when the program starts, from **your own
+`src/cabin.cpp`, `src/kennel.cpp`, `src/pasture.cpp`, `src/road.cpp`, `src/stones.cpp`, `src/chamber.cpp`, `src/catacombs.cpp`, `src/passage.cpp` and `src/tavern.cpp` are those shapes. The pictures are laid back on to them when the program starts, from **your own
 game's files**; there are none in here.
 
 ## Running it
@@ -17,8 +17,8 @@ folder:
 ./lore3d /path/to/game
 ```
 
-On Windows it also looks at the CD drives. A folder with just `CAB1.KFG` (the farm and the cabin), `NICH.KFG` (the kennel), `PAT1.KFG` (the pasture), `RDOG.KFG` (the road), `DOL1.KFG` and `DOL2.KFG` (the standing stones), `CAT1.KFG` (the burial chamber), `CAT2.KFG` (the catacombs) or `OBRG.KFG` (the tavern) is enough. If `UPSCALED2.DAT` or
-`UPSCALED.DAT` is there too ([AI upscaled views](../README.md#ai-upscaled-views)), it takes those sharper pictures. It begins at the farm; `--place tavern`, `cabin`, `kennel`, `pasture`, `road`, `stones`, `chamber` or `catacombs` begins there.
+On Windows it also looks at the CD drives. A folder with just `CAB1.KFG` (the farm and the cabin), `NICH.KFG` (the kennel), `PAT1.KFG` (the pasture), `RDOG.KFG` (the road), `DOL1.KFG` and `DOL2.KFG` (the standing stones), `CAT1.KFG` (the burial chamber), `CAT2.KFG` (the catacombs), `TRAP.KFG` (the hall under them) or `OBRG.KFG` (the tavern) is enough. If `UPSCALED2.DAT` or
+`UPSCALED.DAT` is there too ([AI upscaled views](../README.md#ai-upscaled-views)), it takes those sharper pictures. It begins at the farm; `--place tavern`, `cabin`, `kennel`, `pasture`, `road`, `stones`, `chamber`, `catacombs` or `passage` begins there.
 The farmer stands in front of his house if `MO\FARM0001.HNM` is there (and `LP\FARM0001.LIP`, for his face); without them the farm is empty.
 `UPPEOPLE.DAT`, his pictures upscaled, makes his skin sharper: `python3 upscale.py --only FARM0001`, some minutes.
 
@@ -65,7 +65,7 @@ Behind the eastern door a gate of iron bars shuts the way. Open it with the old 
 has heard you: it comes at you with its axe raised, and after a while goes back to its round. **It only threatens**: there are no weapons in this trial yet, so there is no
 fight either, though in the game there is one. Round the corner runs a long corridor with rails on its floor and a great ball of stone at its end. A stone plate in the
 wall opposite the last passage sets the ball rolling; stand aside. It breaks at the corridor's other end, and a key falls out of it. That key opens the second gate,
-near where the ball lay. Behind it is a trapdoor, which leads further down, to a place that isn't here yet.
+near where the ball lay. Behind it is a trapdoor: press E at it to go down.
 
 If the skeleton is in the ball's way, the ball runs it down. That is an addition: in the game it does not. If the ball reaches you, it pushes you aside and does no harm.
 
@@ -79,6 +79,15 @@ The cow is there if both `RDOG.KFG` and `PAT1.KFG` are: her pictures are parts o
 The dog is there if `MO\DOGI0001.HNM` is, and growls with `SD\DOGI.SND`. If `PAT1.KFG` or the files for talking are missing, he lets you by; if `NICH.KFG` or
 those are, the cabin is open from the start.
 Keys 1 to 9 go anywhere, locked or not.
+
+### The hall under the catacombs
+
+The trapdoor leads down to a landing, with stairs between two banisters of marble. Four torches burn there, and the polished floor mirrors them, the pillars
+and the great door. In the game the farmer's ring opens that door. Here it stays shut for now: the tomb behind it isn't here yet. The way back is the ladder on the
+landing (E).
+
+The game's pictures don't show how one gets down there, so the ladder and the hatch are made up. The ceiling, the outer sides of the banisters and the undersides
+of things are black in them; here they are of the same stone, marble and oak.
 
 ### Saving
 
@@ -96,18 +105,18 @@ If the program's folder can't be written to, nothing is saved, and you are told 
 | Mouse (click to catch it, Esc lets it go) | look |
 | W A S D or the arrows | walk; with Shift, run |
 | Wheel | zoom |
-| E, Space or a click; a tap; a controller's X | near the farmer: talk to him, or give him the bowl. Again: his next words, or no more. Near the bone or the bowl: take it. Near the dog: give him the bone. Near the rope or a key: take it. By a gate in the catacombs, the stone plate or the trapdoor: open or push it. Near the cow, with the rope: lead her; by the tree in the pasture: tie her |
+| E, Space or a click; a tap; a controller's X | near the farmer: talk to him, or give him the bowl. Again: his next words, or no more. Near the bone or the bowl: take it. Near the dog: give him the bone. Near the rope or a key: take it. By a gate in the catacombs, the stone plate, the trapdoor, or the ladder and the door in the hall under them: open it, push it, climb it. Near the cow, with the rope: lead her; by the tree in the pasture: tie her |
 | Q, the right mouse button, a controller's Y, or a tap on what you hold | another of your things into the hand, or none |
 | Tab, held | the game's own picture from the nearest spot, to compare |
 | L | new light, or as the game painted it |
-| 1, 2, 3, 4, 5, 6, 7, 8, 9 | to the farm, to the tavern, to the cabin, to the kennel, to the pasture, to the road, to the standing stones, to the burial chamber, to the catacombs |
+| 1, 2, 3, 4, 5, 6, 7, 8, 9, 0 | to the farm, to the tavern, to the cabin, to the kennel, to the pasture, to the road, to the standing stones, to the burial chamber, to the catacombs, to the hall under them |
 | F | the hearth's fire, in the tavern and the cabin |
 | X | shadows on or off (off is quicker on a slow graphics card) |
 | N, twice | begin anew |
 | F11, H, Esc | full screen, help, quit |
 
 The first time, a place is painted from your pictures: some seconds, for the farm perhaps half a minute. The painting
-is then kept beside the program, in `farm.painted`, `cabin.painted`, `kennel.painted`, `pasture.painted`, `road.painted`, `stones.painted`, `chamber.painted`, `catacombs.painted` and `tavern.painted` (30 to 75 MB each), and from then on
+is then kept beside the program, in `farm.painted`, `cabin.painted`, `kennel.painted`, `pasture.painted`, `road.painted`, `stones.painted`, `chamber.painted`, `catacombs.painted`, `passage.painted` and `tavern.painted` (10 to 75 MB each), and from then on
 it opens in about a second. The farmer is kept too, in `farmer.painted` (about 12 MB), the dog in `dog.painted` (about 38 MB) and the cow in `cow.painted` (about 12 MB). Apart from these and your save, nothing is written, and nothing anywhere else. If the program's folder can't be written to, it paints each time.
 
 It is painted again by itself if the pictures change (say, once you have upscaled them), if a newer version of the program
@@ -145,6 +154,7 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
   have mist in them; how thick it is was measured, and it is taken out of them before they are laid on the stones, and put back when it is drawn.
 - `chamber.cpp`: the round hall with its vault, ribs, chandelier and skulls, the passage and the steps (about 985,000 triangles).
 - `catacombs.cpp`: the walls, the iron frames with their skulls, the two gates, the ball, its pieces and the plate (about 1,220,000 triangles). `tomb.h`: what it shares with the chamber.
+- `passage.cpp`: the hall under the catacombs, its stairs, banisters, pillars, door and torches (about 400,000 triangles).
 - `skeleton.cpp`: the skeleton. Its bones, armour and axe are built by the program (about 166,000 triangles) after the game's pictures of it, and take their colours from those;
   how it walks, threatens and falls to pieces.
 - `outdoor.h`: what the farm, the kennel, the pasture, the road and the standing stones share: ground, trees, plants, water and mountains.
@@ -201,4 +211,4 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
 - Nobody else is in the tavern, and the tavern's door doesn't open.
 
 For tests: `--shot FILE.bmp [--size W,H] [--at X,Z,YAW,PITCH] [--view N] [--old]` draws one picture without a
-window, and `--walk` checks the way round the place, out of doors once more with the cow on the rope. `--place farm|tavern|cabin|kennel|pasture|road|stones|chamber|catacombs` says which.
+window, and `--walk` checks the way round the place, out of doors once more with the cow on the rope. `--place farm|tavern|cabin|kennel|pasture|road|stones|chamber|catacombs|passage` says which.

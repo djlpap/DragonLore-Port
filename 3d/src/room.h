@@ -13,10 +13,12 @@
 #include <vector>
 
 // What a thing is made of: what no view shows of it is made of pieces of the same stuff.
-enum Stuff : uint8_t { kNone, kWood, kEdge, kTimber, kBoard, kPlaster, kRubble, kPaving, kClay, kIron, kStone, kThatch, kGrass, kDryStone, kEarth, kReed, kCloth, kLime, kLimeWood, kStraw, kMenhir, kFlag, kCrag, STUFFS };
+enum Stuff : uint8_t { kNone, kWood, kEdge, kTimber, kBoard, kPlaster, kRubble, kPaving, kClay, kIron, kStone, kThatch, kGrass, kDryStone, kEarth, kReed, kCloth, kLime, kLimeWood, kStraw, kMenhir, kFlag, kCrag, kMarble, STUFFS };
 enum Material : uint8_t { kPainted, kGlass, kWax, kFlame, kSky,
     // out of doors:
-    kGround, kWater, kBark, kBlade, kLeaf, kFar, kDome, kBody };
+    kGround, kWater, kBark, kBlade, kLeaf, kFar, kDome, kBody,
+    // indoors again: a floor that mirrors
+    kPolish };
 
 struct Vertex { V3 p, n; float u = 0, v = 0, sway = 0, shade = 1; };   // u, v: in units on the patch; in the texture once packed. sway: how much the wind moves it, to 1;
 // shade: darker (out of doors)
@@ -60,7 +62,7 @@ constexpr float BALL = 840, BALL_Z = -33, BIG = 68, BREAKS = -688;             /
 constexpr float PRESSED = 103, TRAP_X = 601, TRAP_Z = -437;       // the plate that lets it go; the trapdoor
 }
 
-struct Candle { V3 flame; float size; };          // where the flame is
+struct Candle { V3 flame; float size; V3 out{}; };          // where the flame is; more than 1: a torch's, so many times as large, and its light comes from so far beside it (it isn't to burn a hole into its wall)
 struct Lamp { V3 at, colour; float reach; };      // a light that nobody sees where it comes from: it stands quite still
 struct Veil { V3 at; float wide, high; bool tree = false; };   // a plant the views have before things: an egg-shaped space
 struct Block { float x0, z0, x1, z1; float r; };  // one cannot walk there: r 0: a box; else round, about x0 z0
@@ -95,6 +97,7 @@ struct Room {
     Mist mist;
     bool endless = false;                         // the sky and the mountains are so far off that they are alike from everywhere
     V3 sun{-0.62f, 0.38f, 0.69f};                 // out of doors: towards it
+    std::function<bool(V3, V3, V3)> wrong;        // whether what the views have, seen from there, at that point isn't its own, by its colour (0 to 255)
     std::function<int(V3, int)> uses;             // a view from there, facing so: 0: of somewhere else; 1: of this place; 2: only to paint from
     V3 start;
     float startYaw = 0, startPitch = 0;           // in degrees
@@ -108,6 +111,8 @@ struct Room {
     std::function<float(float)> skyline;          // how high they are, by angle
     std::function<bool(float, float)> grows;      // whether grass does, at x z
     std::function<float(float, float)> ground;    // how high the ground is there
+    std::function<float(float, float)> climb;     // how much higher one stands there than where one's eye is at 0 (stairs); none: everywhere the same
+    bool polished = false;                        // its floor mirrors
     std::vector<Patch> patches;
     std::vector<Candle> candles;
     std::vector<Lamp> lamps;                      // with the candles, eleven at the most
@@ -147,4 +152,5 @@ Room road();     // the one west of it, where the cow strays: RDOG.KFG
 Room pasture();  // the meadow east of it, where the bone lies: PAT1.KFG
 Room chamber();  // the burial chamber under one of the mounds there: CAT1.KFG
 Room catacombs();   // under the other: CAT2.KFG
+Room passage();  // the hall under their trapdoor: TRAP.KFG
 Room stones();   // the standing stones, west along the road: DOL1.KFG and DOL2.KFG

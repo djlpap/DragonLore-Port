@@ -163,14 +163,14 @@ void fill(std::vector<Texel>& t, int w, int h) {
 struct Kind { float along, across; V3 dark; };
 constexpr Kind KIND[STUFFS] = {{0, 0, {}}, {24, 20, {16, 6.5f, 4}}, {16, 11, {16, 6.5f, 4}}, {44, 13, {15, 9, 5}}, {30, 13, {15, 7, 4}}, {24, 24, {16, 13.5f, 9}},
                                {34, 34, {15, 12, 7.5f}}, {40, 40, {14, 12, 8}}, {0, 0, {}}, {0, 0, {}},
-                               {60, 44, {9, 7, 4}}, {60, 60, {9, 8, 4}}, {90, 90, {1, 1, 1}}, {60, 44, {9, 7, 4}}, {34, 34, {8, 7.5f, 5.5f}}, {20, 20, {9, 8, 4}}, {0, 0, {}}, {50, 44, {8, 9, 7.5f}}, {0, 0, {}}, {50, 50, {10, 7, 4}}, {60, 44, {16, 17, 15}}, {90, 80, {18, 19, 16}}, {270, 270, {3, 3, 2}}};   // (none of clay, iron, cloth and whitened wood: they are smooth)
+                               {60, 44, {9, 7, 4}}, {60, 60, {9, 8, 4}}, {90, 90, {1, 1, 1}}, {60, 44, {9, 7, 4}}, {34, 34, {8, 7.5f, 5.5f}}, {20, 20, {9, 8, 4}}, {0, 0, {}}, {50, 44, {8, 9, 7.5f}}, {0, 0, {}}, {50, 50, {10, 7, 4}}, {60, 44, {16, 17, 15}}, {90, 80, {18, 19, 16}}, {270, 270, {3, 3, 2}}, {44, 40, {15, 12.5f, 8.5f}}};   // (none of clay, iron, cloth and whitened wood: they are smooth)
 
 // Whether a view's colour can be this stuff's own (0 to 255).
 bool own(Stuff s, V3 c, bool misty = false) {
     const float r = std::max(c.x, 1.f), g = c.y / r, b = c.z / std::max(c.y, 1.f);
     if (misty && (s == kGrass || s == kCrag)) return b > 0.60f && b < (r > 70 ? 0.87f : 0.92f) && g > 0.90f && c.y < 142;     // (no stone, no sky; nor the mist itself)
     if (s == kGrass && r < 26 && c.y < 30) return false;            // (it has no black: shadows before it)
-    if (r < 14 && c.y < 14) return s != kClay && s != kLime && s != kLimeWood;       // too dark to say
+    if (r < 14 && c.y < 14) return s != kClay && s != kLime && s != kLimeWood && s != kMarble;       // too dark to say
     const bool green = c.y > c.x * 1.03f;
     switch (s) {
     case kPlaster: return !green && g > 0.68f && b < 0.92f;
@@ -188,6 +188,7 @@ bool own(Stuff s, V3 c, bool misty = false) {
     case kMenhir: return c.y < c.x * 1.055f + 4 && b > 0.76f;        // (no grass, no moss, no mist)
     case kFlag: return r < 95 ? g > 0.90f && g < 1.35f && b > 0.60f : g > 0.94f && g < 1.17f && b > 0.74f;    // (moss in its joints)
     case kGrass: return b > 0.66f && g > 0.80f;                     // (no leaf before it, no wood)
+    case kMarble: return r > 32 && r < 178 && !green;           // (it has no black but where no light falls; nor its shine)
     case kIron: return !green && !(r > 48 && b < 0.84f);
     default: return true;
     }
@@ -793,7 +794,7 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, const std::vector<S
         std::vector<size_t> able;
         struct Vote { V3 c; float w, sharp; };
         std::vector<Vote> votes;
-        for (size_t q = 0; q + 2 < p.tri.size() && (p.material == kPainted || p.material == kSky || p.material == kGround || p.material == kWater); q += 3) {
+        for (size_t q = 0; q + 2 < p.tri.size() && (p.material == kPainted || p.material == kPolish || p.material == kSky || p.material == kGround || p.material == kWater); q += 3) {
             const Vertex* v[3];
             float x[3], y[3];
             for (int i = 0; i < 3; i++) {
@@ -848,6 +849,7 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, const std::vector<S
                         const bool behind = p.robust && !veiled.empty() && veiled[s][size_t(py * VH / 200) * VW + size_t(px * VW / 320)] < z;
                         if (behind) w *= 0.002f;
                         V3 c = sample(shots[s].picture, px, py);
+                        if (room.wrong && room.wrong(shots[s].camera.eye, at, c)) continue;
                         if (room.mist.thick > 0) {
                             const float through = room.mist.clear(shots[s].camera.eye, at);
                             c = unmist(c, room.mist, through), w *= through * through * through;

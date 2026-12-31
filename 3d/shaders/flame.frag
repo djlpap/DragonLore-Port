@@ -35,6 +35,14 @@ void main() {
         float k = clamp(f * 1.75 * edge - y * 1.25 + 0.06, 0.0, 1.0) * smoothstep(0.0, 0.05, y);
         c = vec3(5.5, 2.1, 0.45) * pow(k, 1.5) + vec3(1.5, 1.2, 0.5) * pow(k, 4.0);
         c *= up.w * fresh;
+    } else if (what.x > 3.5) {                // a torch's: a tongue that licks and tears at its end
+        float y = at.y * 0.5 + 0.5, s = t * 1.9 + n * 13.0;
+        float x = at.x + (Cloud(vec2(n * 7.0, y * 1.6 - s)) - 0.5) * 1.1 * y;
+        float w = 0.62 * pow(max(y, 0.0) + 0.02, 0.35) * pow(max(1.0 - y, 0.0), 0.8) + 0.05;
+        float f = Cloud(vec2(at.x * 2.2 + n * 5.0, y * 2.6 - s * 1.25));
+        float k = clamp((1.0 - abs(x) / w) * 1.5 + (f - 0.52) * (0.8 + 2.4 * y), 0.0, 1.0) * smoothstep(0.0, 0.08, y) * smoothstep(1.0, 0.75, y);
+        c = vec3(4.6, 1.55, 0.30) * pow(k, 1.6) + vec3(1.6, 1.7, 0.75) * pow(k, 4.0) * (1.0 - 0.5 * y);
+        c *= mix(0.55, 1.0, fresh);
     } else {                                  // dust: seen where the sun is
         float r = length(at);
         c = mix(vec3(1.0, 0.85, 0.6), vec3(0.8, 0.9, 0.8), glow[1].w) * smoothstep(1.0, 0.2, r) * (0.05 + 0.9 * Through(where, 2.0)) * 0.55 * fresh * sun.w;
