@@ -212,7 +212,7 @@ struct Passage : Tomb {
             for (Vertex& v : r.patches.back().v) { const float up = (v.p.y / K - UP - 1) / HIGH; v.shade = 0.55f * (1 - up) * (1 - up); }
         }
         slab("hatch dark", 4, 4, [&](int i, int j) { return at(MID + (float(i) / 2 - 1) * (w + 2), UP + 1 + HIGH, HATCH + (float(j) / 2 - 1) * (w + 2)); }, at(MID, UP + 400, HATCH));
-        for (Vertex& v : r.patches.back().v) v.shade = 0;
+        for (Vertex& v : r.patches.back().v) v.shade = 0.02f;
     }
 };
 }

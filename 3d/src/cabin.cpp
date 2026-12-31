@@ -289,7 +289,7 @@ struct Cabin : Maker {
         sheet(name, n, m, [&](int i, int j) { return at_(float(i) / float(n), float(j) / float(m), on); }, mid, 1);
         Patch& p = r.patches.back();
         const Patch& q = r.patches[size_t(like)];
-        p.like = like, p.material = kBark, p.w = p.h = 0;
+        p.like = like, p.material = kBark, p.w = p.h = 0, p.loose = true;       // (the views were taken without it)
         for (int j = 0; j <= m; j++)
             for (int i = 0; i <= n; i++) {
                 at_(float(i) / float(n), float(j) / float(m), on);

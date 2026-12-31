@@ -188,9 +188,9 @@ struct Catacombs : Tomb {
         shade = 0.55f;
         Patch& under = of(iron, "trapdoor slab", kBark);
         under.part = LID;
-        bar(under, at(mid, DOWN - 1.6f, z0 + 0.8f), at(mid, DOWN - 1.6f, z1 - 0.8f), {1, 0, 0}, (x1 - x0 - 1.6f) * K, 6 * K);
-        shade = 0.02f;
-        bar(of(iron, "trapdoor pit", kBark), at(mid, DOWN - 0.05f, z0 - 0.5f), at(mid, DOWN - 0.05f, z1 + 0.5f), {1, 0, 0}, (x1 - x0 + 1) * K, 0.5f * K);
+        bar(under, at(mid, DOWN - 2.6f, z0 + 0.8f), at(mid, DOWN - 2.6f, z1 - 0.8f), {1, 0, 0}, (x1 - x0 - 1.6f) * K, 6 * K);
+        shade = 0.02f;                       // (above the floor's uneven stones, and a hair under the lid)
+        bar(of(iron, "trapdoor pit", kBark), at(mid, DOWN + 1.2f, z0 + 0.3f), at(mid, DOWN + 1.2f, z1 - 0.3f), {1, 0, 0}, (x1 - x0 - 0.6f) * K, 0.5f * K);
         Patch& d = of(iron, "trapdoor rim", kBark);
         shade = 0.12f;
         for (const auto& [a, b] : {std::pair<V3, V3>{at(x0 - 1.4f, DOWN, z0 - 1), at(x1 + 1.4f, DOWN, z0 - 1)}, {at(x0 - 1.4f, DOWN, z1 + 1), at(x1 + 1.4f, DOWN, z1 + 1)}}) bar(d, a, b, {0, 0, 1}, 3.6f * K, 0.5f * K);

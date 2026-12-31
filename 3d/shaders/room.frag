@@ -75,6 +75,7 @@ void main() {
         float aside = max(abs(at.x - 0.5 * (window[0].x + window[0].y)) - 0.5 * (window[0].y - window[0].x), 0.0) * glow[2].w;
         l += vec3(0.62, 0.70, 0.64) * (0.30 + 0.70 * max(-m.z, 0.0) + 0.15 * m.y) / (1.0 + in_ * in_ * 0.000009 + aside * aside * 0.0001);
     }
+    if (gl_FragCoord.z < 0.04) l = min(l, vec3(0.42, 0.42, 0.40));      // (nor by the day, which stands right behind one)
     // The far side of things is no lighter than it was: what was painted stays under it all.
     colour = vec4(c * mix(1.0, 0.95 - 0.50 * glow[0].w, fresh) + own * l * fresh * (1.0 + 1.7 * glow[0].w) + Haze(at, gl_FragCoord.xy), 1.0);
     if (material == 13 && glow[4].w > 0.0) {  // polished: the flatter one looks, the more it mirrors; its joints less

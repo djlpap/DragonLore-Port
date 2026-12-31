@@ -408,6 +408,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         Arms::Held hold, none;
         V3 elbow;
         swing.now(walked, moves, float(std::fmod(look.seconds, 3600.0)), hold, elbow);
+        if (inHand == Arms::HAMMER) hold.size *= 0.78f;      // (or one would see nothing but it)
         gpu.stand(arms->pose(inHand == Arms::SWORD ? hold : none, inHand == Arms::HAMMER ? hold : none, inHand == Arms::KNIFE ? hold : none, &elbow, hold), {}, 0, Gpu::HAND);
     };
     auto lay = [&](Gpu& gpu) {               // what lies about on the farm
@@ -1069,7 +1070,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             if (talker) {
                 near = !comparing && !life.fights() && !life.dead() && beaten < 0 && far < 330 && std::fabs(aside) < 0.6f;
                 const V3 body = life.at - V3{std::sin(life.yaw), 0, std::cos(life.yaw)} * 75;
-                byBody = life.dead() && !comparing && std::hypot(body.x - look.eye.x, body.z - look.eye.z) < 230 && !story->carried(HIS_FARM).empty();
+                byBody = life.dead() && !comparing && std::hypot(body.x - look.eye.x, body.z - look.eye.z) < 285 && !story->carried(HIS_FARM).empty();
                 if (story->talking()) {
                     if (far > 700) story->stop();
                     const int n = speak(*story, life, passed, std::clamp(1.25f - far / 700, 0.15f, 1.f));
@@ -1133,7 +1134,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             if (comparing) gpu.stand({}, {}, 0, Gpu::HAND); else arm(gpu, step * 7.5f / room.eye / 2, std::min(1.f, v / (1.2f * room.eye)));
             const bool fight = life.fights() || (guardFight && guard.fights());
             if (fight || beaten >= 0) heals = 0;
-            else if ((heals += passed) > 9) heals -= 0.9, story->heal(1);       // (out of danger wounds close, slowly)
+            else if ((heals += double(dt)) > 9) heals -= 0.9, story->heal(1);       // (out of danger wounds close, slowly)
             const float his = foe ? story->life(foe) : 0;
             const bool both = foe && his > 0 && (foe == HIS_FARM ? life.fights() : guard.fights() || his < 1);
             const std::string lines = fight || beaten >= 0 || story->life() < 0.995f ? std::to_string(int(story->life() * 200)) + (both ? "/" + std::to_string(int(his * 200)) : "") : "";

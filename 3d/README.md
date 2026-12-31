@@ -62,10 +62,9 @@ is filled with the same stone. Press L to see it as the game painted it.
 ### The catacombs
 
 Behind the eastern door a gate of iron bars shuts the way. Open it with the old key (E). A skeleton in armour walks its round in there, and it
-has heard you: it comes at you with its axe raised, and after a while goes back to its round. **It only threatens**: there are no weapons in this trial yet, so there is no
-fight either, though in the game there is one. Round the corner runs a long corridor with rails on its floor and a great ball of stone at its end. A stone plate in the
+has heard you: it comes at you with its axe and strikes (see [Fighting](#fighting)). Round the corner runs a long corridor with rails on its floor and a great ball of stone at its end. A stone plate in the
 wall opposite the last passage sets the ball rolling; stand aside. It breaks at the corridor's other end, and a key falls out of it. That key opens the second gate,
-near where the ball lay. Behind it is a trapdoor: press E at it to go down.
+near where the ball lay. Behind it is a trapdoor: press E at it to open it and jump down.
 
 If the skeleton is in the ball's way, the ball runs it down. That is an addition: in the game it does not. If the ball reaches you, it pushes you aside and does no harm.
 
@@ -83,11 +82,32 @@ Keys 1 to 9 go anywhere, locked or not.
 ### The hall under the catacombs
 
 The trapdoor leads down to a landing, with stairs between two banisters of marble. Four torches burn there, and the polished floor mirrors them, the pillars
-and the great door. In the game the farmer's ring opens that door. Here it stays shut for now: the tomb behind it isn't here yet. The way back is the ladder on the
-landing (E).
+and the great door. In the game the farmer's ring opens that door. Here it stays shut for now: the tomb behind it isn't here yet. To go back, stand under the hatch
+in the ceiling over the landing and press E.
 
-The game's pictures don't show how one gets down there, so the ladder and the hatch are made up. The ceiling, the outer sides of the banisters and the undersides
+How one jumps down and leaps up again follows the game's two films of it (`TRAPCUT2.HNM` and `TRAPCUT.HNM`), as seen with one's own eyes: the times and the sounds are
+theirs, the films themselves aren't played. The hatch's frame and shaft are made up, as no view shows them. The ceiling, the outer sides of the banisters and the undersides
 of things are black in them; here they are of the same stone, marble and oak.
+
+### Fighting
+
+| What | Where | Harm |
+|---|---|---|
+| Curved sword | in the cart by the farm's pond | 5 |
+| War hammer | on the ground behind the farmer's house | 10 |
+| Knife | the farmer has it: he must be beaten for it | 10 |
+| Shield, leather armour | in the cabin: over the hearth, and on a stand | (less harm to you) |
+
+E takes them; the shield and the armour are put on at once, a weapon goes into the hand. Click, tap or press Ctrl to strike, and R for another weapon.
+Who is hit, and how badly, the game's own rules and dice decide, with the strength and skill of whoever fights. Two things are added, as here one walks freely:
+you must stand near enough and face him, and whoever is just striking can't ward off your blow. So wait until he lifts his weapon, and strike then, or step back and let him miss.
+
+Two can be fought: the skeleton in the catacombs, and the farmer. He never begins it, but once struck he fights back with his knife. When he falls, press E by him to
+search him: knife, ring and whistle. His cabin is open then, as in the game, but **he stays dead**, and whatever he still wanted to say or be given is lost. Pressing E, or clicking with an empty hand, only ever talks to him; a click beside him talks too, while he is calm. Ctrl strikes.
+
+If you are beaten, you come to where you came in, whole again, and so is whoever beat you: in the game one would have to load a save. Wounds close slowly while nobody fights you; that is an addition too.
+
+The weapons are built by the program and take their colours from `MO\EPEE0001.HNM` and `MART0001.HNM`, if those are there. The blows sound with `SD\WOOSH04.VOC`, `KOUP34.VOC`, `METAL01.VOC` and `R_WERA03.VOC`.
 
 ### Saving
 
@@ -105,7 +125,9 @@ If the program's folder can't be written to, nothing is saved, and you are told 
 | Mouse (click to catch it, Esc lets it go) | look |
 | W A S D or the arrows | walk; with Shift, run |
 | Wheel | zoom |
-| E, Space or a click; a tap; a controller's X | near the farmer: talk to him, or give him the bowl. Again: his next words, or no more. Near the bone or the bowl: take it. Near the dog: give him the bone. Near the rope or a key: take it. By a gate in the catacombs, the stone plate, the trapdoor, or the ladder and the door in the hall under them: open it, push it, climb it. Near the cow, with the rope: lead her; by the tree in the pasture: tie her |
+| E, Space or a click; a tap; a controller's X | near the farmer: talk to him, or give him the bowl. Again: his next words, or no more. Near the bone or the bowl: take it. Near the dog: give him the bone. Near the rope or a key: take it. By a gate in the catacombs, the stone plate, the trapdoor, or the hatch and the door in the hall under them: open it, push it, jump. Near a weapon, the shield or the armour: take it. Near the cow, with the rope: lead her; by the tree in the pasture: tie her |
+| Ctrl; a click or a tap when there is nothing to do nearby; a controller's right trigger | strike |
+| R, a controller's right shoulder button | another weapon, or none |
 | Q, the right mouse button, a controller's Y, or a tap on what you hold | another of your things into the hand, or none |
 | Tab, held | the game's own picture from the nearest spot, to compare |
 | L | new light, or as the game painted it |
@@ -171,6 +193,7 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
   tufts of hair that take their colour from the pictures. Also how he guards the gate, and walks off; the one by the standing stones is the same.
 - `cow.cpp`: the cow. The game has no pictures of her walking, only 29 views of her standing in two places. Her shape was measured from those; on
   your computer it is made as one skin (about 117,000 triangles) and painted from the pictures. How she walks, grazes, chews and blinks is made up. Also how she follows on the rope.
+- `arms.cpp`: the weapons, the hand that holds them and how it strikes. `duel.h`: when he strikes, and when he is open.
 - `sheet.cpp`: a figure's pictures, sorted by side and step, for the farmer and the dog.
 - `views.cpp`: the pictures, read with the port's own code, and the camera of each.
 - `bake.cpp`: finds which pictures see each spot of each patch, and takes the sharpest. What none sees well is
@@ -200,14 +223,15 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
 - The farm needs up to 3 GB of memory while it is being painted (2 GB without upscaled pictures), the kennel nearly 4 GB, and probably more with
   upscaled pictures. That is only the first time.
 - It takes about 200 MB of the graphics card's memory.
-- The farmer only stands and carves, strolls a few steps when nobody is near, looks at whoever comes, and talks. The bone, the bowl, the rope, the ring, the whistle and the two keys are the only things to carry yet, and
+- The farmer only stands and carves, strolls a few steps when nobody is near, looks at whoever comes, and talks. He fights only when struck. The bone, the bowl, the rope, the ring, the whistle, the two keys, the weapons and the armour are the only things to carry yet, and
   he doesn't walk off to put it away, as he does in the game: a line of words says so.
   His neck is longer than in the game's pictures, where his beard lies on his chest. The stick he carves, the top of his head and what his arms
   always cover are guesses.
 - In the game the dog also paces a step or two in the gate. His face is from pictures in which it is 40 dots wide, so close to he is a little blurred. He doesn't bite.
 - Of the fork outside the farm's gate the game has one spot only: the ground further along both ways is filled in. The bowl's far side is a guess.
 - What no picture shows of the cow is a guess, such as her far flank's patches. Led round a tight corner she may brush through a twig or a post: she never holds you up for long.
-- The skeleton doesn't strike and can't be fought. What its armour hides, and its back close to, are guesses.
+- The armour and the shield aren't seen on you, and only your right hand is seen.
+- What the skeleton's armour hides, and its back close to, are guesses.
 - Nobody else is in the tavern, and the tavern's door doesn't open.
 
 For tests: `--shot FILE.bmp [--size W,H] [--at X,Z,YAW,PITCH] [--view N] [--old]` draws one picture without a
