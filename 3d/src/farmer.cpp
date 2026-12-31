@@ -238,8 +238,26 @@ struct Skinner {
     }
     V3 one(int bone, V3 p) const {
         p = p - rest[bone];
-        if (bone == KILT) { const float k = -p.y / 40; p.x += k * s.swingX, p.z += k * s.swingZ; }
-        return b.turn[bone] * p + b.at[bone];
+        if (bone == KILT) {
+            const float k = -p.y / 40;
+            p.x += k * s.swingX, p.z += k * s.swingZ;
+            if (s.drape > 0 && p.y < 0) {        // over each leg, and down between them; its back lies flat on the ground
+                const float down = std::clamp(-p.y / 24, 0.f, 1.f), back = -11;
+                float front = -3;
+                for (int leg : {R_THIGH, L_THIGH}) {
+                    const V3 hip = b.at[leg] - b.at[KILT], knee = b.at[leg + 1] - b.at[KILT], q = mix(hip, knee, std::clamp((p.y - hip.y) / std::min(knee.y - hip.y, -1.f), 0.f, 1.2f));
+                    const float side = std::max(0.f, std::fabs(p.x - q.x) - 5) / 6.5f;
+                    front = std::max(front, -3 + (q.z + 16.5f - 3 * std::min(k, 1.f)) * std::exp(-side * side));
+                }
+                p.z += (back + (front - back) * std::clamp((p.z / (17 * std::sqrt(std::max(0.05f, 1 - p.x * p.x / 480))) + 1) / 2, 0.f, 1.f) - p.z) * down * down * (3 - 2 * down) * s.drape;
+            }
+        }
+        V3 q = b.turn[bone] * p + b.at[bone];
+        if (s.drape > 0 && (bone == R_THIGH || bone == L_THIGH)) {      // (no higher than the cloth over it)
+            const float y = b.at[KILT].y - q.y, most = b.at[bone].z + 5.5f + 12 * std::clamp((y - 41) / 7, 0.f, 1.f);
+            q.z += (std::min(q.z, most) - q.z) * s.drape;
+        }
+        return q;
     }
     V3 at(V3 p, int a, int c, float w) const { return w <= 0 ? one(a, p) : w >= 1 ? one(c, p) : mix(one(a, p), one(c, p), w); }
     Farmer::Point both(const Farmer::Point& r, const Farmer::Bone& o) const {
@@ -1064,7 +1082,7 @@ std::vector<Farmer::Point> Life::now(const Farmer& f, const std::function<float(
         s.turn[R_THIGH] = mix(s.turn[R_THIGH], V3{-0.10f - 0.5f * std::sin(k * PI), 0, 0.10f}, k), s.turn[L_THIGH] = mix(s.turn[L_THIGH], V3{-0.05f - 0.4f * std::sin(k * PI), 0, -0.10f}, k);
         s.turn[R_SHIN] = mix(s.turn[R_SHIN], V3{0.12f + 0.8f * std::sin(k * PI), 0, 0}, k), s.turn[L_SHIN] = mix(s.turn[L_SHIN], V3{0.06f + 0.6f * std::sin(k * PI), 0, 0}, k);
     }
-    s.bare = bare ? 1.f : 0.f;
+    s.bare = bare ? 1.f : 0.f, s.drape = std::clamp(down_ * 2.5f - 1.5f, 0.f, 1.f);
     s.jaw = 0.10f * jaw, s.brow = brow - 0.6f * fight_;
     std::vector<Farmer::Point> p = f.pose(s);
     if (down_ > 0) {
