@@ -253,10 +253,11 @@ struct Crypt : Tomb {
             for (int i = 0; i <= 32; i++) { const float t = 2 * PI * float(i) / 32; ring.push_back(at(c + u * (6.4f * std::cos(t)) + v * (5.4f * std::sin(t)))); }
             shade = 0.9f;
             pole(g, ring, std::vector<float>(ring.size(), 0.9f * K), 10);
+            // (what it sits on: it covers what the stone hides of the lid)
+            lathe(pale, "ruby's setting", c, n, {{0, 0.12f}, {10.6f, 0.12f}, {11.2f, 0.75f}, {12.4f, 0.75f}, {13, 0}}, 48, 0.86f);
             // (the stone, cut; or nothing but the hole)
             if (s < 0) lathe(red, "ruby", c, n, {{0, 5}, {3.4f, 4.6f}, {3.5f, 4.5f}, {5.7f, 1.8f}, {5.9f, 0.8f}, {5.6f, 0}}, 8, 1.5f);
             else lathe(planks, "ruby's place", c, n, {{0, 0.3f}, {5.6f, 0.3f}}, 32, 0.03f);
-            for (size_t i = r.patches.size() - 2; i < r.patches.size(); i++) r.patches[i].loose = true;
         }
         for (float z = z0 + 45; z < z1; z += 42) r.blocks.push_back({xm * K, z * K, 0, 0, 40 * K});
     }
@@ -503,7 +504,7 @@ Room dragontomb() {
     r.doors.push_back({(SILL - 60) * K, -250 * K, (SILL + 60) * K, -190 * K, {0, 0, 1}, "passage", -128 * hall::K, 106.7f * hall::K, 0});
     r.hearth = at(X0, 190, Z0), r.hearthOut = 0, r.fire = false;
     r.lamps = {{at(815, 22, -735), {8, 0.4f, 0.3f}, 420}};       // red light, in the first niche
-    r.round = {at(96, 0, -500), at(-140, 0, -500), at(-135, 0, -777), at(-300, 0, -800), at(-250, 0, -1240), at(-126, 0, -1500), at(-300, 0, -1760), at(96, 0, -1872), at(96, 0, -1500), at(340, 0, -1624), at(500, 0, -1850), at(354, 0, -1300), at(560, 0, -1100), at(600, 0, -800), at(346, 0, -777), at(100, 0, -800), at(230, 0, -1230), at(340, 0, -700), at(96, 0, -478), at(SILL, 0, -270)};
+    r.round = {at(96, 0, -500), at(-140, 0, -500), at(-135, 0, -777), at(-300, 0, -800), at(-250, 0, -1240), at(-126, 0, -1500), at(-300, 0, -1760), at(96, 0, -1872), at(96, 0, -1500), at(340, 0, -1624), at(500, 0, -1850), at(354, 0, -1300), at(560, 0, -1100), at(600, 0, -800), at(346, 0, -777), at(100, 0, -800), at(230, 0, -1230), at(215, 0, -900), at(340, 0, -700), at(96, 0, -478), at(SILL, 0, -270)};
     m.wood = m.piece("wood piece", 53, {40, 141, 98, 141, 98, 158, 40, 158}, 58 * 1.15f, 26, 3);
     m.planks = m.piece("plank piece", 65, {82, 72, 138, 77, 136, 92, 80, 89}, 95, 32, 2.6f);
     m.bones = m.piece("bone piece", 68, {65, 97, 72, 97, 72, 102, 65, 102}, 18, 15, 4);

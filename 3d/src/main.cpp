@@ -1193,7 +1193,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
                 const float k = 1 - std::exp(-dt * 5);
                 look.yaw += aside * k, look.pitch += (std::atan2(head.y - look.eye.y, std::hypot(head.x - look.eye.x, head.z - look.eye.z)) - look.pitch) * k;
             }
-            if (gave && !talks) gave = false, tell("He gave you something: " + story->name(Story::PAGE) + ". Q: take it in your hand"), noted = 7, due = 0;
+            if (gave && !talks) gave = false, tell("He gives you a page of the Spell Book. Q: take it in your hand"), noted = 7, due = 0;
             if (breath) breath->step(passed, talks ? 0 : knight.roaring() ? ROARS : knight.walks() ? WALKS : 0, std::clamp(1.15f - far / 1800, 0.f, 1.f), 0, knight.walks() && !knight.roaring() ? 35 : 40);
             gpu.stand(knight.now(*dragon, CRYPT_FLOOR), knight.at);
         }

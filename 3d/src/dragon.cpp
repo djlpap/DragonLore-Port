@@ -590,7 +590,7 @@ void Dragon::paint(const std::vector<Sheet>& film) {
     for (int y = -2; y < WING_H * FINE + 2; y++)
         for (int x = -4; x < WING_W * FINE + 4; x++) {
             V3 c{70, 62, 20};
-            film[2].at(WING_X + float(x) / FINE, WING_Y + float(y) / FINE, c);
+            film[2].at(WING_X + float(x) / FINE, WING_Y + float(y) / FINE, c), c.x *= 1.14f;
             const auto [in, own] = scale({float(x), float(y), 0}, 9);
             atlas.px[size_t(WING_TOP + y) * SIZE + size_t(4 + x)] = rgb(lit(c * (0.9f + 0.14f * ease(in, 0, 0.25f) + 0.08f * (own - 0.5f)), 1.5f));
         }

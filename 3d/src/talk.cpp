@@ -138,7 +138,7 @@ void Story::next() {
 
 std::string Story::name(int n) const {
     const std::string s = world_.itemName(n);
-    return !s.empty() ? s : n == 3 ? "The rope" : n == 18 ? "The old key" : n == 20 ? "The bone" : n == 21 ? "The bowl" : n == 31 ? "The ring" : n == 41 ? "The whistle" : "Something";
+    return !s.empty() ? s : n == 3 ? "The rope" : n == 18 ? "The old key" : n == 20 ? "The bone" : n == 21 ? "The bowl" : n == 31 ? "The ring" : n == 41 ? "The whistle" : n == PAGE ? "A page of the Spell Book" : "Something";
 }
 
 bool Story::barred() const {
