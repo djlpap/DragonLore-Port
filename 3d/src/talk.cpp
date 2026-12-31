@@ -163,6 +163,18 @@ bool Story::canLead() const {
     return world_.objectState(3) > 0 && world_.globals.size() > COW && world_.videoScript(65, 1) && world_.videoScript(51, 1) && world_.doorScript(66, 2) && world_.doorScript(51, 1)
         && !world_.videoScripts.empty() && !world_.doorScripts.empty();
 }
+bool Story::fits() {
+    if (locked(HALL, 1) && has(RING)) ready(RING), run(world_.doorScripts, HALL, world_.doorScript(HALL, 1));
+    return !sealed();
+}
+bool Story::touch() {
+    const int n = world_.objects.empty() ? 0 : world_.videoScript(CRYPT, 1);
+    if (n < 1) return false;
+    world_.location = CRYPT;
+    hear(dl::runScript(world_.videoScripts, n, world_));
+    return talking();
+}
+
 void Story::run(const std::vector<dl::Script>& scripts, int location, int number) {
     if (world_.objects.empty() || number < 1) return;
     world_.location = location;
@@ -276,7 +288,9 @@ std::unique_ptr<Growls> Story::growls(int location) const {
 void Story::begin(int location) {
     if (!can(location)) return;
     world_.location = location;
-    const dl::ScriptResult r = dl::runScript(world_.clickScripts, world_.monsterClickScript(location), world_);
+    hear(dl::runScript(world_.clickScripts, world_.monsterClickScript(location), world_));
+}
+void Story::hear(const dl::ScriptResult& r) {
     const bool idle = lines_.empty();
     for (const auto& e : r.events)
         if (e.kind == 'S') lines_.push_back({e.a, e.b});

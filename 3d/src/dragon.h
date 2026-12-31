@@ -20,7 +20,7 @@ public:
     // phase: of a double step; walk: how much of one, 0 (he stands) to 1; head: turned to the right and up; jaw: how far open;
     // rear: how far he rears up; flap: his wings up; clock: seconds, for his breath.
     struct Stance { float walk = 0, phase = 0, headYaw = 0, headPitch = 0, jaw = 0, rear = 0, flap = 0, tail = 0, clock = 0; };
-    static constexpr float STRIDE = 66, SIZE = 1.25f;                // how far a double step takes him, in his own units; the size of those
+    static constexpr float STRIDE = 66, TALL = 1.25f, WIDE = 1.04f;     // how far a double step takes him, in his own units; how high and how wide those are (the pictures' pixels aren't square)
     static constexpr float HEAD_ON = 88, HEAD_HIGH = 98;             // where his head is as he stands: ahead of his middle, and over the ground
     std::vector<Point> pose(const Stance& s) const;                  // x to his right, y up from the ground, z ahead
 

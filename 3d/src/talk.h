@@ -96,6 +96,11 @@ public:
     void broken() { if (guarded()) world_.monsters[DEEP - 1][0x11] = 0; }
     bool scripted() const { return !world_.objects.empty() && world_.doorScript(DEEP, 1) && world_.doorScript(DEEP, 2) && world_.doorScript(DEEP, 3); }
     std::unique_ptr<Growls> growls(int location) const;       // of whoever is there
+    // The tomb of the Dragon Knight (80), and the door to it from the hall under the catacombs (79), which wants the farmer's ring.
+    static constexpr int CRYPT = 80, HALL = 79, RING = 31, PAGE = 92;
+    bool sealed() const { return !scripted() || locked(HALL, 1); }
+    bool fits();                          // with the ring, if one has it: whether the door is open now
+    bool touch();                         // the ruby on his coffin: whether somebody says something to that
     bool talking() const { return !lines_.empty(); }
     // Fighting, by the game's own rules and dice (combat.h). The weapon in one's hand, by its number; 0: none.
     int weapon() const { return world_.weapon; }
@@ -131,6 +136,7 @@ private:
     static constexpr size_t COW = 1;     // (the scripts' global 2)
     void run(const std::vector<dl::Script>& scripts, int location, int number);
     struct Line { int who, line; };
+    void hear(const dl::ScriptResult& r);
     const dl::Resources& res_;
     dl::World world_;
     dl::SaveGame new_;                    // as a new game has it
