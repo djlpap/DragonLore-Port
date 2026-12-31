@@ -1,6 +1,6 @@
-// Dragon Lore in 3D, a trial: the farm, the cabin on it, the road by it, the kennel, the pasture and the tavern, to walk about in.
+// Dragon Lore in 3D, a trial: the farm, the cabin on it, the road by it, the standing stones, the kennel, the pasture and the tavern, to walk about in.
 //
-//   lore3d [FOLDER] [--place farm|tavern|cabin|kennel|pasture|road] [--again]
+//   lore3d [FOLDER] [--place farm|tavern|cabin|kennel|pasture|road|stones] [--again]
 //                                FOLDER: with DRAGON1 and DRAGON2 (or CAB1.KFG and OBRG.KFG); without it: beside the
 //                                program, the current folder, those above them, and (Windows) the CD drives
 //   --again                      paints the place anew, even if it was kept from the last time
@@ -30,8 +30,8 @@ namespace {
 constexpr float PI = 3.14159265f;
 
 struct Place { const char *name, *title, *file; Room (*build)(); };
-constexpr Place PLACES[] = {{"farm", "the farm", "CAB1", farm}, {"tavern", "the tavern", "OBRG", tavern}, {"cabin", "the cabin", "CAB1", cabin}, {"kennel", "the kennel", "NICH", kennel}, {"pasture", "the pasture", "PAT1", pasture}, {"road", "the road", "RDOG", road}};
-constexpr int MANY = 6, KENNEL = 3, PASTURE = 4, ROAD = 5;
+constexpr Place PLACES[] = {{"farm", "the farm", "CAB1", farm}, {"tavern", "the tavern", "OBRG", tavern}, {"cabin", "the cabin", "CAB1", cabin}, {"kennel", "the kennel", "NICH", kennel}, {"pasture", "the pasture", "PAT1", pasture}, {"road", "the road", "RDOG", road}, {"stones", "the standing stones", "DOL1", stones}};
+constexpr int MANY = 7, KENNEL = 3, PASTURE = 4, ROAD = 5;
 // Where the farmer stands, as the game has it, and where he goes now and then.
 constexpr V3 HIS_PLACE{-107, 0, -996}, HIS_OTHER{-268, 0, -905};
 constexpr float HE_LOOKS = PI / 4;
@@ -173,7 +173,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     look.shadows = o.flat ? 0.f : 1.f;
     const Place& place = PLACES[which];
     Room room = place.build();
-    if (which == ROAD) room.doors.push_back({-2720, -3790, -2655, -3330, {-1, 0, 0}, "", 0, 0, 0, "This way leads along the standing stones, to a place that isn't here yet."});
+    if (which == ROAD) room.doors.push_back({-2720, -3790, -2655, -3330, {-1, 0, 0}, "stones", -3685, 4400, 270});
     look.eye = {room.start.x, 0, room.start.z}, look.yaw = room.startYaw * PI / 180, look.pitch = room.startPitch * PI / 180;
     auto stand = [&](const std::array<float, 4>& a) { look.eye = {a[0], 0, a[1]}, look.yaw = a[2] * PI / 180, look.pitch = a[3] * PI / 180; };
     if (!o.at.empty()) stand(o.at[0]);
@@ -436,6 +436,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         room.blocks[PARTS] = watch.leaves() ? Block{1e7f, 1e7f, 1e7f + 1, 1e7f + 1, 0} : byStones ? Block{-2800, -4500, STONES_DOG.x - 60, -2700, 0} : Block{10, DOG_PLACE.z - 115, 272, DOG_PLACE.z, 0};
     };
     if (dog) block();
+    if (byStones && guards() && look.eye.x < STONES_DOG.x + 60) look.eye.x = STONES_DOG.x + 260;   // (from the stones, where one was without passing him: not into him)
     if (farmer) farmer->atlas = {};
     if (farmer) room.blocks.push_back({life.at.x, life.at.z, 0, 0, 62});
     SDL_SetWindowTitle(window.get(), ("Dragon Lore in 3D: " + std::string(place.title)).c_str());
@@ -444,7 +445,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         "Mouse, or drag a finger on the right half: look   (click: catch the mouse, Esc: let it go)",
         "W A S D or arrows, or a finger on the left half: walk     Shift: run     Wheel: zoom",
         std::string("Tab (hold): the game's own picture from the nearest spot") + (talker ? "     E, or a click or tap when near: talk to the farmer" : guards() && !byStones ? "     E, or a click or tap when near: give the dog something" : withCow && cow && story && story->cow() < 3 ? "     E, or a click or tap: put the rope on the cow, tie her to the tree" : story && !room.things.empty() ? "     E, or a click or tap when near: take it" : ""),
-        "1: the farm     2: the tavern     3: the cabin (or walk in at its door)     4: the kennel (or out of the farm's gate and right)     5: the pasture     6: the road (left of the gate)",
+        "1: the farm     2: the tavern     3: the cabin (or walk in at its door)     4: the kennel (or out of the farm's gate and right)     5: the pasture     6: the road (left of the gate)     7: the standing stones (west along the road)",
         std::string("L: new light, or as the game painted it") + (room.outdoors ? "" : "     F: fire") + "     Q: what you hold     X: shadows     F11: full screen     H: this help",
         std::to_string(large) + " of " + std::to_string(shots.size()) + " pictures AI upscaled" + (large ? "" : " (tools/upscale.py makes them sharper)") + "     " + gpu.card(),
     };
@@ -561,6 +562,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
                 case SDLK_4:
                 case SDLK_5:
                 case SDLK_6:
+                case SDLK_7:
                     if (const int to = int(e.key.key - SDLK_1); to != which && has(to)) next = to, going = false;
                     break;
                 case SDLK_E:
@@ -743,7 +745,7 @@ int run(int argc, char** argv) {
         if (a == "--shot") o.shot = next, i++;
         else if (a == "--place") {
             for (which = 0; which < MANY && std::string(next) != PLACES[which].name;) which++;
-            if (which == MANY) throw std::runtime_error("--place: farm, tavern, cabin, kennel, pasture or road");
+            if (which == MANY) throw std::runtime_error("--place: farm, tavern, cabin, kennel, pasture, road or stones");
             chosen = true, i++;
         } else if (a == "--size") std::sscanf(next, "%d,%d", &o.w, &o.h), i++;
         else if (a == "--at") {

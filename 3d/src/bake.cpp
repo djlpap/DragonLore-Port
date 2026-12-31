@@ -163,11 +163,12 @@ void fill(std::vector<Texel>& t, int w, int h) {
 struct Kind { float along, across; V3 dark; };
 constexpr Kind KIND[STUFFS] = {{0, 0, {}}, {24, 20, {16, 6.5f, 4}}, {16, 11, {16, 6.5f, 4}}, {44, 13, {15, 9, 5}}, {30, 13, {15, 7, 4}}, {24, 24, {16, 13.5f, 9}},
                                {34, 34, {15, 12, 7.5f}}, {40, 40, {14, 12, 8}}, {0, 0, {}}, {0, 0, {}},
-                               {60, 44, {9, 7, 4}}, {60, 60, {9, 8, 4}}, {90, 90, {1, 1, 1}}, {60, 44, {9, 7, 4}}, {34, 34, {8, 7.5f, 5.5f}}, {20, 20, {9, 8, 4}}, {0, 0, {}}, {50, 44, {8, 9, 7.5f}}, {0, 0, {}}, {50, 50, {10, 7, 4}}};   // (none of clay, iron, cloth and whitened wood: they are smooth)
+                               {60, 44, {9, 7, 4}}, {60, 60, {9, 8, 4}}, {90, 90, {1, 1, 1}}, {60, 44, {9, 7, 4}}, {34, 34, {8, 7.5f, 5.5f}}, {20, 20, {9, 8, 4}}, {0, 0, {}}, {50, 44, {8, 9, 7.5f}}, {0, 0, {}}, {50, 50, {10, 7, 4}}, {60, 44, {16, 17, 15}}, {90, 80, {18, 19, 16}}, {270, 270, {3, 3, 2}}};   // (none of clay, iron, cloth and whitened wood: they are smooth)
 
 // Whether a view's colour can be this stuff's own (0 to 255).
-bool own(Stuff s, V3 c) {
+bool own(Stuff s, V3 c, bool misty = false) {
     const float r = std::max(c.x, 1.f), g = c.y / r, b = c.z / std::max(c.y, 1.f);
+    if (misty && (s == kGrass || s == kCrag)) return b > 0.60f && b < (r > 70 ? 0.87f : 0.92f) && g > 0.90f && c.y < 142;     // (no stone, no sky; nor the mist itself)
     if (s == kGrass && r < 26 && c.y < 30) return false;            // (it has no black: shadows before it)
     if (r < 14 && c.y < 14) return s != kClay && s != kLime && s != kLimeWood;       // too dark to say
     const bool green = c.y > c.x * 1.03f;
@@ -184,10 +185,20 @@ bool own(Stuff s, V3 c) {
     case kDryStone: return g > (r < 40 ? 0.70f : 0.72f) && b < (r < 45 ? 1.05f : 0.90f);
     case kCloth: return !green && g < 0.74f;
     case kEarth: return g > 0.82f && b > 0.52f;
+    case kMenhir: return c.y < c.x * 1.055f + 4 && b > 0.76f;        // (no grass, no moss, no mist)
+    case kFlag: return r < 95 ? g > 0.90f && g < 1.35f && b > 0.60f : g > 0.94f && g < 1.17f && b > 0.74f;    // (moss in its joints)
     case kGrass: return b > 0.66f && g > 0.80f;                     // (no leaf before it, no wood)
     case kIron: return !green && !(r > 48 && b < 0.84f);
     default: return true;
     }
+}
+
+// The colour a thing has without the mist before it, of which `through` is left.
+V3 unmist(V3 c, const Mist& m, float through) {
+    const V3 f = m.colour * 255;
+    c = f + (c - f) * (1 / std::max(through, 0.2f));
+    const float low = std::max(3.f, 0.25f * c.x + 0.4f * c.y + 0.1f * c.z);      // (no wild colours where little is left)
+    return {std::clamp(c.x, low, 255.f), std::clamp(c.y, low, 255.f), std::clamp(c.z, low, 255.f)};
 }
 
 float light(const Texel& t) { return 0.35f * t.r + 0.5f * t.g + 0.15f * t.b + 1; }
@@ -471,9 +482,9 @@ std::vector<Texel> backdrop(const Room& room, const Patch& p, const std::vector<
             for (int j = 0; j < h; j++) {
                 float x, y, z;
                 const float up = a.y + (b.y - a.y) * float(j) / float(h - 1), far = room.mountains && !behind ? room.mountains(A, up) : R;
-                const V3 there{mid.x + far * std::sin(A), up, mid.z + far * std::cos(A)};
+                const V3 from_ = room.endless ? here : mid, there{from_.x + far * std::sin(A), up, from_.z + far * std::cos(A)};
                 if (!shots[s].camera.see(there, x, y, z)) continue;
-                float least = room.mountains ? z * 0.97f - 40 : z * 0.5f;
+                float least = room.mountains ? z * 0.97f - 40 : room.endless ? z * 0.92f : z * 0.5f;
                 if (behind) {
                     const V3 d = there - here;
                     const float L = std::sqrt(d.x * d.x + d.z * d.z);
@@ -487,6 +498,7 @@ std::vector<Texel> backdrop(const Room& room, const Patch& p, const std::vector<
                 if (rim < 1 || rim <= q.w) continue;
                 if (nearest[s][size_t(std::min(DH - 1, int(y * float(DH) / 200))) * DW + size_t(std::min(DW - 1, int(x * float(DW) / 320)))] < least) continue;
                 const V3 c = sample(shots[s].picture, x, y);
+                if (room.endless && c.y > c.x * 1.03f && c.z < c.y * 0.87f) continue;      // (rocks: they stand nearer)
                 if ((c.z < 0.74f * c.y && c.x < 120) || (room.mountains && c.y < 0.84f * c.x)) continue;   // (a branch, or leaves, or a fence)
                 q = {c.x, c.y, c.z, rim};
             }
@@ -509,6 +521,12 @@ std::vector<Texel> backdrop(const Room& room, const Patch& p, const std::vector<
             (c == 0 ? mean[i].r : c == 1 ? mean[i].g : mean[i].b) = l[l.size() / 2], mean[i].w = 1;
         }
     });
+    if (room.endless)   // what only one spot has before the sky isn't far off
+        for (size_t i = 0; i < mean.size(); i++) {
+            int many = 0;
+            for (const auto& t : spot) many += t[i].w > 1.6f;
+            if (many > 2) for (auto& t : spot) if (t[i].g > mean[i].g + 25 && t[i].b > 0.84f * t[i].g) t[i] = {};   // (a stone, or bone; clouds are yellow)
+        }
     // How far each is off, round about; and the least.
     std::vector<uint8_t> best(mean.size(), 255);
     std::vector<float> least(mean.size(), 1e9f);
@@ -800,11 +818,15 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, const std::vector<S
                         w = w * w * w * std::clamp(rim, 0.02f, 1.f);
                         const bool behind = p.robust && !veiled.empty() && veiled[s][size_t(py * VH / 200) * VW + size_t(px * VW / 320)] < z;
                         if (behind) w *= 0.002f;
-                        const V3 c = sample(shots[s].picture, px, py);
+                        V3 c = sample(shots[s].picture, px, py);
+                        if (room.mist.thick > 0) {
+                            const float through = room.mist.clear(shots[s].camera.eye, at);
+                            c = unmist(c, room.mist, through), w *= through * through * through;
+                        }
                         if (c.x < 70 && p.material == kGround && (behind || far > 700) && !grassy(p, i, j)) continue;   // (leaves or rails before the path)
-                        if (p.strict && (!own(p.stuff, c) || (small < 1 && p.material == kGround && ((c.y < c.x * 0.86f && c.x > 16) || (far > 600 && c.x < 64 && c.y < c.x * 1.02f))))) { refused += w; continue; }
+                        if (p.strict && (!own(p.stuff, c, room.mist.thick > 0) || (small < 1 && p.material == kGround && ((c.y < c.x * 0.86f && c.x > 16) || (far > 600 && c.x < 64 && c.y < c.x * 1.02f))))) { refused += w; continue; }
                         // (a view's pixel drawn out over many units shows nothing any more)
-                        const float clear = std::clamp((shots[s].camera.lens.fx / far * slant - 0.07f * finer) / (0.08f * finer), 0.f, 1.f) * (p.robust && p.solid ? std::clamp((slant - (p.stuff == kStone || p.stuff == kLime || p.stuff == kLimeWood ? 0.32f : 0.2f)) / 0.2f, 0.f, 1.f) : 1.f);   // (nor one from far aside)
+                        const float clear = p.stuff == kCrag ? 1 : std::clamp((shots[s].camera.lens.fx / far * slant - 0.07f * finer) / (0.08f * finer), 0.f, 1.f) * (p.robust && p.solid && p.stuff != kFlag ? std::clamp((slant - (p.stuff == kStone || p.stuff == kLime || p.stuff == kLimeWood ? 0.32f : 0.2f)) / 0.2f, 0.f, 1.f) : 1.f);   // (nor one from far aside)
                         if (p.robust) { votes.push_back({c, w, behind ? 0 : clear}); continue; }
                         sharp = std::max(sharp, clear);
                         o.r += c.x * w, o.g += c.y * w, o.b += c.z * w, o.w += w;
@@ -883,10 +905,12 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, const std::vector<S
                         for (size_t i = 0; i < own.size(); i++) if (own[i] && (light(t[i]) < dark || t[i].g > t[i].r * 1.05f)) own[i] = 0;
                     }
                     std::vector<Sample> best;
-                    gather(q, t, own, best, small);
+                    gather(q, t, own, best, small, p.stuff == kFlag);   // (from each spot one sees but a ring of the paving well)
                     const bool none = paths && best.empty();   // no whole piece at random: then where it is to be seen, and only for the gaps
                     if (none) gather(q, t, own, best, small, true);
                     std::lock_guard<std::mutex> one(adding);
+                    if (p.name == "hill")   // crags far off are as a hill's side is, three times as large
+                        for (Sample s : best) s.detail /= 3, from[kCrag].push_back(std::move(s));
                     for (Sample& s : best) from[q.stuff].push_back(std::move(s));
                     if (none) gaps[path] = true;
                 }

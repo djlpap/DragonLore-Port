@@ -594,7 +594,7 @@ Gpu::Gpu(SDL_Window* window, const Room& room, const Atlas& atlas) : p_(new Part
         std::memcpy(c.light[i], l, 16), std::memcpy(c.glow[i], g, 16);
     }
     if (room.outdoors) {
-        const V3 day = unit({-0.62f, 0.38f, 0.69f});   // an evening sun, behind thin clouds: where the pictures are lit from
+        const V3 day = unit(room.sun);   // an evening sun, behind thin clouds: where the pictures are lit from
         const float to[4] = {day.x, day.y, day.z, 1}, walls[4] = {room.x0, room.x1, room.floor, 0};
         std::memcpy(c.sun, to, 16), std::memcpy(c.walls, walls, 16);
         for (const Patch& q : room.patches)
@@ -605,8 +605,12 @@ Gpu::Gpu(SDL_Window* window, const Room& room, const Atlas& atlas) : p_(new Part
                 break;
             }
         c.window[1][0] = room.water;
-        const float land[4] = {room.floor, room.eye / 136.3f, room.mountains ? 1e6f : 1350.f, room.mountains ? 2e6f : 2150.f};
+        const float land[4] = {room.floor, room.eye / 136.3f, room.mountains ? 1e6f : room.endless ? 2350.f : 1350.f, room.mountains ? 2e6f : room.endless ? 3150.f : 2150.f};
         std::memcpy(c.light[2], room.flat.data(), 16), std::memcpy(c.light[3], land, 16);
+        const auto far = std::find_if(room.patches.begin(), room.patches.end(), [](const Patch& q) { return q.material == kFar; });
+        const float mist[4] = {room.mist.colour.x, room.mist.colour.y, room.mist.colour.z, room.mist.thick};
+        const float how[4] = {room.mist.over, room.endless ? 1.f : 0.f, far == room.patches.end() ? 0 : far->plain.x, far == room.patches.end() ? 0 : far->plain.z};
+        std::memcpy(c.light[4], mist, 16), std::memcpy(c.glow[4], how, 16);
         p.castAll(room);
         p.manLit = p.texture(SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER, 2 * MAN, MAN);
         return;

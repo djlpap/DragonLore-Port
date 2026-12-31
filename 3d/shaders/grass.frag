@@ -15,5 +15,5 @@ void main() {
     float back = pow(max(dot(normalize(at - eye.xyz), sun.xyz), 0.0), 3.0);
     vec3 l = Daylight(n.y, max(dot(n, sun.xyz), 0.0) * open) + vec3(0.9, 1.0, 0.35) * back * open * up_ * 0.8;
     l *= mix(1.0, BesideMan(at), glow[0].w);
-    colour = vec4(Far(tint * l * mix(0.55, 1.15, up_), at, 0.0), 1.0);
+    colour = vec4(Mist(Far(tint * l * mix(0.55, 1.15, up_), at, 0.0), at), 1.0);
 }

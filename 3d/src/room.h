@@ -5,6 +5,7 @@
 // The farm's are those the game gives its spots: z towards the gate, x to the right of that.
 #pragma once
 #include "math3.h"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -12,7 +13,7 @@
 #include <vector>
 
 // What a thing is made of: what no view shows of it is made of pieces of the same stuff.
-enum Stuff : uint8_t { kNone, kWood, kEdge, kTimber, kBoard, kPlaster, kRubble, kPaving, kClay, kIron, kStone, kThatch, kGrass, kDryStone, kEarth, kReed, kCloth, kLime, kLimeWood, kStraw, STUFFS };
+enum Stuff : uint8_t { kNone, kWood, kEdge, kTimber, kBoard, kPlaster, kRubble, kPaving, kClay, kIron, kStone, kThatch, kGrass, kDryStone, kEarth, kReed, kCloth, kLime, kLimeWood, kStraw, kMenhir, kFlag, kCrag, STUFFS };
 enum Material : uint8_t { kPainted, kGlass, kWax, kFlame, kSky,
     // out of doors:
     kGround, kWater, kBark, kBlade, kLeaf, kFar, kDome, kBody };
@@ -58,11 +59,28 @@ struct Door { float x0, z0, x1, z1; V3 way; const char* to; float z; float x = 1
 // Something to take along, by its number in the game: the patches named so are it.
 struct Thing { int number = 0; const char* name = ""; V3 at; };
 
+// Mist that lies over the ground, as thick everywhere up to the height of the eye, and soon less over it. The pictures have it:
+// it is taken off what is painted from them, and the shaders put it back.
+struct Mist {
+    float thick = 0;             // a unit; 0: none
+    float over = 1;              // so far over the eye's height it is a third as thick
+    V3 colour;                   // as the pictures have it, 0 to 1
+    // How much of a thing one sees through it.
+    float clear(V3 eye, V3 at) const {
+        const float up = std::max(at.y, 0.f) / over;
+        return std::exp(-thick * length(at - eye) * (up > 0.001f ? (1 - std::exp(-up)) / up : 1));
+    }
+};
+
 struct Room {
     Lens lens;
     std::vector<V3> spots;                        // the views' spots, eight views each; none: as the game has them
     std::string also;                             // a second file with one spot of this place, just next to it (without its .KFG)
     V3 alsoAt;                                    // where that is
+    bool alsoAll = false;                         // or: all of its spots are, on the same ground
+    Mist mist;
+    bool endless = false;                         // the sky and the mountains are so far off that they are alike from everywhere
+    V3 sun{-0.62f, 0.38f, 0.69f};                 // out of doors: towards it
     std::function<int(V3, int)> uses;             // a view from there, facing so: 0: of somewhere else; 1: of this place; 2: only to paint from
     V3 start;
     float startYaw = 0, startPitch = 0;           // in degrees
@@ -109,3 +127,4 @@ Room cabin();    // the house on the farm, inside: CAB1.KFG too
 Room kennel();   // the shed south of the farm, with its bowl: NICH.KFG
 Room road();     // the one west of it, where the cow strays: RDOG.KFG
 Room pasture();  // the meadow east of it, where the bone lies: PAT1.KFG
+Room stones();   // the standing stones, west along the road: DOL1.KFG and DOL2.KFG

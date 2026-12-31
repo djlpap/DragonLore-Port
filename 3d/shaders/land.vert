@@ -14,5 +14,6 @@ void main() {
     material = int(t.z), sway = t.z - floor(t.z);
     at = p, normal = n, uv = t.xy;
     if (sway > 0.0 && material != 6) at += Wind(p, sway) * right.w;
+    if (glow[4].y > 0.5 && (material == 10 || material == 11)) at.xz += eye.xz - glow[4].zw;
     gl_Position = view * vec4(at, 1.0);
 }

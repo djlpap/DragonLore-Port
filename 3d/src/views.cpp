@@ -25,7 +25,7 @@ Views::Views(const dl::Resources& res, const std::string& place, const Room& roo
     const File& f = *files_[1];
     for (size_t i = 0; i < f.here.nodeCount() && i < f.here.navigation().size(); i++) {
         Shot s;
-        s.camera.eye = room.alsoAt, s.camera.facing = f.here.navigation()[i].facing & 7, s.camera.lens = room.lens, s.number = int(f.first + i) + 1;
+        s.camera.eye = room.alsoAll ? V3{float(f.here.navigation()[i].x), 0, float(f.here.navigation()[i].z)} : room.alsoAt, s.camera.facing = f.here.navigation()[i].facing & 7, s.camera.lens = room.lens, s.number = int(f.first + i) + 1;
         shots.push_back(std::move(s));
     }
 }

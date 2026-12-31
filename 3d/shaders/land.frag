@@ -30,7 +30,9 @@ void main() {
         if (sway > 0.98 && p.a < 0.5) discard;                                                                // (over near ones: what is behind them)
         vec3 c = p.rgb;
         float up_ = sway > 0.98 ? 0.0 : max(smoothstep(light[3].z, light[3].w, at.y), smoothstep(0.0, 0.98, sway));
-        colour = vec4(mix(c * (1.0 + 0.12 * fresh), Sky(at - eye.xyz), up_), 1.0);
+        if (glow[4].y > 0.5) c = mix(pow(light[4].rgb, vec3(2.2)), c, smoothstep(-0.001, 0.020, (at.y - eye.y) / distance(at.xz, eye.xz)));   // (at its foot it is mist, as the ground before it)
+        else c *= 1.0 + 0.12 * fresh;
+        colour = vec4(mix(c, Sky(at - eye.xyz), up_), 1.0);
         return;
     }
     float turn = Turn(gl_FragCoord.xy), far = length(eye.xyz - at);
@@ -93,5 +95,5 @@ void main() {
         c *= mix(1.0, (min(top, 0.40) + 0.40 * over / (over + 0.40)) / max(top, 1e-4), fresh);
     }
     if (thin > 0.0) c += vec3(0.20, 0.17, 0.10) * pow(max(dot(m, normalize(sun.xyz + v)), 0.0), 30.0) * open * fresh;
-    colour = vec4(Far(c, at, haze), 1.0);
+    colour = vec4(light[4].w > 0.0 ? Mist(c, at) : Far(c, at, haze), 1.0);
 }

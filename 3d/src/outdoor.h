@@ -263,9 +263,9 @@ struct Outdoor : Maker {
             }
         p.w = east - west, p.h = north - south;
         p.material = kGround, p.robust = p.strict = true, p.stuff = kGrass;
-        const float O = OUT + 60;
+        const float O = OUT + (r.endless ? 4200 : 60);   // (that ring goes along with the eye)
         Patch& far = wall("far ground", cut({middle.x - O, middle.z - O, middle.x + O, middle.z + O}, {{west + 8, south + 8, east - 8, north - 8}}, 420),
-                          [this](float x, float z) { return V3{x, lay.level - 1.5f, z}; }, {0, 1, 0}, 0.085f);
+                          [this](float x, float z) { return V3{x, lay.level - 1.5f, z}; }, {0, 1, 0}, r.endless ? 0.05f : 0.085f);
         far.material = kGround, far.robust = far.strict = true, far.stuff = kGrass, far.plain = {0.37f, 0.38f, 0.31f};
         // The mountains and the sky's foot, as the pictures have them; and the sky over it, which the shader makes.
         // Near ones have a ring of their own, cut off along the top of them (bake.cpp finds it), before that of the hills and clouds far away.
@@ -281,7 +281,7 @@ struct Outdoor : Maker {
             m.w = 2 * PI * OUT, m.h = (top - foot) * tall;
             m.material = kFar, m.plain = middle;
         };
-        const float top = r.mountains ? 3900 : 2650;
+        const float top = r.mountains ? 3900 : r.endless ? 3300 : 2650;
         ring(r.mountains ? "hills" : "mountains", 256, 12, top, 1, [](float, float) { return OUT; }, [&](float, float y) { return r.mountains ? std::clamp((y - 2300) / 1500, 0.f, 0.97f) : 0.f; });
         if (r.mountains) ring("mountains", 512, 60, 1700, 2.6f, r.mountains, [](float, float) { return 0.99f; });   // (near ones are larger than their place on the ring)
         Patch& d = add("sky", 0.0001f);
