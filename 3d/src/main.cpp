@@ -1,6 +1,6 @@
 // Dragon Lore in 3D, a trial: the farm, the cabin on it, the road by it, the standing stones, the burial chamber, the catacombs, the hall under them, the Dragon Knight's tomb, the kennel, the pasture and the tavern, to walk about in.
 //
-//   lore3d [FOLDER] [--place farm|tavern|cabin|kennel|pasture|road|stones|chamber|catacombs|passage|tomb] [--again] [--new]
+//   lore3d [FOLDER] [--place farm|tavern|cabin|kennel|pasture|road|stones|chamber|catacombs|passage|tomb|circle] [--again] [--new]
 //                                FOLDER: with DRAGON1 and DRAGON2 (or CAB1.KFG and OBRG.KFG); without it: beside the
 //                                program, the current folder, those above them, and (Windows) the CD drives
 //   --again                      paints the place anew, even if it was kept from the last time
@@ -35,8 +35,8 @@ namespace {
 constexpr float PI = 3.14159265f;
 
 struct Place { const char *name, *title, *file; Room (*build)(); };
-constexpr Place PLACES[] = {{"farm", "the farm", "CAB1", farm}, {"tavern", "the tavern", "OBRG", tavern}, {"cabin", "the cabin", "CAB1", cabin}, {"kennel", "the kennel", "NICH", kennel}, {"pasture", "the pasture", "PAT1", pasture}, {"road", "the road", "RDOG", road}, {"stones", "the standing stones", "DOL1", stones}, {"chamber", "the burial chamber", "CAT1", chamber}, {"catacombs", "the catacombs", "CAT2", catacombs}, {"passage", "the hall under the catacombs", "TRAP", passage}, {"tomb", "the Dragon Knight's tomb", "TOMB", dragontomb}};
-constexpr int MANY = 11, KENNEL = 3, PASTURE = 4, ROAD = 5, CHAMBER = 7, CATACOMBS = 8, PASSAGE = 9, TOMB = 10;
+constexpr Place PLACES[] = {{"farm", "the farm", "CAB1", farm}, {"tavern", "the tavern", "OBRG", tavern}, {"cabin", "the cabin", "CAB1", cabin}, {"kennel", "the kennel", "NICH", kennel}, {"pasture", "the pasture", "PAT1", pasture}, {"road", "the road", "RDOG", road}, {"stones", "the standing stones", "DOL1", stones}, {"chamber", "the burial chamber", "CAT1", chamber}, {"catacombs", "the catacombs", "CAT2", catacombs}, {"passage", "the hall under the catacombs", "TRAP", passage}, {"tomb", "the Dragon Knight's tomb", "TOMB", dragontomb}, {"circle", "the circle of thrones", "DOL4", circle}};
+constexpr int MANY = 12, KENNEL = 3, PASTURE = 4, ROAD = 5, CHAMBER = 7, CATACOMBS = 8, PASSAGE = 9, TOMB = 10, CIRCLE = 11;
 // Where the farmer stands, as the game has it, and where he goes now and then.
 constexpr V3 HIS_PLACE{-107, 0, -996}, HIS_OTHER{-268, 0, -905};
 constexpr float HE_LOOKS = PI / 4;
@@ -959,8 +959,8 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
                 case SDLK_8:
                 case SDLK_9:
                 case SDLK_0:
-                case SDLK_T:
-                    if (const int to = e.key.key == SDLK_T ? TOMB : e.key.key == SDLK_0 ? PASSAGE : int(e.key.key - SDLK_1); to != which && has(to)) next = to, going = false;
+                case SDLK_T: case SDLK_C:
+                    if (const int to = e.key.key == SDLK_T ? TOMB : e.key.key == SDLK_C ? CIRCLE : e.key.key == SDLK_0 ? PASSAGE : int(e.key.key - SDLK_1); to != which && has(to)) next = to, going = false;
                     else if (to != which) tell(std::string("The way to ") + PLACES[to].title + " needs " + PLACES[to].file + ".KFG, which isn't here.");
                     break;
                 case SDLK_E:
@@ -1267,7 +1267,7 @@ int run(int argc, char** argv) {
         if (a == "--shot") o.shot = next, i++;
         else if (a == "--place") {
             for (which = 0; which < MANY && std::string(next) != PLACES[which].name;) which++;
-            if (which == MANY) throw std::runtime_error("--place: farm, tavern, cabin, kennel, pasture, road, stones, chamber, catacombs, passage or tomb");
+            if (which == MANY) throw std::runtime_error("--place: farm, tavern, cabin, kennel, pasture, road, stones, chamber, catacombs, passage, tomb or circle");
             chosen = true, i++;
         } else if (a == "--size") std::sscanf(next, "%d,%d", &o.w, &o.h), i++;
         else if (a == "--at") {

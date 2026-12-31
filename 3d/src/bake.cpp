@@ -528,7 +528,9 @@ std::vector<Texel> backdrop(const Room& room, const Patch& p, const std::vector<
                 if (rim >= 1 && !treed.empty() && treed[s][size_t(y * float(VH) / 200) * size_t(VW) + size_t(x * float(VW) / 320)] < z) rim = std::max(1.f, rim * 0.01f);   // (a tree is there: only if nothing else shows it)
                 Texel& q = t[size_t(j) * w + i];
                 if (rim < 1 || rim <= q.w) continue;
-                if (nearest[s][size_t(std::min(DH - 1, int(y * float(DH) / 200))) * DW + size_t(std::min(DW - 1, int(x * float(DW) / 320)))] < least) continue;
+                auto before = [&](float px, float py) { return nearest[s][size_t(std::clamp(int(py * float(DH) / 200), 0, DH - 1)) * DW + size_t(std::clamp(int(px * float(DW) / 320), 0, DW - 1))] < least; };
+                if (before(x, y)) continue;
+                if (room.mist.top < 0 && (before(x - 6, y) || before(x + 6, y) || before(x, y + 6) || before(x, y + 11) || before(x - 4, y + 4) || before(x + 4, y + 4))) continue;   // (just beside a stone it may be that)
                 const V3 c = sample(shots[s].picture, x, y);
                 if (room.endless && c.y > c.x * 1.03f && c.z < c.y * 0.87f) continue;      // (rocks: they stand nearer)
                 if ((c.z < 0.74f * c.y && c.x < 120) || (room.mountains && c.y < 0.84f * c.x)) continue;   // (a branch, or leaves, or a fence)

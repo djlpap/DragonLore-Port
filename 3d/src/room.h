@@ -81,16 +81,18 @@ struct Door { float x0, z0, x1, z1; V3 way; const char* to; float z; float x = 1
 // Something to take along, by its number in the game: the patches named so are it.
 struct Thing { int number = 0; const char* name = ""; V3 at; };
 
-// Mist that lies over the ground, as thick everywhere up to the height of the eye, and soon less over it. The pictures have it:
+// Mist that lies over the ground, as thick everywhere up to the height of the eye (or to `top`), and soon less over it. The pictures have it:
 // it is taken off what is painted from them, and the shaders put it back.
 struct Mist {
     float thick = 0;             // a unit; 0: none
     float over = 1;              // so far over the eye's height it is a third as thick
     V3 colour;                   // as the pictures have it, 0 to 1
+    float top = 0;               // so high it reaches: lower than the eye, if one stands on a hill
     // How much of a thing one sees through it.
     float clear(V3 eye, V3 at) const {
-        const float up = std::max(at.y, 0.f) / over;
-        return std::exp(-thick * length(at - eye) * (up > 0.001f ? (1 - std::exp(-up)) / up : 1));
+        auto under = [&](float y) { return y < top ? y - top : over * (1 - std::exp((top - y) / over)); };   // how much of it is up to there
+        const float a = std::fabs(at.y - eye.y) < 0.05f ? eye.y - 0.05f : at.y;
+        return std::exp(-thick * length(at - eye) * (under(eye.y) - under(a)) / (eye.y - a));
     }
 };
 
@@ -160,4 +162,5 @@ Room chamber();  // the burial chamber under one of the mounds there: CAT1.KFG
 Room catacombs();   // under the other: CAT2.KFG
 Room passage();  // the hall under their trapdoor: TRAP.KFG
 Room dragontomb();   // the Dragon Knight's tomb, behind that hall's oak door: TOMB.KFG
+Room circle();   // the circle of thrones on the hill there: DOL4.KFG
 Room stones();   // the standing stones, west along the road: DOL1.KFG and DOL2.KFG

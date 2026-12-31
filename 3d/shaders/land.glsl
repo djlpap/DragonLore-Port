@@ -9,11 +9,12 @@
 //   light[4]: the mist's colour as the pictures have it, w: how thick; glow[4]: x: over what height it thins out,
 //             y: 1 if the sky and the mountains go along with the eye, zw: the middle of their ring
 #include "scene.glsl"
-// Mist over the ground, up to about the eye's height (Mist in room.h). It is mixed in as the pictures have it: in their own scale.
+// Mist over the ground, up to a height, glow[5].x (Mist in room.h). It is mixed in as the pictures have it: in their own scale.
 vec3 Mist(vec3 c, vec3 p) {
     if (light[4].w <= 0.0) return c;
-    float up_ = max(p.y, 0.0) / glow[4].x, l = distance(p, eye.xyz);
-    float through = exp(-light[4].w * l * (up_ > 0.001 ? (1.0 - exp(-up_)) / up_ : 1.0));
+    float top = glow[5].x, a = abs(p.y - eye.y) < 0.05 ? eye.y - 0.05 : p.y;
+    vec2 y = vec2(eye.y, a), up_ = mix(y - top, glow[4].x * (1.0 - exp(min((top - y) / glow[4].x, 0.0))), step(top, y));   // how much of it is up to there
+    float through = exp(-light[4].w * distance(p, eye.xyz) * (up_.x - up_.y) / (eye.y - a));
     float drift = 1.0 + 0.10 * right.w * sin(p.x * 0.0031 + eye.w * 0.11) * sin(p.z * 0.0037 - eye.w * 0.07);
     return pow(mix(light[4].rgb, pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)), pow(through, drift)), vec3(2.2));
 }
