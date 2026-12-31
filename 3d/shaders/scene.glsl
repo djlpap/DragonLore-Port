@@ -7,7 +7,7 @@ layout(std140, set = SCENE_SET, binding = 0) uniform Scene {
     vec4 window[3];    // the left wall's: z from and to, y from and to (out of doors other things: land.glsl)
     vec4 walls;        // x of the left wall (z of that ahead), whether the windows are ahead, y of the floor, lights
     vec4 light[12];
-    vec4 glow[12];     // the first's w: how much of the shadows there is
+    vec4 glow[12];     // the first's w: how much of the shadows there is; the second's: whether a grey day comes in, not the sun
     mat4 sunView;      // the room as the sun sees it
 };
 #ifdef SHADOWS
@@ -39,7 +39,7 @@ vec3 Haze(vec3 p, vec2 pixel) {
     vec3 d = p - eye.xyz;
     float far = min(length(d), 1300.0);
     d = normalize(d);
-    if (d.y > 0.0) far = min(far, max(66.0 - eye.y, 0.0) / d.y);   // there is none higher up
+    if (d.y > 0.0) far = min(far, max((glow[1].w > 0.5 ? 107.0 : 66.0) - eye.y, 0.0) / d.y);   // there is none higher up
     const int STEPS = 36;
     float each = far / float(STEPS), s = 0.0;
     float shift = fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
@@ -54,5 +54,5 @@ vec3 Haze(vec3 p, vec2 pixel) {
         s += k;
     }
     float at_ = pow(max(dot(d, sun.xyz), 0.0), 3.0);     // more when one looks toward the sun
-    return vec3(1.0, 0.66, 0.31) * s * each * (0.00036 + 0.0007 * at_) * sun.w * right.w;
+    return mix(vec3(1.0, 0.66, 0.31), vec3(0.20, 0.225, 0.20), glow[1].w) * s * each * (0.00036 + 0.0007 * at_) * sun.w * right.w;
 }

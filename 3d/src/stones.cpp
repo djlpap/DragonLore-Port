@@ -207,18 +207,6 @@ struct Stones : Outdoor {
     }
 
     // ---- a giant's skull, without its lower jaw: x to its left, y up from its teeth, z to where it looks; from its middle
-    static float soft(float a, float b, float k) { const float h = std::clamp(0.5f + 0.5f * (b - a) / k, 0.f, 1.f); return b + (a - b) * h - k * h * (1 - h); }
-    static float egg(V3 p, V3 c, V3 s) {
-        const V3 q{(p.x - c.x) / s.x, (p.y - c.y) / s.y, (p.z - c.z) / s.z};
-        const float l = length(q);
-        const V3 g{q.x / s.x, q.y / s.y, q.z / s.z};
-        return l < 1e-3f ? -std::min({s.x, s.y, s.z}) : l * (l - 1) / length(g);
-    }
-    static float bone(V3 p, V3 a, V3 b, float ra, float rb) {
-        const V3 d = b - a;
-        const float t = std::clamp(dot(p - a, d) / dot(d, d), 0.f, 1.f);
-        return length(p - a - d * t) - (ra + (rb - ra) * t);
-    }
     static float skullAt(V3 p) {
         p.x = std::fabs(p.x);
         float d = egg(p, {0, 165, -26}, {146, 92, 188});                                        // the brain's case
@@ -318,7 +306,7 @@ Room stones() {
     r.grows = [](float x, float z) { return !paved(x, z) || (x - WEST_X) * (x - WEST_X) + (z - MID_Z) * (z - MID_Z) < 160 * 160; };
     r.start = {4380, 0, -3685}, r.startYaw = 270;
     r.doors = {{4640, -3900, 4760, -3470, {1, 0, 0}, "road", -3555, -2560, 90},
-               {DOORS[0] - DOOR_WIDE, -2110, DOORS[0] + DOOR_WIDE, -1900, {0, 0, 1}, "", 0, 0, 0, "This door leads under the mound, to a place that isn't here yet."},
+               {DOORS[0] - DOOR_WIDE, -2110, DOORS[0] + DOOR_WIDE, -1900, {0, 0, 1}, "chamber", -1000, -1.6f, 0},
                {DOORS[1] - DOOR_WIDE, -2110, DOORS[1] + DOOR_WIDE, -1900, {0, 0, 1}, "", 0, 0, 0, "This door leads under the mound, to a place that isn't here yet."},
                {-330, -2140, 30, -2000, {0, 0, 1}, "", 0, 0, 0, "Up there is the circle of stones, a place that isn't here yet."},
                {-3100, -3900, -2950, -3470, {-1, 0, 0}, "", 0, 0, 0, "The way goes on to the west, to a place that isn't here yet."}};

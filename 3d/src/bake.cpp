@@ -332,7 +332,8 @@ void weave(std::vector<Texel>& t, std::vector<uint8_t> seen, const Patch& p, con
         const float dark = std::max({base[i].r / k.dark.x, base[i].g / k.dark.y, base[i].b / k.dark.z});
         if (dark >= 1) continue;
         seen[i] = uint8_t(float(seen[i]) * std::clamp((dark - 0.6f) * 2.5f, 0.f, 1.f));
-        base[i].r = std::max(base[i].r, k.dark.x), base[i].g = std::max(base[i].g, k.dark.y), base[i].b = std::max(base[i].b, k.dark.z);
+        const V3 to = p.dark.x > 0 ? mix(k.dark, p.dark, std::clamp((1 - dark) * 2, 0.f, 1.f)) : k.dark;
+        base[i].r = std::max(base[i].r, to.x), base[i].g = std::max(base[i].g, to.y), base[i].b = std::max(base[i].b, to.z);
     }
     // What is there, in shares of what is round about.
     std::vector<V3> laid(size_t(w) * h);
@@ -449,6 +450,34 @@ void sky(std::vector<Texel>& t, const std::vector<uint8_t>& seen, int w, int h) 
             if (!seen[size_t(y) * w + x]) q.r = (q.r + 3 * r.r) / 4, q.g = (q.g + 3 * r.g) / 4, q.b = (q.b + 3 * r.b) / 4;
         }
     }
+}
+
+// What one picture shows through an opening goes on beyond that, to the sides and down, as in a mirror.
+void beyond(std::vector<Texel>& t, std::vector<uint8_t>& seen, int w, int h) {
+    std::vector<int> across(size_t(w), 0), down(size_t(h), 0);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) if (seen[size_t(y) * w + x] > 60) across[size_t(x)]++, down[size_t(y)]++;
+    auto ends = [](const std::vector<int>& n) {
+        const int half = *std::max_element(n.begin(), n.end()) / 2;
+        int a = 0, b = int(n.size()) - 1;
+        while (a < b && n[size_t(a)] <= half) a++;
+        while (b > a && n[size_t(b)] <= half) b--;
+        return std::make_pair(a + 4, b - 4);   // (its rim is half the opening's)
+    };
+    const auto [x0, x1] = ends(across);
+    const auto [y0, y1] = ends(down);
+    if (x1 - x0 < 16 || y1 - y0 < 16) return;
+    auto turned = [](int q, int a, int b) {
+        const int n = b - a, k = std::abs(q - a) % (2 * n);
+        return a + (k <= n ? k : 2 * n - k);
+    };
+    const std::vector<Texel> was = t;
+    const std::vector<uint8_t> had = seen;
+    for (int y = y0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            const size_t i = size_t(y) * w + x, j = size_t(turned(y, y0, y1)) * w + turned(x, x0, x1);
+            if (i != j && had[j] > 60) t[i] = was[j], seen[i] = 255;
+        }
 }
 
 // The mountains, all round: of each direction, the spot whose picture is most like what most spots show there, so that
@@ -934,6 +963,7 @@ Atlas bake(const Room& room, const std::vector<Shot>& shots, const std::vector<S
                     if (was[i] < 80 && was[j] > was[i]) t[i] = t[j], was[i] = was[j];
                 }
         if (p.around) mirror(t, was, p.pw, p.ph);
+        if (p.material == kSky && room.windowsBehind) beyond(t, was, p.pw, p.ph);
         std::vector<Texel> way;
         if (mean[order[k]].x < 0) {   // none shows it: in the colour of the thing it belongs to, darker
             const std::string kind = p.name.substr(0, p.name.rfind(' '));

@@ -10,51 +10,6 @@ float under(float z) { return 368 - 0.61f * std::fabs(z - RIDGE); }   // the tha
 struct Cabin : Maker {
     int logEnd = 0, logSide = 0, horn = 0, wood = 0;
 
-    // A timber from a to b, `wide` across along s and `thick` the other way, painted from the views.
-    Patch& stick(const std::string& name, V3 a, V3 b, V3 s, float wide, float thick, float detail = 2.4f, float round = 2.2f, Stuff stuff = kTimber) {
-        const V3 d = unit(b - a);
-        s = unit(s - d * dot(s, d));
-        const V3 o = cross(d, s);
-        round = std::min(round, std::min(wide, thick) * 0.4f);
-        std::vector<Flat> c;
-        for (int k = 0; k < 4; k++)
-            for (int i = 0; i <= 3; i++) {
-                const float t = PI / 2 * (float(k) + float(i) / 3), x = k == 0 || k == 3 ? 1.f : -1.f, y = k < 2 ? 1.f : -1.f;
-                c.push_back({x * (wide / 2 - round) + round * std::cos(t), y * (thick / 2 - round) + round * std::sin(t)});
-            }
-        const int n = int(c.size()), rows = std::max(2, int(length(b - a) / 14) + 1);
-        Patch& p = rings(name, rows, n, [&](int j, int i) { const Flat q = c[size_t(i % n)]; return mix(a, b, float(j) / float(rows - 1)) + s * q[0] + o * q[1]; }, detail);
-        for (Vertex& v : p.v) {   // (out from its middle line)
-            const V3 out = v.p - a - d * dot(v.p - a, d);
-            if (dot(v.n, out) < 0) v.n = v.n * -1;
-        }
-        p.solid = true;
-        made(p, stuff, stuff != kNone, false);
-        for (int end = 0; end < 2; end++) {
-            std::vector<V3> q;
-            for (const Flat& e : {Flat{-1, 1}, Flat{1, 1}, Flat{1, -1}, Flat{-1, -1}}) q.push_back((end ? b : a) + s * (e[0] * (wide / 2 - round / 2)) + o * (e[1] * (thick / 2 - round / 2)));
-            Patch& e = flat(name + " end", q, detail);
-            solid(e, (a + b) * 0.5f), made(e, stuff, stuff != kNone);
-        }
-        return r.patches[r.patches.size() - 3];
-    }
-    // Any surface at(i, j), i of 0 to n along and j of 0 to m down, that looks away from `mid`.
-    Patch& sheet(const std::string& name, int n, int m, const std::function<V3(int, int)>& at, V3 mid, float detail) {
-        Patch& p = add(name, detail);
-        std::vector<float> u(size_t(n) + 1, 0.f), v(size_t(m) + 1, 0.f);
-        for (int i = 1; i <= n; i++) for (int j : {0, m / 2, m}) u[size_t(i)] = std::max(u[size_t(i)], u[size_t(i) - 1] + length(at(i, j) - at(i - 1, j)));
-        for (int j = 1; j <= m; j++) for (int i : {0, n / 2, n}) v[size_t(j)] = std::max(v[size_t(j)], v[size_t(j) - 1] + length(at(i, j) - at(i, j - 1)));
-        for (int j = 0; j <= m; j++)
-            for (int i = 0; i <= n; i++) {
-                V3 q = unit(cross(at(std::min(i + 1, n), j) - at(std::max(i - 1, 0), j), at(i, std::min(j + 1, m)) - at(i, std::max(j - 1, 0))));
-                p.v.push_back({at(i, j), q, u[size_t(i)], v[size_t(j)]});
-                const uint32_t k = uint32_t(j * (n + 1) + i), w = uint32_t(n) + 1;
-                if (i && j) p.tri.insert(p.tri.end(), {k - w - 1, k - w, k, k - w - 1, k, k - 1});
-            }
-        p.w = u.back(), p.h = v.back();
-        solid(p, mid);
-        return p;
-    }
     static Patch& stone(Patch& p, float relief = 3.2f) { made(p, kDryStone, true).relief = relief, p.solid = true; return p; }
 
     void shell() {

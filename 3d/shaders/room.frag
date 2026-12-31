@@ -55,7 +55,7 @@ void main() {
     vec3 own = clamp(c / (about + 0.007), 0.0, 1.8) * 0.36;
     own = mix(vec3(0.10, 0.075, 0.055), own, smoothstep(0.0, 0.0011, about));   // (pitch black: there is no telling its colour)
     // All a little paler, as firelight is red enough.
-    own = mix(vec3(dot(own, vec3(0.3, 0.55, 0.15))), own, 0.80);
+    own = mix(vec3(dot(own, vec3(0.3, 0.55, 0.15))), own, glow[1].w > 0.5 ? 0.55 : 0.80);
     // What is light in the picture stands out a little: cracks and grain catch the new light.
     float h = dot(c, vec3(0.4)) / (about + 0.02);
     vec3 dx = dFdx(at), dy = dFdy(at), a = cross(dy, n), b = cross(n, dx);
@@ -66,7 +66,11 @@ void main() {
     vec3 l = fresh > 0.0 ? Lights(m, n, v, 0.25, shadows) : vec3(0.0);
     float s = Through(at + n * 0.5, 1.0) * max(dot(m, sun.xyz), 0.0) * sun.w;
     if (s > 0.001 && shadows && fresh > 0.0) s *= mix(1.0, SunSoft(at, n, Turn(gl_FragCoord.xy)), glow[0].w);
-    l += vec3(1.0, 0.80, 0.50) * s * (1.0 - 0.45 * glow[0].w);
+    l += mix(vec3(1.0, 0.80, 0.50), vec3(0.86, 0.95, 0.84), glow[1].w) * s * (1.0 - 0.45 * glow[0].w);
+    if (glow[1].w > 0.5) {                   // the grey day at the passage's end: from all of the opening, less further in
+        float in_ = max(at.z - walls.x, 0.0);
+        l += vec3(0.62, 0.70, 0.64) * (0.30 + 0.70 * max(-m.z, 0.0) + 0.15 * m.y) / (1.0 + in_ * in_ * 0.000009);
+    }
     // The far side of things is no lighter than it was: what was painted stays under it all.
     colour = vec4(c * mix(1.0, 0.95 - 0.50 * glow[0].w, fresh) + own * l * fresh * (1.0 + 1.7 * glow[0].w) + Haze(at, gl_FragCoord.xy), 1.0);
 }

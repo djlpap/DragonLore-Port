@@ -1,11 +1,11 @@
-# The farm, the cabin, the road, the standing stones, the kennel, the pasture and the tavern in 3D
+# The farm, the cabin, the road, the standing stones, the burial chamber, the kennel, the pasture and the tavern in 3D
 
-A trial: places of Dragon Lore to walk about in freely: the farm where the game begins, the cabin on it, the kennel down the road, the pasture beside that, the standing stones at the road's other end, and the tavern. It is a
+A trial: places of Dragon Lore to walk about in freely: the farm where the game begins, the cabin on it, the kennel down the road, the pasture beside that, the standing stones at the road's other end, the burial chamber under them, and the tavern. It is a
 program of its own, beside the port, and changes nothing in it.
 
-The game shows a place as pictures from fixed spots, eight ways to look from each: 24 of the tavern, 176 of the farm, 8 of the fork outside its gate, 16 of the cabin, 160 of the kennel, 184 of the pasture, 120 of the road, 96 of the standing stones.
+The game shows a place as pictures from fixed spots, eight ways to look from each: 24 of the tavern, 176 of the farm, 8 of the fork outside its gate, 16 of the cabin, 160 of the kennel, 184 of the pasture, 120 of the road, 96 of the standing stones, 96 of the burial chamber.
 They were rendered with one exact camera, so a place's shape can be measured from them. `src/farm.cpp`,
-`src/cabin.cpp`, `src/kennel.cpp`, `src/pasture.cpp`, `src/road.cpp`, `src/stones.cpp` and `src/tavern.cpp` are those shapes. The pictures are laid back on to them when the program starts, from **your own
+`src/cabin.cpp`, `src/kennel.cpp`, `src/pasture.cpp`, `src/road.cpp`, `src/stones.cpp`, `src/chamber.cpp` and `src/tavern.cpp` are those shapes. The pictures are laid back on to them when the program starts, from **your own
 game's files**; there are none in here.
 
 ## Running it
@@ -17,8 +17,8 @@ folder:
 ./lore3d /path/to/game
 ```
 
-On Windows it also looks at the CD drives. A folder with just `CAB1.KFG` (the farm and the cabin), `NICH.KFG` (the kennel), `PAT1.KFG` (the pasture), `RDOG.KFG` (the road), `DOL1.KFG` and `DOL2.KFG` (the standing stones) or `OBRG.KFG` (the tavern) is enough. If `UPSCALED2.DAT` or
-`UPSCALED.DAT` is there too ([AI upscaled views](../README.md#ai-upscaled-views)), it takes those sharper pictures. It begins at the farm; `--place tavern`, `cabin`, `kennel`, `pasture`, `road` or `stones` begins there.
+On Windows it also looks at the CD drives. A folder with just `CAB1.KFG` (the farm and the cabin), `NICH.KFG` (the kennel), `PAT1.KFG` (the pasture), `RDOG.KFG` (the road), `DOL1.KFG` and `DOL2.KFG` (the standing stones), `CAT1.KFG` (the burial chamber) or `OBRG.KFG` (the tavern) is enough. If `UPSCALED2.DAT` or
+`UPSCALED.DAT` is there too ([AI upscaled views](../README.md#ai-upscaled-views)), it takes those sharper pictures. It begins at the farm; `--place tavern`, `cabin`, `kennel`, `pasture`, `road`, `stones` or `chamber` begins there.
 The farmer stands in front of his house if `MO\FARM0001.HNM` is there (and `LP\FARM0001.LIP`, for his face); without them the farm is empty.
 `UPPEOPLE.DAT`, his pictures upscaled, makes his skin sharper: `python3 upscale.py --only FARM0001`, some minutes.
 
@@ -49,9 +49,16 @@ At the other end of the road, before the standing stones, stands a second dog, a
 road, he looks up, turns and trots off along the stones, out of sight. The whistle is used up then, as in the game, and the way is free.
 
 It leads on to the standing stones: a paved way through the mist between two rows of them, a round place at each end, and a hill with a circle of
-great stones on it, where two giants' skulls lie over two doors. Those doors, the hill and the way on to the west lead to places that aren't here yet. One
-place further on, a tomb, is what the ring opens: for now you can only carry it. The pictures begin just beyond the first round place; that place itself, by which
+great stones on it, where two giants' skulls lie over two doors. The western door leads down into the burial chamber. The eastern one, the hill and the way on to the west lead to places that aren't here yet. One
+of those, a tomb, is what the ring opens: for now you can only carry it. The pictures begin just beyond the first round place; that place itself, by which
 one comes in from the road, no picture shows but from afar, so it is made as the other one is.
+
+### The burial chamber and the old key
+
+Behind the western door steps lead down into a passage between iron frames and skulls, past a skeleton and two great stones on chains, to a round
+hall with a chandelier. On the hall's floor, straight on, lies an old key: take it with E. It opens the gate of the catacombs behind the eastern door, which
+aren't here yet, so for now you can only carry it. In the game's pictures the candles aren't lit and much is plain black; in the new light they burn, and what was black
+is filled with the same stone. Press L to see it as the game painted it.
 
 This dog is there if `COND.INV` and `VARIABLE.INV` are, and the first dog's files. The whistle sounds with `SD\SIFFLET.VOC`.
 
@@ -59,7 +66,7 @@ The cow is there if both `RDOG.KFG` and `PAT1.KFG` are: her pictures are parts o
 
 The dog is there if `MO\DOGI0001.HNM` is, and growls with `SD\DOGI.SND`. If `PAT1.KFG` or the files for talking are missing, he lets you by; if `NICH.KFG` or
 those are, the cabin is open from the start.
-Keys 1 to 7 go anywhere, locked or not.
+Keys 1 to 8 go anywhere, locked or not.
 
 ### Saving
 
@@ -77,18 +84,18 @@ If the program's folder can't be written to, nothing is saved, and you are told 
 | Mouse (click to catch it, Esc lets it go) | look |
 | W A S D or the arrows | walk; with Shift, run |
 | Wheel | zoom |
-| E, Space or a click; a tap; a controller's X | near the farmer: talk to him, or give him the bowl. Again: his next words, or no more. Near the bone or the bowl: take it. Near the dog: give him the bone. Near the rope: take it. Near the cow, with the rope: lead her; by the tree in the pasture: tie her |
+| E, Space or a click; a tap; a controller's X | near the farmer: talk to him, or give him the bowl. Again: his next words, or no more. Near the bone or the bowl: take it. Near the dog: give him the bone. Near the rope or the key: take it. Near the cow, with the rope: lead her; by the tree in the pasture: tie her |
 | Q, the right mouse button, a controller's Y, or a tap on what you hold | another of your things into the hand, or none |
 | Tab, held | the game's own picture from the nearest spot, to compare |
 | L | new light, or as the game painted it |
-| 1, 2, 3, 4, 5, 6, 7 | to the farm, to the tavern, to the cabin, to the kennel, to the pasture, to the road, to the standing stones |
+| 1, 2, 3, 4, 5, 6, 7, 8 | to the farm, to the tavern, to the cabin, to the kennel, to the pasture, to the road, to the standing stones, to the burial chamber |
 | F | the hearth's fire, in the tavern and the cabin |
 | X | shadows on or off (off is quicker on a slow graphics card) |
 | N, twice | begin anew |
 | F11, H, Esc | full screen, help, quit |
 
 The first time, a place is painted from your pictures: some seconds, for the farm perhaps half a minute. The painting
-is then kept beside the program, in `farm.painted`, `cabin.painted`, `kennel.painted`, `pasture.painted`, `road.painted`, `stones.painted` and `tavern.painted` (40 to 75 MB each), and from then on
+is then kept beside the program, in `farm.painted`, `cabin.painted`, `kennel.painted`, `pasture.painted`, `road.painted`, `stones.painted`, `chamber.painted` and `tavern.painted` (40 to 75 MB each), and from then on
 it opens in about a second. The farmer is kept too, in `farmer.painted` (about 12 MB), the dog in `dog.painted` (about 38 MB) and the cow in `cow.painted` (about 12 MB). Apart from these and your save, nothing is written, and nothing anywhere else. If the program's folder can't be written to, it paints each time.
 
 It is painted again by itself if the pictures change (say, once you have upscaled them), if a newer version of the program
@@ -124,6 +131,7 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
 - `road.cpp`: the road with its broken gate, the standing stones, the pond, the fences and the hill in the west.
 - `stones.cpp`: the standing stones, some 120 of them, the paving, the hill, the skulls and the great stones (about 1,280,000 triangles). The pictures
   have mist in them; how thick it is was measured, and it is taken out of them before they are laid on the stones, and put back when it is drawn.
+- `chamber.cpp`: the round hall with its vault, ribs, chandelier and skulls, the passage and the steps (about 985,000 triangles).
 - `outdoor.h`: what the farm, the kennel, the pasture, the road and the standing stones share: ground, trees, plants, water and mountains.
 - `cabin.cpp`: the same house inside, in the farm's own places, with what stands in it (about 290,000 triangles).
 - `tavern.cpp`: the room's walls, timbers, roof, tables and so on, in patches (about 500,000 triangles, far more than

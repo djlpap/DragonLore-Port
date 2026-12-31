@@ -29,6 +29,7 @@ struct Patch {
     Material material = kPainted;
     bool solid = false;          // painted only from views its normals look towards
     V3 plain{0.1f, 0.07f, 0.05f};   // its colour if no view shows it, nor anything else of the same thing
+    V3 dark;                     // and where they have no more than black (0 to 255; 0: as its stuff has it)
     Stuff stuff = kNone;
     bool strict = false;         // a view's colour that this stuff never has isn't its own, but of something before or behind it
     bool along = true;           // the grain runs along u, not v
@@ -102,6 +103,8 @@ struct Room {
     float floor = 0;
     std::vector<std::array<float, 4>> windows;    // those the sun comes in at, in the left wall: z from and to, y from and to
     bool windowsAhead = false;                    // they are in the wall at z1 instead: x from and to, y from and to
+    bool windowsBehind = false;                   // or in that at z0: light from a grey day
+    bool fire = true;                             // there is a hearth; else: the light is at `hearth` itself, over the floor
     V3 hearth;                                    // where a fire would be
     float hearthOut = 30;                         // its light: so much further on z
     std::vector<Door> doors;
@@ -127,4 +130,5 @@ Room cabin();    // the house on the farm, inside: CAB1.KFG too
 Room kennel();   // the shed south of the farm, with its bowl: NICH.KFG
 Room road();     // the one west of it, where the cow strays: RDOG.KFG
 Room pasture();  // the meadow east of it, where the bone lies: PAT1.KFG
+Room chamber();  // the burial chamber under one of the mounds there: CAT1.KFG
 Room stones();   // the standing stones, west along the road: DOL1.KFG and DOL2.KFG

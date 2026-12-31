@@ -37,7 +37,7 @@ void main() {
         c *= up.w * fresh;
     } else {                                  // dust: seen where the sun is
         float r = length(at);
-        c = vec3(1.0, 0.85, 0.6) * smoothstep(1.0, 0.2, r) * (0.05 + 0.9 * Through(where, 2.0)) * 0.55 * fresh * sun.w;
+        c = mix(vec3(1.0, 0.85, 0.6), vec3(0.8, 0.9, 0.8), glow[1].w) * smoothstep(1.0, 0.2, r) * (0.05 + 0.9 * Through(where, 2.0)) * 0.55 * fresh * sun.w;
     }
     colour = vec4(c, 0.0);
 }
