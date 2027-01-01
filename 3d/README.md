@@ -101,7 +101,11 @@ empty place for another. The Dragon Knight himself walks round it all: a dragon 
 Touch the ruby (E): he asks what you want of it. Then speak to him, and he tells you where its twin is and what your ring can do, and gives you a page of the Spell Book. This follows
 the game's own scripts and words. In the game the second ruby, found much later, opens the coffin. That isn't here yet, and the page can't be used yet either.
 
-He can't be fought here. A blow glances off his scales, and he rears up, spreads his wings and roars; that is an addition. In the game one can fight him.
+You can fight him, but needn't: he never begins it. Strike him and he roars, and then uses what he has in the game's pictures: he spits a ball of fire, throws one from each hand,
+or strikes across with a blade of flame. The fire flies where you stood, so run aside; it bursts on the coffin, the cart and the chariot, so stand behind them. Step back from the blade,
+which takes a moment to grow. He follows you round the coffin. Strike while he strikes: otherwise he may leap out of the way.
+When he falls, E searches him; he has the page of the Spell Book, if he hadn't given it to you. As in the game, killing him counts heavily against you,
+he stays dead, and what he hadn't told you is lost. How fast the fire flies, and that it can be dodged and stopped, are additions.
 
 He is there if `MO\DRAS0001.HNM` is, and is heard with `SD\DRAS.SND`. For his talk the same files are needed as for the farmer's. Without those the door isn't locked.
 
@@ -118,7 +122,7 @@ E takes them; the shield and the armour are put on at once, a weapon goes into t
 Who is hit, and how badly, the game's own rules and dice decide, with the strength and skill of whoever fights. Two things are added, as here one walks freely:
 you must stand near enough and face him, and whoever is just striking can't ward off your blow. So wait until he lifts his weapon, and strike then, or step back and let him miss.
 
-Two can be fought: the skeleton in the catacombs, and the farmer. He never begins it, but once struck he fights back with his knife. When he falls, press E by him to
+Three can be fought: the skeleton in the catacombs, the farmer, and the [Dragon Knight](#the-dragon-knights-tomb), by far the strongest. The farmer never begins it, but once struck he fights back with his knife. When he falls, press E by him to
 search him: knife, ring and whistle. His cabin is open then, as in the game, but **he stays dead**, and whatever he still wanted to say or be given is lost. Pressing E, or clicking with an empty hand, only ever talks to him; a click beside him talks too, while he is calm. Ctrl strikes.
 
 If you are beaten, you come to where you came in, whole again, and so is whoever beat you: in the game one would have to load a save. Wounds close slowly while nobody fights you; that is an addition too.
@@ -198,6 +202,7 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
 - `dragontomb.cpp`: the tomb, with its dome, niches, coffin, chairs, cart and chariot (about 400,000 triangles).
 - `dragon.cpp`: the Dragon Knight. Where his bones are was measured from the game's pictures of him from eight sides. On your computer he is made as one skin about them (with horns, teeth and
   claws about 256,000 triangles) and painted from those pictures, with scales of the program's own; his torn wings are cut out of one of them. How he breathes, looks at you and rears up is made up.
+- `knight.cpp`: what he does: his round, his talk, and how he fights, is hurt and falls, after the game's pictures of that, with their times. The fire is drawn by the program.
 - `skeleton.cpp`: the skeleton. Its bones, armour and axe are built by the program (about 166,000 triangles) after the game's pictures of it, and take their colours from those;
   how it walks, threatens and falls to pieces.
 - `outdoor.h`: what the farm, the kennel, the pasture, the road and the standing stones share: ground, trees, plants, water and mountains.
