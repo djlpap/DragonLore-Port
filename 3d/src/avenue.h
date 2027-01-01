@@ -24,8 +24,8 @@ inline constexpr float STONES[][4] = {
     {-1400, -1725, 85, 80}, {-1303, -1838, 85, 80}, {-1341, -1978, 85, 94}, {-1373, -2123, 85, 80}, {-1416, -2298, 85, 90}, {-1398, -2465, 85, 65}, {-1312, -2589, 85, 88}, {-1214, -2665, 85, 89}, {-1058, -2736, 85, 72}, {-921, -2829, 85, 88},
     {-405, -2093, 90, 92}, {89, -2087, 90, 88}, {898, -1640, 85, 80}, {1010, -1725, 85, 80}, {977, -1977, 85, 87}, {995, -2123, 85, 66}, {1036, -2297, 85, 86}, {1036, -2468, 85, 67}, {939, -2584, 85, 87}, {843, -2662, 85, 86}, {692, -2748, 85, 68}, {552, -2804, 85, 86},
     // on along the way to the west
-    {-992, -3372, 85, 76}, {-1190, -3380, 85, 84}, {-1388, -3376, 85, 88}, {-1586, -3384, 85, 76}, {-1785, -3380, 85, 92}, {-1984, -3378, 85, 80}, {-2182, -3384, 85, 88}, {-2381, -3380, 85, 78}, {-2580, -3382, 85, 90},
-    {-960, -3985, 85, 84}, {-1157, -3990, 85, 90}, {-1356, -3994, 85, 78}, {-1555, -3988, 85, 88}, {-1754, -3992, 85, 74}, {-1952, -3990, 85, 86}, {-2151, -3994, 85, 92}, {-2350, -3988, 85, 80}, {-2549, -3990, 85, 86}};
+    {-978, -3379, 96, 97}, {-1202, -3388, 108, 85}, {-1391, -3386, 84, 94}, {-1579, -3386, 116, 88}, {-1774, -3381, 99, 93}, {-1962, -3391, 80, 90}, {-2174, -3389, 97, 93}, {-2365, -3383, 85, 93}, {-2559, -3392, 110, 96}, {-2773, -3390, 103, 88},
+    {-986, -3985, 86, 91}, {-1197, -3991, 117, 83}, {-1391, -3993, 84, 93}, {-1579, -3991, 86, 97}, {-1774, -3995, 86, 83}, {-1964, -3996, 101, 87}, {-2164, -3992, 84, 76}, {-2363, -3985, 94, 96}, {-2562, -3991, 85, 97}, {-2760, -3995, 84, 95}, {-2962, -3991, 85, 78}, {-3159, -3990, 86, 94}, {-3352, -3982, 86, 78}};
 
 // Rocks far off, as they stand before the sky: how high, at even steps across.
 inline constexpr float NORTH_EAST[] = {0, 290, 345, 400, 430, 460, 470, 475, 490, 540, 470, 600, 740, 750, 845, 860, 800, 650, 590, 725, 745, 690, 500, 460, 0};
@@ -63,8 +63,19 @@ inline float mound(float x, float z) {
 inline constexpr float DOOR_WIDE = 66, DOOR_Z = -2012, DOOR_BACK = -1840, DOOR_TOP = -2;
 inline constexpr float DOORS[2] = {-968, 606};
 
+// Beyond the western round: the crossing, the three gates that stand north of it (z, and the x of their two stones), and the way through them,
+// that ends in loose stones.
+inline constexpr float CROSS_X = -3200, CROSS = 500, GATE_WAY0 = -3360, GATE_WAY1 = -2956;
+inline constexpr float GATES[3][3] = {{-2765, -3487, -2886}, {-2019, -3488, -2892}, {-1188, -3467, -2914}};
+inline float loose(float x) {   // how far its end is from -1600 there
+    constexpr Flat END[] = {{-3360, -95}, {-3250, -115}, {-3244, -72}, {-3177, -70}, {-3168, -14}, {-3129, -150}, {-3052, -146}, {-3069, 75}, {-3000, 1}, {-2956, 30}};
+    for (size_t i = 1; i < sizeof END / sizeof *END; i++) if (x < END[i][0] || i + 1 == sizeof END / sizeof *END) return END[i - 1][1] + (END[i][1] - END[i - 1][1]) * std::clamp((x - END[i - 1][0]) / (END[i][0] - END[i - 1][0]), 0.f, 1.f);
+    return 0;
+}
+
 inline bool paved(float x, float z) {
-    if (z > WAY0 && z < WAY1) return true;
+    if ((z > MID_Z && std::hypot(x - CROSS_X, z - MID_Z) < CROSS) || (x > GATE_WAY0 && x < GATE_WAY1 && z > MID_Z && z < -1250)) return true;
+    if (x > -3870 && z > WAY0 && z < WAY1) return true;
     for (float c : {WEST_X, EAST_X}) if ((x - c) * (x - c) + (z - MID_Z) * (z - MID_Z) < ROUND * ROUND) return true;
     return x > -278 && x < -28 && z > MID_Z && z < -2470;
 }
@@ -132,19 +143,53 @@ struct Stones : Outdoor {
         stone("hill stone", u.x, u.z, foot, UP + u.top - foot, u.wide * 0.96f, u.wide * 1.1f, {{0, 0.94f}, {0.15f, 0.99f}, {0.35f, 1}, {0.55f, 0.93f}, {0.72f, 0.77f + 0.12f * b}, {0.86f, 0.54f + 0.18f * b}, {0.95f, 0.31f + 0.2f * b}, {1, 0}}, std::atan2(CIRCLE_X - u.x, CIRCLE_Z - u.z), 0.01f * std::sin(u.x), 0.7f, 1.3f);
         r.blocks.push_back({u.x, u.z, 0, 0, u.wide * 0.46f});
     }
-    // Two stones with a third over them; from the near one's middle to the far one's.
-    void dolmen(V3 a, V3 b, float under, float top, float wide, float leg, float over, float detail) {
-        const V3 d = unit(b - a), s{d.z, 0, -d.x};
-        for (V3 q : {a, b}) menhirLeg(q, under + 6, leg, std::atan2(d.x, d.z), detail);
-        const V3 c0 = a - d * over, c1 = b + d * over;
-        std::vector<V3> c;
-        for (int i = 0; i < 4; i++) {   // (not quite square)
-            const V3 q = i == 0 || i == 3 ? c0 : c1;
-            c.push_back(q + s * (wide / 2 * (i < 2 ? 1.f : -1.f) * (0.94f + 0.06f * std::sin(float(i) * 2 + a.x))) + d * (6 * std::sin(float(i) * 3 + a.z)));
+    // One of the three great gates in the west: two worn blocks, as high as three men, with a third over them, blunt at its western end.
+    void gate(const float (&g)[3]) {
+        const float z = g[0];
+        constexpr int N = 64, M = 64;
+        auto round_ = [](float a, float b, float t, float p) { const float c = std::cos(t), s = std::sin(t), k = std::pow(std::pow(std::fabs(c), p) + std::pow(std::fabs(s), p), -1 / p); return Flat{a * c * k, b * s * k}; };
+        for (int e = 0; e < 2; e++) {
+            const float x = g[1 + e], own = x * 0.37f + z * 0.21f, wide = e ? 74 : 76, deep = e ? 68 : 72, turn = 0.16f;
+            Patch& p = rings("gate leg", M + 1, N, [&](int j, int i) {
+                const float t = 1 - float(j) / M, a = 2 * PI * float(i % N) / N;
+                const float w = t < 0.2f ? 0.95f + 0.05f * std::sin(t / 0.2f * PI / 2) : t < 0.45f ? 1 - 0.03f * (t - 0.2f) / 0.25f : 0.97f - 0.17f * std::pow((t - 0.45f) / 0.55f, 1.2f);
+                const float bumps = 1 + 0.020f * std::sin(a * 3 - t * 7 + own) + 0.014f * std::sin(a * 5 + 4 * std::sin(t * 9 + own)) + 0.010f * std::sin(a * 11 + t * 31 + own) + 0.007f * std::sin(t * 53 + a * 4);
+                const Flat q = round_(wide * w * bumps, deep * w * bumps, a, 5);
+                return V3{x + q[0] * std::cos(turn) + q[1] * std::sin(turn), GROUND - 10 + (256 - GROUND + 10) * t, z - q[0] * std::sin(turn) + q[1] * std::cos(turn)};
+            }, 0.8f);
+            outwards(p, [&](V3 v) { return V3{v.x - x, 0, v.z - z}; });
+            rocky(p);
+            r.blocks.push_back({x, z, 0, 0, 70});
         }
-        const size_t n = r.patches.size();
-        block("dolmen", c, under, top, detail, kMenhir, std::min(12.f, (top - under) * 0.2f));
-        for (size_t i = n; i < r.patches.size(); i++) r.patches[i].strict = true;
+        // What lies on them: its edges along, seen from above, and how high it is in its middle and at its ends.
+        const float x0 = g[1] - 124, x1 = g[2] + 196;
+        constexpr int L = 90;
+        Patch& p = rings("gate stone", L + 1, N, [&](int j, int i) {
+            const float t = float(j) / L, x = x0 + (x1 - x0) * t, end = std::min(t, 1 - t) * (x1 - x0), in = end < 16 ? 16 - std::sqrt(std::max(0.f, 256 - (16 - end) * (16 - end))) : 0;
+            const float u = std::min(1.f, (x - x0) / 190), deep = 52 + 66 * u * (2 - u), mid = z + 14 - 14 * u;
+            const float a = 2 * PI * float(i % N) / N;
+            const Flat q = round_(deep - in, 1, a, 6);
+            const float under = 250 + 34 * std::pow(std::max(0.f, 1 - end / 95), 1.6f), top = 343 + 27 * std::sin(PI * std::pow(t, 0.9f)) + 2.6f * std::sin(t * 21 + z) + 1.9f * std::sin(t * 43 + q[0] * 0.05f) - in * 0.8f;
+            const float lump = 1 + 0.018f * std::sin(t * 17 + q[1] * 2 + z) + 0.010f * std::sin(t * 39 + a * 3);
+            return V3{x, (under + top) / 2 + q[1] * (top - under) / 2, mid + q[0] * lump};
+        }, 0.8f);
+        outwards(p, [&](V3 v) { return V3{0, v.y - 305, (v.z - z) * 0.5f}; });
+        for (int e = 0; e < 2; e++) {
+            std::vector<V3> c;
+            const size_t at = r.patches.size() - 1;
+            for (int i = 0; i < N; i++) c.push_back(r.patches[at].v[size_t(e ? L * (N + 1) : 0) + size_t(i)].p);
+            if (e) std::reverse(c.begin(), c.end());
+            Patch& f = flat("gate stone end", c, 0.8f);
+            for (Vertex& v : f.v) v.n = {e ? 1.f : -1.f, 0, 0};
+            rocky(f);
+            std::swap(r.patches[r.patches.size() - 1], r.patches[r.patches.size() - 2]);
+        }
+        rocky(r.patches.back());
+    }
+    static void outwards(Patch& p, const std::function<V3(V3)>& way) {
+        float s = 0;
+        for (const Vertex& v : p.v) s += dot(v.n, way(v.p));
+        if (s < 0) for (Vertex& v : p.v) v.n = v.n * -1;
     }
     void menhirLeg(V3 q, float top, float wide, float turn, float detail) {
         stone("dolmen leg", q.x, q.z, q.y, top - q.y, wide, wide * 0.72f, {{0, 1}, {0.3f, 0.97f}, {0.7f, 0.9f}, {0.985f, 0.86f}, {1, 0}}, turn, 0, 0.7f, detail);
@@ -371,7 +416,30 @@ struct Stones : Outdoor {
         paving("east paving", EAST_X - ROUND, MID_Z - ROUND, EAST_X + ROUND, MID_Z + ROUND, disc(EAST_X, 0));
         auto outside = [](float x, float z) { return std::hypot(x - WEST_X, z - MID_Z) > ROUND - 9 && std::hypot(x - EAST_X, z - MID_Z) > ROUND - 9; };
         paving("way paving", 360, WAY0, 3340, WAY1, outside);
-        paving("far west paving", -4480, WAY0, -650, WAY1, outside);
+        paving("far west paving", -3870, WAY0, -650, WAY1, outside);
+        {   // (round about the crossing, on its northern side)
+            const float a0 = std::asin((WAY1 - MID_Z) / CROSS);
+            constexpr int N = 150, M = 50;
+            Patch& p = add("crossing paving", 1.05f);
+            for (int j = 0; j <= M; j++)
+                for (int i = 0; i <= N; i++) {
+                    const float a = a0 + (PI - 2 * a0) * float(i) / N, t = float(j) / M, x = CROSS_X + CROSS * std::cos(a) , z = WAY1 + (MID_Z + CROSS * std::sin(a) - WAY1) * t;
+                    p.v.push_back({{x, lay.level + 3, z}, {0, 1, 0}, x - CROSS_X + CROSS, z - MID_Z});
+                    if (i && j) { const uint32_t k = uint32_t(j * (N + 1) + i); p.tri.insert(p.tri.end(), {k, k - 1, k - N - 2, k, k - N - 2, k - N - 1}); }
+                }
+            p.w = 2 * CROSS, p.h = CROSS, p.solid = true, p.robust = true, p.relief = 3.2f;
+            made(p, kFlag, true), p.plain = {0.42f, 0.44f, 0.38f};
+        }
+        paving("gate paving", GATE_WAY0, MID_Z + 420, GATE_WAY1, -1440, [](float x, float z) { return std::hypot(x - CROSS_X, z - MID_Z) > CROSS - 9 && z < -1600 - loose(x); });
+        // Its last stones lie loose.
+        for (const auto& c : std::vector<std::vector<Flat>>{{{-3333, -1225}, {-3270, -1225}, {-3281, -1333}, {-3330, -1333}}, {{-3331, -1369}, {-3275, -1369}, {-3286, -1467}, {-3325, -1477}}, {{-3201, -1115}, {-3134, -1115}, {-3128, -1231}, {-3204, -1231}},
+                                                             {{-3193, -1268}, {-3096, -1268}, {-3137, -1395}, {-3160, -1395}}, {{-3250, -1333}, {-3189, -1348}, {-3181, -1440}, {-3248, -1440}}, {{-3100, -1341}, {-3034, -1341}, {-3051, -1413}, {-3110, -1413}}, {{-3003, -1401}, {-2969, -1401}, {-2971, -1545}, {-3035, -1586}}}) {
+            std::vector<V3> q;
+            for (const Flat& f : c) q.push_back({f[0], GROUND + 3.5f, f[1]});
+            Patch& p = flat("loose slab", q, 1);
+            for (Vertex& v : p.v) v.n = {0, 1, 0};
+            p.solid = p.robust = true, made(p, kFlag, true), p.plain = {0.42f, 0.44f, 0.38f};
+        }
         paving("far east paving", 4350, WAY0, 5480, WAY1, outside);
         paving("north paving", -278, -3125, -28, -2200, [&](float x, float z) {   // (it ends in single stones)
             if (!outside(x, z)) return false;
@@ -395,9 +463,9 @@ struct Stones : Outdoor {
         r.blocks.push_back({3700, -3782, 3880, -3580, 0});
 
         circle();
-        // The three in the west, one behind the other, and the stones south of the
-        for (const auto& d : {std::array<float, 4>{-2913, -2764, -3692, -2770}, {-2817, -2049, -3346, -2107}, {-2843, -1200, -3439, -1185}}) dolmen({d[0], GROUND - 8, d[1]}, {d[2], GROUND - 8, d[3]}, 262, 372, 236, 158, 92, 0.6f);
-        for (const auto& s : {std::array<float, 3>{-3558, -4060, 206}, {-3872, -3694, 200}, {-3717, -3340, 200}}) menhir("west stone", s[0], s[1], GROUND - 8, s[2], 140, 110, 0, 0.3f, 0.7f);
+        // In the west the way comes to a crossing with three great stones about it; north of that stand the gates.
+        for (const auto& g : GATES) gate(g);
+        for (const auto& s : {std::array<float, 5>{-3612, -3350, 212, 192, 150}, {-3750, -3681, 205, 134, 120}, {-3588, -4030, 212, 158, 130}}) menhir("west stone", s[0], s[1], GROUND - 8, s[2], s[3], s[4], 0.2f, s[1] > -3500 ? 0.1f : 0.8f, 0.9f);
 
         skull({-880, 0, -1769}, 213.9f * PI / 180, 1), skull({542, 0, -1768}, 146.1f * PI / 180, 1);
 

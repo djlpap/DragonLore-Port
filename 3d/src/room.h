@@ -76,7 +76,7 @@ struct Block { float x0, z0, x1, z1; float r; };  // one cannot walk there: r 0:
 // How the views of a place were taken: in a view's pixels; turn: how much further to the right all look, in radians.
 struct Lens { float fx = 218.5f, fy = 242.5f, cx = 159.1f, cy = 101.1f, turn = 0; };
 
-// Whoever walks into this box the way it says is let through, to where it leads: the same x there, and z; or that x, looking so (degrees).
+// Whoever walks into this box the way it says is let through, to where it leads: the same x there, and z (1e9: the same too); or that x, looking so (degrees).
 struct Door { float x0, z0, x1, z1; V3 way; const char* to; float z; float x = 1e9f, yaw = 0; const char* shut = nullptr; };   // shut: nobody comes through, and this is why
 // Something to take along, by its number in the game: the patches named so are it.
 struct Thing { int number = 0; const char* name = ""; V3 at; };
@@ -104,6 +104,7 @@ struct Room {
     bool alsoAll = false;                         // or: all of its spots are, on the same ground
     Mist mist;
     bool endless = false;                         // the sky and the mountains are so far off that they are alike from everywhere
+    struct { V3 mid; float r = 0; } dome;   // or the clouds are on a dome this far off, seen nearer and further from the spots of a wide place
     V3 sun{-0.62f, 0.38f, 0.69f};                 // out of doors: towards it
     std::function<bool(V3, V3, V3)> wrong;        // whether what the views have, seen from there, at that point isn't its own, by its colour (0 to 255)
     std::function<int(V3, int)> uses;             // a view from there, facing so: 0: of somewhere else; 1: of this place; 2: only to paint from
@@ -162,5 +163,6 @@ Room chamber();  // the burial chamber under one of the mounds there: CAT1.KFG
 Room catacombs();   // under the other: CAT2.KFG
 Room passage();  // the hall under their trapdoor: TRAP.KFG
 Room dragontomb();   // the Dragon Knight's tomb, behind that hall's oak door: TOMB.KFG
+Room gates();    // where the way ends in the west, with its stone gates: DOL3.KFG
 Room circle();   // the circle of thrones on the hill there: DOL4.KFG
 Room stones();   // the standing stones, west along the road: DOL1.KFG and DOL2.KFG

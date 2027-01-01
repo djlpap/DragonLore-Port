@@ -1,6 +1,6 @@
 // Dragon Lore in 3D, a trial: the farm, the cabin on it, the road by it, the standing stones, the circle of thrones over them, the burial chamber, the catacombs, the hall under them, the Dragon Knight's tomb, the kennel, the pasture and the tavern, to walk about in.
 //
-//   lore3d [FOLDER] [--place farm|tavern|cabin|kennel|pasture|road|stones|chamber|catacombs|passage|tomb|circle] [--again] [--new]
+//   lore3d [FOLDER] [--place farm|tavern|cabin|kennel|pasture|road|stones|chamber|catacombs|passage|tomb|circle|gates] [--again] [--new]
 //                                FOLDER: with DRAGON1 and DRAGON2 (or CAB1.KFG and OBRG.KFG); without it: beside the
 //                                program, the current folder, those above them, and (Windows) the CD drives
 //   --again                      paints the place anew, even if it was kept from the last time
@@ -36,8 +36,8 @@ namespace {
 constexpr float PI = 3.14159265f;
 
 struct Place { const char *name, *title, *file; Room (*build)(); };
-constexpr Place PLACES[] = {{"farm", "the farm", "CAB1", farm}, {"tavern", "the tavern", "OBRG", tavern}, {"cabin", "the cabin", "CAB1", cabin}, {"kennel", "the kennel", "NICH", kennel}, {"pasture", "the pasture", "PAT1", pasture}, {"road", "the road", "RDOG", road}, {"stones", "the standing stones", "DOL1", stones}, {"chamber", "the burial chamber", "CAT1", chamber}, {"catacombs", "the catacombs", "CAT2", catacombs}, {"passage", "the hall under the catacombs", "TRAP", passage}, {"tomb", "the Dragon Knight's tomb", "TOMB", dragontomb}, {"circle", "the circle of thrones", "DOL4", circle}};
-constexpr int MANY = 12, KENNEL = 3, PASTURE = 4, ROAD = 5, CHAMBER = 7, CATACOMBS = 8, PASSAGE = 9, TOMB = 10, CIRCLE = 11;
+constexpr Place PLACES[] = {{"farm", "the farm", "CAB1", farm}, {"tavern", "the tavern", "OBRG", tavern}, {"cabin", "the cabin", "CAB1", cabin}, {"kennel", "the kennel", "NICH", kennel}, {"pasture", "the pasture", "PAT1", pasture}, {"road", "the road", "RDOG", road}, {"stones", "the standing stones", "DOL1", stones}, {"chamber", "the burial chamber", "CAT1", chamber}, {"catacombs", "the catacombs", "CAT2", catacombs}, {"passage", "the hall under the catacombs", "TRAP", passage}, {"tomb", "the Dragon Knight's tomb", "TOMB", dragontomb}, {"circle", "the circle of thrones", "DOL4", circle}, {"gates", "the stone gates", "DOL3", gates}};
+constexpr int MANY = 13, KENNEL = 3, PASTURE = 4, ROAD = 5, CHAMBER = 7, CATACOMBS = 8, PASSAGE = 9, TOMB = 10, CIRCLE = 11, GATES_ = 12;
 // Where the farmer stands, as the game has it, and where he goes now and then.
 constexpr V3 HIS_PLACE{-107, 0, -996}, HIS_OTHER{-268, 0, -905};
 constexpr float HE_LOOKS = PI / 4;
@@ -657,7 +657,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         "Mouse, or drag a finger on the right half: look   (click: catch the mouse, Esc: let it go)",
         "W A S D or arrows, or a finger on the left half: walk     Shift: run     Wheel: zoom",
         std::string("Tab (hold): the game's own picture from the nearest spot") + (talker ? "     E, or a click or tap when near: talk to the farmer" : guards() && !byStones ? "     E, or a click or tap when near: give the dog something" : withCow && cow && story && story->cow() < 3 ? "     E, or a click or tap: put the rope on the cow, tie her to the tree" : below || which == PASSAGE ? "     E, or a click or tap when near: open it, push it, take it, jump" : answers ? "     E, or a click or tap when near: touch it, talk to him" : story && !room.things.empty() ? "     E, or a click or tap when near: take it" : ""),
-        "1: the farm     2: the tavern     3: the cabin (or walk in at its door)     4: the kennel (or out of the farm's gate and right)     5: the pasture     6: the road (left of the gate)     7: the standing stones (west along the road)     8: the burial chamber (the western door there)     9: the catacombs (the eastern one)     0: the hall under them (through the trapdoor)     T: the Dragon Knight's tomb (behind the oak door there)     C: the circle of thrones (up the hill by the standing stones)",
+        "1: the farm     2: the tavern     3: the cabin (or walk in at its door)     4: the kennel (or out of the farm's gate and right)     5: the pasture     6: the road (left of the gate)     7: the standing stones (west along the road)     8: the burial chamber (the western door there)     9: the catacombs (the eastern one)     0: the hall under them (through the trapdoor)     T: the Dragon Knight's tomb (behind the oak door there)     C: the circle of thrones (up the hill by the standing stones)     G: the stone gates (west of them)",
         std::string("L: new light, or as the game painted it") + (room.outdoors || !room.fire ? "" : "     F: fire") + "     Q: what you hold     Click, tap or Ctrl: strike     R: another weapon     X: shadows     F11: full screen     N, twice: begin anew     H: this help",
         std::to_string(large) + " of " + std::to_string(shots.size()) + " pictures AI upscaled" + (large ? "" : " (tools/upscale.py makes them sharper)") + "     " + gpu.card(),
     };
@@ -988,8 +988,8 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
                 case SDLK_8:
                 case SDLK_9:
                 case SDLK_0:
-                case SDLK_T: case SDLK_C:
-                    if (const int to = e.key.key == SDLK_T ? TOMB : e.key.key == SDLK_C ? CIRCLE : e.key.key == SDLK_0 ? PASSAGE : int(e.key.key - SDLK_1); to != which && has(to)) next = to, going = false;
+                case SDLK_T: case SDLK_C: case SDLK_G:
+                    if (const int to = e.key.key == SDLK_T ? TOMB : e.key.key == SDLK_C ? CIRCLE : e.key.key == SDLK_G ? GATES_ : e.key.key == SDLK_0 ? PASSAGE : int(e.key.key - SDLK_1); to != which && has(to)) next = to, going = false;
                     else if (to != which) tell(std::string("The way to ") + PLACES[to].title + " needs " + PLACES[to].file + ".KFG, which isn't here.");
                     break;
                 case SDLK_E:
@@ -1101,7 +1101,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
                     if (!has(to)) { tell(std::string("The way to ") + PLACES[to].title + " needs " + PLACES[to].file + ".KFG, which isn't here."); continue; }
                     next = to, going = false;
                     if (d.x < 1e8f) arrive = {{d.x, d.z, d.yaw, 0}};
-                    else arrive = {{p.x, d.z, look.yaw * 180 / PI, look.pitch * 180 / PI}};
+                    else arrive = {{p.x, d.z < 1e8f ? d.z : p.z, look.yaw * 180 / PI, look.pitch * 180 / PI}};
                 }
             // While he talks one looks at him more closely, as the game does; from further away, that a face looks as it should.
             look.tall += ((story && story->talking() && talker ? closer(life, look.eye, tall) : tall) - look.tall) * (story && life.talks ? 1 - std::exp(-dt * 3) : ease);
@@ -1319,7 +1319,7 @@ int run(int argc, char** argv) {
         if (a == "--shot") o.shot = next, i++;
         else if (a == "--place") {
             for (which = 0; which < MANY && std::string(next) != PLACES[which].name;) which++;
-            if (which == MANY) throw std::runtime_error("--place: farm, tavern, cabin, kennel, pasture, road, stones, chamber, catacombs, passage, tomb or circle");
+            if (which == MANY) throw std::runtime_error("--place: farm, tavern, cabin, kennel, pasture, road, stones, chamber, catacombs, passage, tomb, circle or gates");
             chosen = true, i++;
         } else if (a == "--size") std::sscanf(next, "%d,%d", &o.w, &o.h), i++;
         else if (a == "--at") {

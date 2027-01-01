@@ -514,7 +514,13 @@ std::vector<Texel> backdrop(const Room& room, const Patch& p, const std::vector<
             for (int j = 0; j < h; j++) {
                 float x, y, z;
                 const float up = a.y + (b.y - a.y) * float(j) / float(h - 1), far = room.mountains && !behind ? room.mountains(A, up) : R;
-                const V3 from_ = room.endless ? here : mid, there{from_.x + far * std::sin(A), up, from_.z + far * std::cos(A)};
+                const V3 from_ = room.endless && !room.dome.r ? here : mid;
+                V3 there{from_.x + far * std::sin(A), up, from_.z + far * std::cos(A)};
+                if (room.dome.r) {     // where the way there from the middle comes to the dome
+                    const V3 eye{mid.x, 0, mid.z}, way = unit(there - eye), o = eye - room.dome.mid;
+                    const float k = dot(o, way);
+                    there = eye + way * (std::sqrt(std::max(0.f, k * k - dot(o, o) + room.dome.r * room.dome.r)) - k);
+                }
                 if (!shots[s].camera.see(there, x, y, z)) continue;
                 float least = room.mountains ? z * 0.97f - 40 : room.endless ? z * 0.92f : z * 0.5f;
                 if (behind) {
@@ -531,6 +537,7 @@ std::vector<Texel> backdrop(const Room& room, const Patch& p, const std::vector<
                 auto before = [&](float px, float py) { return nearest[s][size_t(std::clamp(int(py * float(DH) / 200), 0, DH - 1)) * DW + size_t(std::clamp(int(px * float(DW) / 320), 0, DW - 1))] < least; };
                 if (before(x, y)) continue;
                 if (room.mist.top < 0 && (before(x - 6, y) || before(x + 6, y) || before(x, y + 6) || before(x, y + 11) || before(x - 4, y + 4) || before(x + 4, y + 4))) continue;   // (just beside a stone it may be that)
+                if (room.dome.r && (before(x - 13, y) || before(x + 13, y) || before(x, y + 7) || before(x, y - 7) || before(x - 7, y - 6) || before(x + 7, y - 6) || before(x - 7, y + 6) || before(x + 7, y + 6))) continue;
                 const V3 c = sample(shots[s].picture, x, y);
                 if (room.endless && c.y > c.x * 1.03f && c.z < c.y * 0.87f) continue;      // (rocks: they stand nearer)
                 if ((c.z < 0.74f * c.y && c.x < 120) || (room.mountains && c.y < 0.84f * c.x)) continue;   // (a branch, or leaves, or a fence)
