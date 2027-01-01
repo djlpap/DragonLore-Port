@@ -10,7 +10,7 @@ public:
     using Point = Farmer::Point;
     using Place = Farmer::Place;
     struct Hold { uint8_t bone[3] = {}; float much[3] = {1, 0, 0}; };      // the bones that a point goes with
-    struct Stance { V3 turn[BONES]; V3 at; float jaw = 0, brow = 0; };     // as the farmer's
+    struct Stance { V3 turn[BONES]; V3 at; float jaw = 0, brow = 0, lids = 0; };     // as the farmer's; lids: 1: his eyes are shut
 
     // Null if his pictures aren't there. keep, again: as with the farmer.
     static std::unique_ptr<Swordsman> make(const dl::Resources& res, const std::string& keep, bool again);
@@ -31,6 +31,8 @@ private:
     std::vector<Point> rest_;
     std::vector<Hold> holds_;
     std::vector<Part> parts_;
+    struct Lid { uint32_t point; V3 way; float low; };     // where it goes when his eyes close, and how late
+    std::vector<Lid> lids_;
     std::vector<std::pair<uint32_t, float>> jaw_, brows_;
     void build();
     void findFace();

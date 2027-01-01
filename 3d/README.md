@@ -213,9 +213,9 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
 - `knight.cpp`: what he does: his round, his talk, and how he fights, is hurt and falls, after the game's pictures of that, with their times. The fire is drawn by the program.
 - `skeleton.cpp`: the skeleton. Its bones, armour and axe are built by the program (about 166,000 triangles) after the game's pictures of it, and take their colours from those;
   how it walks, threatens and falls to pieces.
-- `swordsman.h`, `swordsman.cpp`: Chen Lai (about 460,000 triangles): his bones and how they move, measured from the game's 160 pictures of him walking; his clothes, each
-  a part of its own; their colours, laid on from those pictures; his face from the picture that the game shows while he talks, in the colours of skin (there it is greenish, and
-  his eyes are white); and his round.
+- `swordsman.h`, `swordsman.cpp`: Chen Lai (about 610,000 triangles): his bones and how they move, measured from the game's 160 pictures of him walking; his clothes, each
+  a part of its own; their colours, laid on from those pictures; and his round. His face is modelled and painted by the program, after the one that the game shows while he
+  talks: that picture is flat and from the front only, and laid round a head it would be drawn out of shape. (There his skin is greenish, and his eyes are white.)
 - `outdoor.h`: what the farm, the kennel, the pasture, the road and the standing stones share: ground, trees, plants, water and mountains.
 - `cabin.cpp`: the same house inside, in the farm's own places, with what stands in it (about 290,000 triangles).
 - `tavern.cpp`: the room's walls, timbers, roof, tables and so on, in patches (about 500,000 triangles, far more than

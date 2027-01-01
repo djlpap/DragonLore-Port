@@ -403,7 +403,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     if (dog) std::printf("the dog: %zu triangles, %d of his 320 pictures AI upscaled%s\n", dog->tri.size() / 3, dog->large, dog->kept ? "; painted before" : "");
 
     if (dragon) std::printf("the Dragon Knight: %zu triangles%s\n", dragon->tri.size() / 3, dragon->kept ? "; painted before" : "");
-    if (lai) std::printf("Chen Lai: %zu triangles, %d of his 161 pictures AI upscaled%s\n", lai->tri.size() / 3, lai->large, lai->kept ? "; painted before" : "");
+    if (lai) std::printf("Chen Lai: %zu triangles, %d of his 160 pictures AI upscaled%s\n", lai->tri.size() / 3, lai->large, lai->kept ? "; painted before" : "");
     if (bones) std::printf("the skeleton: %zu triangles\n", bones->tri.size() / 3);
     // The catacombs' moving parts: how far each gate is open (0 to 1), and how far the ball has rolled.
     using namespace deep;
