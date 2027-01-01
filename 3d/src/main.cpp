@@ -1,4 +1,4 @@
-// Dragon Lore in 3D, a trial: the farm, the cabin on it, the road by it, the standing stones, the circle of thrones over them, the burial chamber, the catacombs, the hall under them, the Dragon Knight's tomb, the kennel, the pasture and the tavern, to walk about in.
+// Dragon Lore in 3D, a trial: the farm, the cabin on it, the road by it, the standing stones, the stone gates west of them, the circle of thrones over them, the burial chamber, the catacombs, the hall under them, the Dragon Knight's tomb, the kennel, the pasture and the tavern, to walk about in.
 //
 //   lore3d [FOLDER] [--place farm|tavern|cabin|kennel|pasture|road|stones|chamber|catacombs|passage|tomb|circle|gates] [--again] [--new]
 //                                FOLDER: with DRAGON1 and DRAGON2 (or CAB1.KFG and OBRG.KFG); without it: beside the

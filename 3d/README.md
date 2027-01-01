@@ -1,11 +1,11 @@
-# The farm, the cabin, the road, the standing stones, the circle of thrones, the burial chamber, the catacombs, the hall under them, the Dragon Knight's tomb, the kennel, the pasture and the tavern in 3D
+# The farm, the cabin, the road, the standing stones, the stone gates, the circle of thrones, the burial chamber, the catacombs, the hall under them, the Dragon Knight's tomb, the kennel, the pasture and the tavern in 3D
 
-A trial: places of Dragon Lore to walk about in freely: the farm where the game begins, the cabin on it, the kennel down the road, the pasture beside that, the standing stones at the road's other end, the circle of thrones on the hill over them, the burial chamber and the catacombs under them, the hall further down, and the tavern. It is a
+A trial: places of Dragon Lore to walk about in freely: the farm where the game begins, the cabin on it, the kennel down the road, the pasture beside that, the standing stones at the road's other end, the stone gates west of them, the circle of thrones on the hill over them, the burial chamber and the catacombs under them, the hall further down, and the tavern. It is a
 program of its own, beside the port, and changes nothing in it.
 
-The game shows a place as pictures from fixed spots, eight ways to look from each: 24 of the tavern, 176 of the farm, 8 of the fork outside its gate, 16 of the cabin, 160 of the kennel, 184 of the pasture, 120 of the road, 96 of the standing stones, 40 of the circle, 96 of the burial chamber, 98 of the catacombs, 48 of the hall under them, 112 of the Dragon Knight's tomb.
+The game shows a place as pictures from fixed spots, eight ways to look from each: 24 of the tavern, 176 of the farm, 8 of the fork outside its gate, 16 of the cabin, 160 of the kennel, 184 of the pasture, 120 of the road, 96 of the standing stones, 48 of the stone gates, 40 of the circle, 96 of the burial chamber, 98 of the catacombs, 48 of the hall under them, 112 of the Dragon Knight's tomb.
 They were rendered with one exact camera, so a place's shape can be measured from them. `src/farm.cpp`,
-`src/cabin.cpp`, `src/kennel.cpp`, `src/pasture.cpp`, `src/road.cpp`, `src/stones.cpp`, `src/circle.cpp`, `src/chamber.cpp`, `src/catacombs.cpp`, `src/passage.cpp`, `src/dragontomb.cpp` and `src/tavern.cpp` are those shapes. The pictures are laid back on to them when the program starts, from **your own
+`src/cabin.cpp`, `src/kennel.cpp`, `src/pasture.cpp`, `src/road.cpp`, `src/stones.cpp`, `src/gates.cpp`, `src/circle.cpp`, `src/chamber.cpp`, `src/catacombs.cpp`, `src/passage.cpp`, `src/dragontomb.cpp` and `src/tavern.cpp` are those shapes. The pictures are laid back on to them when the program starts, from **your own
 game's files**; there are none in here.
 
 ## Running it
@@ -17,8 +17,8 @@ folder:
 ./lore3d /path/to/game
 ```
 
-On Windows it also looks at the CD drives. A folder with just `CAB1.KFG` (the farm and the cabin), `NICH.KFG` (the kennel), `PAT1.KFG` (the pasture), `RDOG.KFG` (the road), `DOL1.KFG` and `DOL2.KFG` (the standing stones), `DOL4.KFG` (the circle), `CAT1.KFG` (the burial chamber), `CAT2.KFG` (the catacombs), `TRAP.KFG` (the hall under them), `TOMB.KFG` (the Dragon Knight's tomb) or `OBRG.KFG` (the tavern) is enough. If `UPSCALED2.DAT` or
-`UPSCALED.DAT` is there too ([AI upscaled views](../README.md#ai-upscaled-views)), it takes those sharper pictures. It begins at the farm; `--place tavern`, `cabin`, `kennel`, `pasture`, `road`, `stones`, `chamber`, `catacombs`, `passage`, `tomb` or `circle` begins there.
+On Windows it also looks at the CD drives. A folder with just `CAB1.KFG` (the farm and the cabin), `NICH.KFG` (the kennel), `PAT1.KFG` (the pasture), `RDOG.KFG` (the road), `DOL1.KFG` and `DOL2.KFG` (the standing stones), `DOL3.KFG` (the stone gates), `DOL4.KFG` (the circle), `CAT1.KFG` (the burial chamber), `CAT2.KFG` (the catacombs), `TRAP.KFG` (the hall under them), `TOMB.KFG` (the Dragon Knight's tomb) or `OBRG.KFG` (the tavern) is enough. If `UPSCALED2.DAT` or
+`UPSCALED.DAT` is there too ([AI upscaled views](../README.md#ai-upscaled-views)), it takes those sharper pictures. It begins at the farm; `--place tavern`, `cabin`, `kennel`, `pasture`, `road`, `stones`, `chamber`, `catacombs`, `passage`, `tomb`, `circle` or `gates` begins there.
 The farmer stands in front of his house if `MO\FARM0001.HNM` is there (and `LP\FARM0001.LIP`, for his face); without them the farm is empty.
 `UPPEOPLE.DAT`, his pictures upscaled, makes his skin sharper: `python3 upscale.py --only FARM0001`, some minutes.
 
@@ -49,15 +49,22 @@ At the other end of the road, before the standing stones, stands a second dog, a
 road, he looks up, turns and trots off along the stones, out of sight. The whistle is used up then, as in the game, and the way is free.
 
 It leads on to the standing stones: a paved way through the mist between two rows of them, a round place at each end, and a hill with a circle of
-great stones on it, where two giants' skulls lie over two doors. The western door leads down into the burial chamber. The eastern one leads down into the catacombs. The way on to the west leads to a place that isn't here yet. One
-of those, a tomb, is what the ring opens: for now you can only carry it. The pictures begin just beyond the first round place; that place itself, by which
+great stones on it, where two giants' skulls lie over two doors. The western door leads down into the burial chamber. The eastern one leads down into the catacombs. The way on to the west
+leads to the stone gates. The pictures begin just beyond the first round place; that place itself, by which
 one comes in from the road, no picture shows but from afar, so it is made as the other one is.
-
-### The burial chamber and the old key
 
 Straight on up the hill, between its two tallest stones, one comes to the circle itself: fifteen tall stones with dolmens between them, and before them twelve stone
 thrones that all face the middle, each with a dragon's shield carved on its back. From there one looks down over the mist and the way one came. In the game
 it is where the Dragon Knights hold their trial at the very end; until then it lies empty, and so it does here.
+
+### The stone gates and Chen Lai
+
+The paved way goes on to the west, past the last stones, to a crossing, and from there north under three gates, each of two great stones with a third laid across.
+Here Chen Lai, one of the twelve Dragon Knights, has his walk. He comes towards you, stops, and looks at you: talk to him with E, or a click or tap. What he says
+comes from the game's own script: the first time who he is and what he thinks of power and wisdom, and after that how you have been judged so far. He wears his
+sword on his back. A blow he wards off, and no more: to fight him, as one can in the game, isn't here yet. The way on under the last gate, to the north, leads to a place that isn't here yet either.
+
+### The burial chamber and the old key
 
 Behind the western door steps lead down into a passage between iron frames and skulls, past a skeleton and two great stones on chains, to a round
 hall with a chandelier. On the hall's floor, straight on, lies an old key: take it with E. It opens the gate of the catacombs, behind the eastern door. In the game's pictures the candles aren't lit and much is plain black; in the new light they burn, and what was black
@@ -151,15 +158,15 @@ If the program's folder can't be written to, nothing is saved, and you are told 
 | Q, the right mouse button, a controller's Y, or a tap on what you hold | another of your things into the hand, or none |
 | Tab, held | the game's own picture from the nearest spot, to compare |
 | L | new light, or as the game painted it |
-| 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, T, C | to the farm, to the tavern, to the cabin, to the kennel, to the pasture, to the road, to the standing stones, to the burial chamber, to the catacombs, to the hall under them, to the Dragon Knight's tomb, to the circle of thrones |
+| 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, T, C, G | to the farm, to the tavern, to the cabin, to the kennel, to the pasture, to the road, to the standing stones, to the burial chamber, to the catacombs, to the hall under them, to the Dragon Knight's tomb, to the circle of thrones, to the stone gates |
 | F | the hearth's fire, in the tavern and the cabin |
 | X | shadows on or off (off is quicker on a slow graphics card) |
 | N, twice | begin anew |
 | F11, H, Esc | full screen, help, quit |
 
 The first time, a place is painted from your pictures: some seconds, for the farm perhaps half a minute. The painting
-is then kept beside the program, in `farm.painted`, `cabin.painted`, `kennel.painted`, `pasture.painted`, `road.painted`, `stones.painted`, `circle.painted`, `chamber.painted`, `catacombs.painted`, `passage.painted`, `tomb.painted` and `tavern.painted` (10 to 75 MB each), and from then on
-it opens in about a second. The farmer is kept too, in `farmer.painted` (about 12 MB), the dog in `dog.painted` (about 38 MB), the cow in `cow.painted` (about 12 MB) and the Dragon Knight in `dragon.painted` (about 16 MB). Apart from these and your save, nothing is written, and nothing anywhere else. If the program's folder can't be written to, it paints each time.
+is then kept beside the program, in `farm.painted`, `cabin.painted`, `kennel.painted`, `pasture.painted`, `road.painted`, `stones.painted`, `gates.painted`, `circle.painted`, `chamber.painted`, `catacombs.painted`, `passage.painted`, `tomb.painted` and `tavern.painted` (10 to 75 MB each), and from then on
+it opens in about a second. The farmer is kept too, in `farmer.painted` (about 12 MB), the dog in `dog.painted` (about 38 MB), the cow in `cow.painted` (about 12 MB) the Dragon Knight in `dragon.painted` (about 16 MB) and Chen Lai in `chenlai.painted` (about 3 MB). Apart from these and your save, nothing is written, and nothing anywhere else. If the program's folder can't be written to, it paints each time.
 
 It is painted again by itself if the pictures change (say, once you have upscaled them), if a newer version of the program
 paints differently, or if the file is damaged; and with `--again`. The files can be deleted at any time. They are made of the
@@ -193,6 +200,7 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
 - `pasture.cpp`: the white shelter with its roof of straw, the bed and the bone in it, the fences, trees and mountains (about 670,000 triangles).
 - `road.cpp`: the road with its broken gate, the standing stones, the pond, the fences and the hill in the west.
 - `avenue.h`: the land of the standing stones, that both places on it are built from: the stones, the paving, the hill with its circle, the skulls.
+- `gates.cpp`: the crossing west of the standing stones and the three gates (about 1,630,000 triangles).
 - `circle.cpp`: the circle on that hill: its thrones, each carved of twelve parts; how it all is seen from up there, over the mist (about 1,750,000 triangles).
 - `stones.cpp`: the standing stones, some 120 of them, the paving, the hill, the skulls and the great stones (about 1,280,000 triangles). The pictures
   have mist in them; how thick it is was measured, and it is taken out of them before they are laid on the stones, and put back when it is drawn.
@@ -205,6 +213,9 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
 - `knight.cpp`: what he does: his round, his talk, and how he fights, is hurt and falls, after the game's pictures of that, with their times. The fire is drawn by the program.
 - `skeleton.cpp`: the skeleton. Its bones, armour and axe are built by the program (about 166,000 triangles) after the game's pictures of it, and take their colours from those;
   how it walks, threatens and falls to pieces.
+- `swordsman.h`, `swordsman.cpp`: Chen Lai (about 460,000 triangles): his bones and how they move, measured from the game's 160 pictures of him walking; his clothes, each
+  a part of its own; their colours, laid on from those pictures; his face from the picture that the game shows while he talks, in the colours of skin (there it is greenish, and
+  his eyes are white); and his round.
 - `outdoor.h`: what the farm, the kennel, the pasture, the road and the standing stones share: ground, trees, plants, water and mountains.
 - `cabin.cpp`: the same house inside, in the farm's own places, with what stands in it (about 290,000 triangles).
 - `tavern.cpp`: the room's walls, timbers, roof, tables and so on, in patches (about 500,000 triangles, far more than
@@ -262,4 +273,4 @@ shaders are already compiled, in `src/shaders.h`; after changing one, `sh shader
 - Nobody else is in the tavern, and the tavern's door doesn't open.
 
 For tests: `--shot FILE.bmp [--size W,H] [--at X,Z,YAW,PITCH] [--view N] [--old]` draws one picture without a
-window, and `--walk` checks the way round the place, out of doors once more with the cow on the rope. `--place farm|tavern|cabin|kennel|pasture|road|stones|chamber|catacombs|passage|tomb|circle` says which.
+window, and `--walk` checks the way round the place, out of doors once more with the cow on the rope. `--place farm|tavern|cabin|kennel|pasture|road|stones|chamber|catacombs|passage|tomb|circle|gates` says which.

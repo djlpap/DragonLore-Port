@@ -13,7 +13,7 @@ CD archives `DRAGON1` / `DRAGON2`, or loose files extracted from them.
 | [`FORMATS.md`](FORMATS.md) | The game's file formats, with code addresses in `TALES.EXE` |
 | [`port/`](port/README.md) | C++/SDL2 port: file access, all decoders, and the `dlview` data viewer |
 | [`x16/`](x16/README.md) | The game for the Commander X16 (2 MB), and the converter that makes its files from your copy of the game |
-| [`3d/`](3d/README.md) | A trial: the farm, its cabin, the road, the standing stones, the circle of thrones, the burial chamber, the catacombs, the hall under them, the Dragon Knight's tomb, the kennel, the pasture and the tavern in 3D, to walk about in |
+| [`3d/`](3d/README.md) | A trial: the farm, its cabin, the road, the standing stones, the stone gates, the circle of thrones, the burial chamber, the catacombs, the hall under them, the Dragon Knight's tomb, the kennel, the pasture and the tavern in 3D, to walk about in |
 | `tools/` | Python reference decoders and research tools |
 | `tools/verify/` | Checks: the original decompressor run under an emulator, and C++-vs-Python output hashes |
 
@@ -34,7 +34,7 @@ cmake --build build --target x16
 Where CMake uses make, `make sdl` and `make x16` in `build` do the same. Each needs only its own tools. For how to get them, and Windows, see
 [`port/README.md`](port/README.md#build) and [`x16/README.md`](x16/README.md#making-it).
 
-There is also a trial in 3D: the farm, its cabin, the road, the standing stones, the circle of thrones, the burial chamber, the catacombs, the hall under them, the Dragon Knight's tomb, the kennel, the pasture and the tavern, to walk about in ([3d/README.md](3d/README.md)). It needs SDL3, and
+There is also a trial in 3D: the farm, its cabin, the road, the standing stones, the stone gates, the circle of thrones, the burial chamber, the catacombs, the hall under them, the Dragon Knight's tomb, the kennel, the pasture and the tavern, to walk about in ([3d/README.md](3d/README.md)). It needs SDL3, and
 is made with `cmake --build build --target 3d`.
 
 ## Status
