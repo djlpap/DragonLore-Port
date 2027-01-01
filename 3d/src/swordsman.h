@@ -16,7 +16,7 @@ public:
     static std::unique_ptr<Swordsman> make(const dl::Resources& res, const std::string& keep, bool again);
     static Stance walking(float phase);      // 0 to 1: two steps
     static Stance standing(float clock);     // seconds: he breathes
-    static float stride();                   // how far a double step takes him, in his own units (he is 165 high)
+    static constexpr float STRIDE = 176;     // so far a double step takes him, in his own units (he is 165 high): the sole he stands on goes back under him by 8.8 from picture to picture
     std::vector<Point> pose(const Stance& s) const;
     Farmer::Mouth mouth() const;             // as the farmer's
 

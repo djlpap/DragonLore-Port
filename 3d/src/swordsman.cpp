@@ -16,7 +16,7 @@ constexpr float PI = 3.14159265f;
 enum { PELVIS, SKIRT, TORSO, HEAD, R_ARM, R_FORE, R_HAND, L_ARM, L_FORE, L_HAND, R_THIGH, R_SHIN, R_FOOT, L_THIGH, L_SHIN, L_FOOT };   // right: his own
 constexpr int PARENT[BONES] = {-1, PELVIS, PELVIS, TORSO, TORSO, R_ARM, R_FORE, TORSO, L_ARM, L_FORE, PELVIS, R_THIGH, R_SHIN, PELVIS, L_THIGH, L_SHIN};
 // Each bone's joint, from its parent's.
-constexpr float JOINTS[BONES][3] = {{0, 0, 0}, {0, 8, 0}, {0, 10.3f, 0.2f}, {0, 37.2f, 1}, {22.1f, 32.1f, -1.8f}, {2.3f, -28.5f, 0.7f}, {0, -17.2f, 0}, {-22.1f, 32.1f, -1.8f}, {-2.3f, -28.5f, 0.7f}, {0, -17.2f, 0},
+constexpr float JOINTS[BONES][3] = {{0, 0, 0}, {0, 8, 0}, {0, 10.3f, 0.2f}, {0, 39.3f, 1}, {22.1f, 32.1f, -1.8f}, {2.3f, -28.5f, 0.7f}, {0, -17.2f, 0}, {-22.1f, 32.1f, -1.8f}, {-2.3f, -28.5f, 0.7f}, {0, -17.2f, 0},
     {10.8f, -3.1f, 0.6f}, {1.1f, -36.1f, -1.8f}, {0, -38.9f, 2.6f}, {-10.8f, -3.1f, 0.6f}, {-1.1f, -36.1f, -1.8f}, {0, -38.9f, 2.6f}};
 // The walk: thousandths of a radian. The mean, then the cosine and sine of the step's phase, of twice that, and so on; and where his hips are, hundredths.
 constexpr short WALK[11][BONES][3] = {
@@ -109,17 +109,17 @@ V3 onSkull(float y, float a) {
 V3 onFace(float y, float a) {
     V3 p = onSkull(y, a);
     const float x = std::fabs(p.x), front = ease(std::sin(a), 0.35f, 0.75f);
-    float on = 3.1f * std::pow(std::clamp((15.5f - y) / 7.2f, 0.f, 1.f), 1.2f) * ease(y, 7.5f, 8.5f) * (bump(x, 0.85f) + 0.30f * bump(x - 1.35f, 0.5f) * bump(y - 8.9f, 0.7f));      // the nose
+    float on = 0.45f * bump(x, 1.15f) * bump(y - 9.0f, 1) + 2.5f * std::pow(std::clamp((15.9f - y) / 7.2f, 0.f, 1.f), 1.05f) * ease(y, 7.2f, 8.6f) * (bump(x, 1.0f) + 0.30f * bump(x - 1.35f, 0.5f) * bump(y - 8.9f, 0.7f));      // the nose
     on -= 1.0f * bump(x - EYE + 0.3f, 1.9f) * bump(y - EYES, 1.0f);            // the eyes, under the brows
     on += 0.55f * bump(x - EYE, 1.25f) * bump(y - EYES, 0.55f);
     on += 0.65f * bump(y - 16.4f - 0.28f * (x - 4), 0.9f) * ease(x, 9, 6.5f) * ease(x, 0.3f, 1.8f);
     on += 0.40f * bump(x - 5.6f, 1.6f) * bump(y - 10.8f, 1.3f);               // cheeks
     on += 0.55f * (bump(y - 6.9f, 0.55f) + 1.1f * bump(y - 5.25f, 0.55f)) * ease(x, 3.3f, 1.6f) - 0.45f * bump(y - lipsAt(x), 0.28f) * ease(x, 3.2f, 2);      // lips
     on -= 0.35f * bump(y - 4.1f, 0.5f) * ease(x, 3.5f, 1);
-    on += 0.45f * bump(y - 2.9f, 0.8f) * ease(x, 3, 0.8f);                    // chin
+    on += 0.9f * bump(y - 2.9f, 0.9f) * ease(x, 3, 0.8f);                    // chin
     p.z += on * front;
     const float ear = bump(p.z + 1.6f, 1.45f) * ease(y, 7.4f, 9.4f) * ease(y, 15.6f, 14);
-    p.x += std::copysign(1.7f * ear, p.x), p.z -= 0.5f * ear;
+    p.x += std::copysign(2.5f * ear, p.x), p.z -= 0.9f * ear;
     return p;
 }
 // How low his hair goes: round from the middle of his forehead (0) to his nape (half a turn).
@@ -181,8 +181,9 @@ void Swordsman::build() {
             const auto v = along(line, y);
             const Two q = round_(a, v[2], v[3], 2.5f);
             const float front = ease(std::sin(a), 0.2f, 0.9f);
+            const float open = 5.0f * ease(std::sin(a), 0.1f, 0.95f) * ease(y, 27, 44);      // (the neck's opening hangs lower in front)
             const float more = 1.0f * front * bump(std::fabs(q.x) - 9, 5) * bump(y - 26, 6) - 0.5f * front * bump(q.x, 2.5f) * bump(y - 24, 9) + 0.18f * std::sin(y * 0.9f + 2 * std::sin(a * 3)) * ease(y, 16, 2);
-            return chest + V3{v[0] + q.x, y, v[1] + q.z + more};
+            return chest + V3{v[0] + q.x, y - open, v[1] + q.z + more};
         }, [&](V3 p, int) { return two(TORSO, SKIRT, ease(p.y - chest.y, 9, -6) * 0.6f); });
         const Line skirt = {{0, 0, 0.1f, 19.3f, 13.2f}, {-4, 0, 0.6f, 20.8f, 15}, {-9, 0, 0.5f, 22.6f, 16.4f}, {-13, 0, 0.4f, 24, 17.2f}};
         part(VEST, 44, 200, [&](int j, int i) {     // (and back up within, as cloth has two sides)
@@ -215,7 +216,7 @@ void Swordsman::build() {
     }
     // ---- his neck, and the white collar that stands about it, open in front
     part(SKIN, 24, 72, [&](int j, int i) {
-        const float y = at(float(j) / 23, 9.5f, -6), a = angle(i, 72);
+        const float y = at(float(j) / 23, 9.5f, -10), a = angle(i, 72);
         const Two q = round_(a, 6.1f + 0.5f * ease(y, 2, -5), 6.4f + 0.6f * ease(y, 2, -5), 2);
         return head + V3{q.x, y, -0.6f - 0.10f * (9 - y) + q.z + 0.7f * ease(std::sin(a), 0.7f, 1) * bump(y + 0.5f, 1.3f)};
     }, [&](V3 p, int) { return two(HEAD, TORSO, ease(p.y - head.y, 6, -3)); });
@@ -223,7 +224,7 @@ void Swordsman::build() {
         const float open = 0.56f, u = at(float(i) / 120, -PI + open, PI - open), off = std::fabs(u);       // from behind him
         const bool in = j >= 27;
         const float t = in ? float(53 - j) / 26 : float(j) / 26, thick = in ? -0.45f : 0.45f;
-        const float high = at(ease(off, 0.7f, PI - open), 14.6f, 3.2f), low = at(ease(off, 1.2f, PI - open), 2.6f, -3.6f), wide = at(ease(off, 1.1f, PI - open), 17.6f, 12), base = 9.0f;
+        const float high = at(ease(off, 0.7f, PI - open), 15.0f, 6.2f), low = at(ease(off, 1.2f, PI - open), 2.6f, -3.4f), wide = at(ease(off, 1.1f, PI - open), 17.6f, 15), base = 8.9f;
         const float r = base + (wide - base) * std::pow(t, 1.7f) + 0.35f * std::sin(u * 5) * t, y = low + (high - low) * std::pow(t, 0.85f);
         return chest + V3{std::sin(u) * (r + thick) * 1.04f, 38.2f + y + (in && t > 0.999f ? 0 : 0), -0.8f - std::cos(u) * (r + thick) * (1 - 0.10f * ease(off, 1.6f, 2.6f))};
     }, [&](V3, int) { return one(TORSO); }, 20, false);
@@ -558,7 +559,12 @@ void Swordsman::paint(const Pictures& film) {
     // His skin's colour, as the picture of his face has it; a little warmer.
     V3 flesh{206, 200, 150};
     if (film.face.w) { V3 a, b; if (film.face.at(125, 130, a) > 0.9f && film.face.at(185, 130, b) > 0.9f) flesh = (a + b) * 0.5f; }
-    auto living = [](V3 c) { return V3{c.x * 1.06f + 4, c.y * 0.97f, c.z * 0.98f}; };
+    // (the game's is greenish, in its 200 colours)
+    auto living = [](V3 c) {
+        float l = (c.x + c.y + c.z) / 3;
+        l = l > 120 ? 184 + (l - 184) * 0.55f : l > 40 ? 40 + (l - 40) * 1.36f : l;
+        return l < 110 ? mix(V3{14, 10, 8}, V3{132, 88, 62}, std::max(0.f, l - 12) / 98) : mix(V3{132, 88, 62}, V3{224, 184, 146}, std::min(1.2f, (l - 110) / 80));
+    };
     const V3 joint = resting(HEAD);
     atlas.size = SIZE, atlas.px.assign(size_t(SIZE) * SIZE, 0xFF000000u);
     auto byte = [](float v) { return uint32_t(std::clamp(v + 0.5f, 0.f, 255.f)); };
@@ -580,7 +586,13 @@ void Swordsman::paint(const Pictures& film) {
                 case VEST: {        // gold and black, woven; its edges sharper than the pictures can have them
                     const float gold = ease(o.x - o.z, 52, 84), shirt = ease(o.z, 118, 150) * ease(o.x - o.z, 50, 30);
                     const V3 yellow = mix(V3{214, 152, 46}, o * 1.15f, 0.45f), black = mix(V3{40, 42, 34}, o, 0.5f), white = mix(V3{226, 226, 222}, o, 0.4f);
-                    o = mix(mix(black, yellow, gold), white, shirt) * cloth(X, Y);
+                    if (at.y < resting(TORSO).y - 1 || n == 1) {      // what hangs under the belt swings about in the pictures: its stripes go on
+                        const float a = std::atan2(at.x, at.z), w = a * 20 + (at.x > 0 ? 0.7f : -0.7f) * (at.y - 84) + 1.2f * noise(a * 4, at.y * 0.1f);
+                        o = mix(V3{40, 42, 34}, V3{206, 142, 42}, ease(std::sin(w * 2 * PI / 7.5f), 0.02f, 0.30f)) * cloth(X, Y);
+                        break;
+                    }
+                    const float above = ease(at.y - resting(TORSO).y - 4 * ease(n_.z, 0.1f, 0.5f), 38.2f, 39.6f);      // (under the collar)
+                    o = mix(mix(mix(black, yellow, gold), white, shirt), mix(V3{40, 42, 34}, V3{222, 221, 217}, ease(std::hypot(at.x, at.z), 14, 12)), above) * cloth(X, Y);
                     break;
                 }
                 case BELT: o = o * (1.08f * leather(X, Y)); break;
@@ -601,7 +613,7 @@ void Swordsman::paint(const Pictures& film) {
                 case COLLAR: o = V3{230, 229, 226} * (0.55f + 0.45f * cloth(X, Y)) * (on > 0.5f ? 0.93f : 1.f); break;
                 case SHEATH: {
                     const float ring = std::max(ease(on, 0.035f, 0.028f), bump(on - 0.3f, 0.012f)), pattern = ease(noise(X * 0.16f, Y * 0.13f), 0.60f, 0.72f) * ease(on, 0.05f, 0.1f) * ease(on, 0.8f, 0.6f);
-                    o = mix(mix(V3{30, 31, 30} * leather(X, Y), V3{104, 102, 106}, 0.6f * pattern), V3{178, 142, 84}, ring);
+                    o = mix(mix(V3{30, 31, 30} * leather(X, Y), V3{84, 82, 84}, 0.35f * pattern), V3{178, 142, 84}, ring);
                     break;
                 }
                 case GUARD: case POMMEL: o = V3{206, 168, 102} * (0.86f + 0.28f * noise(X * 0.2f, Y * 0.2f)); break;
@@ -610,14 +622,16 @@ void Swordsman::paint(const Pictures& film) {
                 }
                 if (int(n) == HEAD_PART) {
                     const V3 d = at - joint;
-                    const float f = ease(n_.z, 0.10f, 0.42f) * ease(d.z, 1.5f, 6);
+                    const float f = ease(n_.z, 0.30f, 0.62f) * ease(d.z, 1.5f, 6);
                     const Seen e = onPicture(d);
                     V3 f_;
                     if (f > 0 && film.face.w && film.face.at(e.x, e.y, f_) > 0.9f) {
-                        V3 g = living(f_);
+                        // (the lines beside his nose were for a picture as small as the game's)
+                        const float nose = 0.72f * ease(std::fabs(d.x), 4, 3) * ease(d.y, 6.6f, 7.4f) * ease(d.y, 14, 12.5f);
+                        V3 g = living(mix(f_, flesh * (0.80f + 0.20f * ease(d.y, 7.6f, 9)), nose));
                         // His lips are less like paint; his eyes look at something.
                         const float red = ease(f_.x - f_.y, 30, 70), side = std::fabs(d.x), eye = std::hypot(side - EYE + 0.05f, (d.y - EYES) * 1.02f), whites = ease(f_.z, 165, 205) * ease(side, 7.6f, 7) * bump(d.y - EYES, 1);
-                        g = mix(g, mix(g, V3{156, 84, 74}, 0.72f), red);
+                        g = mix(g, mix(g, V3{170, 104, 88}, 0.9f), red);
                         g = mix(g, V3{206, 204, 192}, whites * 0.8f);
                         g = mix(g, V3{58, 38, 24}, whites * ease(eye, 0.80f, 0.66f)), g = mix(g, V3{12, 9, 8}, whites * ease(eye, 0.38f, 0.28f));
                         o = mix(o, g, f);
@@ -753,20 +767,6 @@ Swordsman::Stance Swordsman::standing(float clock) {
     s.turn[R_SHIN] = {0.10f, 0, -0.06f}, s.turn[L_SHIN] = {0.05f, 0, 0.06f}, s.turn[R_FOOT] = {-0.04f, 0.08f, -0.03f}, s.turn[L_FOOT] = {-0.08f, -0.08f, 0.03f};
     return s;
 }
-float Swordsman::stride() {   // as far as the foot he stands on goes back under him
-    static const float all = [] {
-        constexpr int N = 80;
-        std::vector<Bones> b;
-        for (int i = 0; i < N; i++) b.push_back(set(walking(float(i) / N)));
-        float sum = 0;
-        for (size_t i = 0; i < N; i++) {
-            const int foot = b[i].at[R_FOOT].y < b[i].at[L_FOOT].y ? R_FOOT : L_FOOT;
-            sum += b[i].at[foot].z - b[(i + 1) % N].at[foot].z;
-        }
-        return sum;
-    }();
-    return all;
-}
 
 void Stroll::step(float dt, V3 you, const std::function<void(V3&)>& solid) {
     const V3 d{you.x - at.x, 0, you.z - at.z};
@@ -785,10 +785,10 @@ void Stroll::step(float dt, V3 you, const std::function<void(V3&)>& solid) {
     const bool turns = std::fabs(off) > (turning_ > 0.05f || walks ? 0.03f : talks ? 0.2f : 0.6f);
     go(turning_, turns ? 1.f : 0.f, 3.5f), yaw += std::clamp(off, -2.0f * dt, 2.0f * dt) * turning_;
     go(going_, walks && std::fabs(off) < 0.5f ? 1.f : 0.f, 2.6f);
-    constexpr float PACE = 0.72f;            // double steps a second
+    constexpr float PACE = 0.80f;            // double steps a second
     if (going_ > 0 || turning_ > 0) phase_ += dt * PACE * std::max(going_, turning_), phase_ -= std::floor(phase_);
     const V3 was = at;
-    at = at + V3{std::sin(yaw), 0, std::cos(yaw)} * std::min(Swordsman::stride() * BIG * PACE * going_ * dt, length(way));
+    at = at + V3{std::sin(yaw), 0, std::cos(yaw)} * std::min(Swordsman::STRIDE * BIG * PACE * going_ * dt, length(way));
     if (solid) solid(at), at.y = was.y;
     const float seen = std::remainder(std::atan2(d.x, d.z) - yaw, 2 * PI);
     headYaw_ += ((far < 800 && std::fabs(seen) < 1.7f ? std::clamp(seen, -1.f, 1.f) : 0.f) - headYaw_) * (1 - std::exp(-dt * 5));
