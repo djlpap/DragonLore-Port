@@ -36,7 +36,7 @@ void main() {
         c = vec3(5.5, 2.1, 0.45) * pow(k, 1.5) + vec3(1.5, 1.2, 0.5) * pow(k, 4.0);
         c *= up.w * fresh;
     } else if (what.x > 7.5) {                // what one still sees of where that blade was: y: how long ago, 0 to 1
-        c = vec3(0.85, 0.22, 0.025) * pow(max(1.0 - at.y, 0.0), 2.2) * smoothstep(0.15, 0.9, at.x) * (0.55 + 0.9 * Cloud(vec2(at.x * 7.0, at.y * 5.0 - t * 6.0)));
+        c = vec3(0.85, 0.22, 0.025) * pow(max(1.0 - at.y, 0.0), 2.2) * smoothstep(0.15, 0.7, at.x) * (1.0 - smoothstep(0.7, 1.0, at.x)) * (0.55 + 0.9 * Cloud(vec2(at.x * 7.0, at.y * 5.0 - t * 6.0)));
     } else if (what.x > 6.5) {                // a spark (what comes now has in its number, after the point, how bright it is)
         c = vec3(4.2, 1.9, 0.5) * pow(max(1.0 - length(at), 0.0), 2.0) * fract(n);
     } else if (what.x > 5.5) {                // a blade of fire: x along it, y across
