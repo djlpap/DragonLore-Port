@@ -14,7 +14,7 @@ find_package(Threads REQUIRED)
 # What reads the game's files, from the port.
 set(DL_PORT ${CMAKE_CURRENT_SOURCE_DIR}/../port/src)
 add_executable(lore3d
-  src/main.cpp src/gpu.cpp src/bake.cpp src/tavern.cpp src/farm.cpp src/cabin.cpp src/kennel.cpp src/road.cpp src/pasture.cpp src/stones.cpp src/circle.cpp src/chamber.cpp src/catacombs.cpp src/passage.cpp src/dragontomb.cpp src/views.cpp src/cache.cpp src/farmer.cpp src/dog.cpp src/cow.cpp src/dragon.cpp src/skeleton.cpp src/arms.cpp src/sheet.cpp src/talk.cpp src/keep.cpp
+  src/main.cpp src/gpu.cpp src/bake.cpp src/tavern.cpp src/farm.cpp src/cabin.cpp src/kennel.cpp src/road.cpp src/pasture.cpp src/stones.cpp src/circle.cpp src/chamber.cpp src/catacombs.cpp src/passage.cpp src/dragontomb.cpp src/views.cpp src/cache.cpp src/farmer.cpp src/dog.cpp src/cow.cpp src/dragon.cpp src/knight.cpp src/skeleton.cpp src/arms.cpp src/sheet.cpp src/talk.cpp src/keep.cpp
   ${DL_PORT}/world.cpp ${DL_PORT}/script.cpp ${DL_PORT}/dialogue.cpp ${DL_PORT}/sound.cpp ${DL_PORT}/sprite.cpp ${DL_PORT}/save.cpp ${DL_PORT}/combat.cpp
   ${DL_PORT}/kfg.cpp ${DL_PORT}/hnm.cpp ${DL_PORT}/codecs.cpp ${DL_PORT}/resources.cpp ${DL_PORT}/bigview.cpp)
 set_target_properties(lore3d PROPERTIES WIN32_EXECUTABLE ON)   # (no console window)

@@ -19,7 +19,15 @@ public:
 
     // phase: of a double step; walk: how much of one, 0 (he stands) to 1; head: turned to the right and up; jaw: how far open;
     // rear: how far he rears up; flap: his wings up; clock: seconds, for his breath.
-    struct Stance { float walk = 0, phase = 0, headYaw = 0, headPitch = 0, jaw = 0, rear = 0, flap = 0, tail = 0, clock = 0; };
+    // For a fight: lunge: his neck thrown ahead, or drawn back (less than 0); twist: his trunk turned to the right; hop: how high he
+    // leaps; lie: how far he has fallen over, to his left (side 1) or to his right (-1); hand: where he holds his right and his left
+    // one, from his chest, and how much they do that.
+    struct Stance {
+        float walk = 0, phase = 0, headYaw = 0, headPitch = 0, jaw = 0, rear = 0, flap = 0, tail = 0, clock = 0;
+        float lunge = 0, twist = 0, hop = 0, lie = 0, side = 1, grip[2] = {0, 0};
+        V3 hand[2];
+    };
+    static V3 spot(const Stance& s, Bone b, V3 rest);                // where a place on that bone is now; rest: where the model has it
     static constexpr float STRIDE = 66, TALL = 1.25f, WIDE = 1.04f;     // how far a double step takes him, in his own units; how high and how wide those are (the pictures' pixels aren't square)
     static constexpr float HEAD_ON = 88, HEAD_HIGH = 98;             // where his head is as he stands: ahead of his middle, and over the ground
     std::vector<Point> pose(const Stance& s) const;                  // x to his right, y up from the ground, z ahead
@@ -41,25 +49,4 @@ private:
     void paint(const std::vector<Sheet>& film);
     std::vector<uint8_t> pack() const;
     bool unpack(const std::vector<uint8_t>& d);
-};
-
-// What he does: he goes round his coffin; when somebody comes near he stops, and turns to them.
-class Watcher {
-public:
-    V3 at;
-    float yaw = 0;
-    float speaks = -1;                            // how far his mouth is open as he talks; less than 0: he doesn't
-    explicit Watcher(std::vector<V3> round) : at(round[0]), round_(std::move(round)) {}
-    // solid: moves a place out of whatever stands there.
-    void step(float dt, V3 you, bool talks, const std::function<void(V3&)>& solid);
-    void roar() { roars_ = 1.9f; }
-    bool roaring() const { return roars_ > 0; }
-    bool walks() const { return going_ > 0.3f; }
-    V3 head(float floor) const;                   // where his head is
-    std::vector<Dragon::Point> now(const Dragon& d, float floor) const;
-
-private:
-    std::vector<V3> round_;
-    size_t to_ = 1;
-    float clock_ = 0, phase_ = 0, going_ = 0, turning_ = 0, near_ = 0, headYaw_ = 0, headPitch_ = 0, jaw_ = 0, roars_ = 0, rear_ = 0;
 };

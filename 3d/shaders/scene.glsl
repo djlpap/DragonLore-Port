@@ -10,6 +10,8 @@ layout(std140, set = SCENE_SET, binding = 0) uniform Scene {
     vec4 glow[12];     // the first's w: how much of the shadows there is; the second's: whether a grey day comes in, not the sun; the third's: how little of that comes round corners;
                        // the fourth's: 1 while the picture that a polished floor mirrors is drawn; the next two's: 1 / that picture's size
     mat4 sunView;      // the room as the sun sees it
+    vec4 spark[4];     // lights that fly about: where, and how far they reach; no shadows are made for them. The first 0: no more
+    vec4 ember[4];     // and their colours
 };
 #ifdef SHADOWS
 #include "shadow.glsl"

@@ -16,6 +16,7 @@
 #include "dragon.h"
 #include "farmer.h"
 #include "keep.h"
+#include "knight.h"
 #include "skeleton.h"
 #include "talk.h"
 #include "gpu.h"
@@ -59,7 +60,7 @@ std::vector<V3> hisRound(bool all) {
     return p;
 }
 constexpr float HALL_K = hall::K;                            // the hall under them is made larger by so much
-constexpr int WALKS = 1, SNARLS = 15, ROARS = 6, STRIKES = 2, HURTS = 8, PARRIES = 13;            // the numbers of what he does, for the sounds with it
+constexpr int WALKS = 1, SNARLS = 15, ROARS = 6, FALLS = 6, STRIKES = 2, HURTS = 8, PARRIES = 13;            // the numbers of what he does, for the sounds with it
 
 // The farmer's cow stands by the road; once she is led along she is where you are, until she is tied to the tree in the pasture.
 constexpr int ROPE = 3;
@@ -454,8 +455,18 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         if (dragon) {
             gpu.figure(dragon->places, dragon->tri, dragon->atlas);
             if (o.line == 1) knight.roar();
-            for (double t = 0; t < o.when; t += 1 / 60.) knight.step(1 / 60.f, o.line == 2 ? V3{0, 0, 1e5f} : look.eye, false, [](V3&) {});
-            gpu.stand(knight.now(*dragon, CRYPT_FLOOR), knight.at);
+            Fires fires;
+            std::vector<Gpu::Flare> flares;
+            std::vector<Gpu::Glow> lights;
+            // (3 to 7: what he does in a fight, just begun when he has turned to one; 8: he falls)
+            const bool fights = o.line >= 3 && o.line <= 8;
+            for (double t = fights ? -4 : 0; t < o.when; t += 1 / 60.) {
+                if (fights && t < 0 && t + 1 / 60. >= 0) { if (o.line == 8) knight.fall([&](V3& p) { keepOut(room, p); }); else knight.rouse(), knight.begin(Watcher::Act(o.line - 2)); }
+                knight.step(1 / 60.f, o.line == 2 ? V3{0, 0, 1e5f} : look.eye, false, [](V3&) {});
+                knight.launch(fires, look.eye, {}, CRYPT_FLOOR), fires.step(1 / 60.f, look.eye, [](V3) { return false; }, [](int) {});
+                flares.clear(), lights.clear(), knight.show(flares, lights, CRYPT_FLOOR, look.eye), fires.show(flares, lights);
+            }
+            gpu.stand(knight.now(*dragon, CRYPT_FLOOR), knight.at), gpu.fire(flares, lights);
         }
         if (farmer) {
             gpu.figure(farmer->places, farmer->tri, farmer->atlas);
@@ -525,11 +536,13 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     auto bulk = [&] {
         room.blocks.resize(others);
         if (!dragon) return;
+        if (knight.dead()) { for (V3 p : knight.lies()) room.blocks.push_back({p.x, p.z, 0, 0, 30}); return; }
         for (const auto& [on, wide] : {std::pair{-72.f, 14.f}, {-44.f, 24.f}, {-8.f, 44.f}, {34.f, 38.f}, {68.f, 26.f}, {98.f, 22.f}}) room.blocks.push_back({knight.at.x + std::sin(knight.yaw) * on, knight.at.z + std::cos(knight.yaw) * on, 0, 0, wide});
     };
     if (dragon) {
         gpu.figure(dragon->places, dragon->tri, dragon->atlas), dragon->atlas = {};
-        if (std::hypot(look.eye.x - knight.at.x, look.eye.z - knight.at.z) < 500) knight.at = knightsRound()[2];
+        if (story && story->can(Story::CRYPT) && !story->alive(Story::CRYPT)) knight.at = knightsRound()[3], knight.yaw = -2.2f, knight.fallen([&](V3& p) { keepOut(room, p); });
+        else if (std::hypot(look.eye.x - knight.at.x, look.eye.z - knight.at.z) < 500) knight.at = knightsRound()[2];
         bulk();
     }
     const bool answers = dragon && story && story->can(Story::CRYPT);
@@ -760,7 +773,11 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     };
     // ---- fighting
     constexpr float REACH = 240;             // so far one's weapon goes, with a step
-    const bool hisFight = talker, guardFight = below && scripted && bones;
+    const bool hisFight = talker, guardFight = below && scripted && bones, knightFight = answers;
+    Fires fires;                             // the Dragon Knight's
+    float sinceFall = story && answers && !story->alive(Story::CRYPT) ? 9.f : 0;
+    int burnt = -1;                          // by which of his blows one was hit last
+    auto fighting = [&] { return life.fights() || (guardFight && guard.fights()) || (knightFight && knight.fights()); };
     float hurt = 0, beaten = -1;             // how much of the last blow one still sees; how long one has been lying there
     double heals = 0;
     int foe = 0;                             // whom one fights: his place's number
@@ -786,8 +803,15 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         Duel* d = nullptr;
         if (guardFight && !guard.dead() && before__(guard.at)) d = &guard.duel, foe = Story::DEEP;
         else if (hisFight && !life.dead() && before__(life.at)) d = &life.duel, foe = HIS_FARM;
-        if (!d && dragon && std::min(std::hypot(knight.at.x - look.eye.x, knight.at.z - look.eye.z), std::hypot(knight.head(0).x - look.eye.x, knight.head(0).z - look.eye.z)) < 200 && (before__(knight.at) || before__(knight.head(0)))) {
-            play(hitVoice, clang, 0.7f), swing.shaken(), knight.roar(), tell("Your blow glances off his scales.");
+        const V3 his = knight.head(0);
+        if (!d && knightFight && !knight.dead() && ((std::hypot(knight.at.x - look.eye.x, knight.at.z - look.eye.z) < REACH && before__(knight.at)) || (std::hypot(his.x - look.eye.x, his.z - look.eye.z) < 200 && before__(his)))) {
+            foe = Story::CRYPT;
+            const int harm = story->strike(foe, !knight.fights() || knight.open());
+            knight.rouse(), swing.shaken(), due = 0;
+            if (!harm) { play(hitVoice, clang, 0.7f), knight.leap(), tell("He gets out of your blow's way. Strike when he strikes."), noted = 1.6; return; }
+            play(hitVoice, hits, 1);
+            if (story->alive(foe)) { knight.flinch(); return; }
+            story->slain(foe), knight.fall([&](V3& p) { room.blocks.resize(others), keepOut(room, p); }), tell("The Dragon Knight falls. You may search him."), noted = 6;
             return;
         }
         if (!d) return;
@@ -802,20 +826,24 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         if (foe == HIS_FARM) life.fall(), carry(), tell("The farmer falls. You may search him."), noted = 6;
         else guard.burst(V3{std::sin(look.yaw), 0.25f, std::cos(look.yaw)} * 170), tell("The skeleton falls to pieces."), noted = 5;
     };
+    // What a blow of his does to you, if it reached you.
+    auto wound = [&](int place_, bool burns) {
+        const int harm = story->struck(place_);
+        foe = place_, due = 0;
+        if (harm < 0) { if (burns) tell("The fire goes past you by a hair."), noted = 1.2; else if (story->weapon()) play(hitVoice, clang, 0.6f); return; }
+        hurt = 1, play(shoutVoice, pulls, 0.9f), play(hitVoice, hits, 0.8f);
+        if (story->life() <= 0) beaten = 0, tell("You are beaten."), noted = 3;
+    };
     // His: whoever still stands before him then may be hit.
     auto suffers = [&](Duel& d, V3 at_, float yaw_, int place_) {
         if (!d.lands()) return;
         const float dx = look.eye.x - at_.x, dz = look.eye.z - at_.z;
         if (beaten >= 0 || std::hypot(dx, dz) > 235 || std::fabs(turnTo(yaw_, std::atan2(dx, dz))) > 0.6f) return;
-        const int harm = story->struck(place_);
-        foe = place_, due = 0;
-        if (harm < 0) { if (story->weapon()) play(hitVoice, clang, 0.6f); return; }
-        hurt = 1, play(shoutVoice, pulls, 0.9f), play(hitVoice, hits, 0.8f);
-        if (story->life() <= 0) beaten = 0, tell("You are beaten."), noted = 3;
+        wound(place_, false);
     };
     auto speakTo = [&](bool click = false) {
         if (trip || beaten >= 0) return;
-        if (click && story && story->weapon() && (life.fights() || guard.fights())) { strike(); return; }
+        if (click && story && story->weapon() && fighting()) { strike(); return; }
         if (story && story->talking()) story->skip();
         else if (near) {
             const bool was = locked(), gives = story->has(BOWL), had = story->given();
@@ -875,9 +903,10 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             if (!story->touch()) tell("The ruby sits fast. The hollow beside it is empty: there one like it is missing."), noted = 6;
         }
         else if (byBody) {
-            const std::vector<int> all = story->search(HIS_FARM);
+            const std::vector<int> all = story->search(dragon ? Story::CRYPT : HIS_FARM);
             std::string s;
-            for (size_t i = 0; i < all.size(); i++) s += (i ? i + 1 < all.size() ? ", " : " and " : "") + (all[i] == Arms::KNIFE_IS ? std::string("his knife") : story->name(all[i]));
+            auto n_ = [&](int n) { return n == Story::PAGE ? std::string("a page of the Spell Book") : story->name(n); };
+            for (size_t i = 0; i < all.size(); i++) s += (i ? i + 1 < all.size() ? ", " : " and " : "") + (all[i] == Arms::KNIFE_IS ? std::string("his knife") : n_(all[i]));
             life.bare = true, carry(), words(showHelp = false), tell(s.empty() ? "He has nothing more." : "You find " + s + "."), noted = 6;
         } else if (before) {
             const int n = before->number;
@@ -1034,9 +1063,10 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             look.eye.y = climb(look.eye) - 78 * std::min(1.f, beaten * beaten / 0.7f), look.dark = std::clamp((beaten - 0.6f) / 1.1f, 0.f, 1.f), look.pitch += (0.5f - look.pitch) * (1 - std::exp(-dt * 2));
             if (beaten > 2.4f) {
                 beaten = -1, story->again(foe), life.calm(), life.duel = {}, hurt = 0, due = 0;
+                if (dragon) knight.calm(), knight.at = knightsRound()[2], fires.clear();
                 stand({room.start.x, room.start.z, room.startYaw, 0}), rise = look.eye.y, look.dark = 1, wakes = true;
                 if (below) guard = Guard(hisRound(rolled < LAST), 6);
-                tell(foe == HIS_FARM ? "You come to at the gate. The farmer has gone back to his work." : "You come to where you came in. The skeleton is whole again, too."), noted = 7;
+                tell(foe == Story::CRYPT ? "You come to by the door. The Dragon Knight is whole again, and goes his round." : foe == HIS_FARM ? "You come to at the gate. The farmer has gone back to his work." : "You come to where you came in. The skeleton is whole again, too."), noted = 7;
             }
         } else {
             if (wakes) { look.dark -= dt * 0.9f; if (look.dark <= 0) look.dark = 0, wakes = false; }
@@ -1180,21 +1210,41 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         if (dragon) {
             const bool talks = story && story->talking();
             if (talks) story->step(passed, 1), knight.speaks = story->loud(); else knight.speaks = -1;
-            knight.step(dt, look.eye, talks, [&](V3& p) { room.blocks.resize(others), keepOut(room, p), keepOut(room, p); });
+            auto stops = [&](V3 p) {             // (the coffin, the chariot and all else there is higher than one's eyes)
+                for (size_t n = 0; n < others; n++) { const Block& q = room.blocks[n]; if (q.r > 0 ? std::hypot(p.x - q.x0, p.z - q.z0) < q.r : p.x > q.x0 && p.x < q.x1 && p.z > q.z0 && p.z < q.z1) return true; }
+                return p.y < CRYPT_FLOOR;
+            };
+            const bool lively = beaten < 0 && !comparing && !trip;
+            bool clear = lively;
+            for (int i = 1; i < 40 && clear; i++) clear = !stops(mix(knight.at, look.eye, float(i) / 40) + V3{0, 50, 0});
+            if (!comparing) knight.step(dt, look.eye, talks, [&](V3& p) { room.blocks.resize(others), keepOut(room, p), keepOut(room, p); }, clear);
             bulk();
-            if (!comparing && !trip) keepOut(room, look.eye);
+            if (lively) keepOut(room, look.eye);
+            if (knightFight) {
+                if (beaten >= 0 && knight.fights()) knight.calm();
+                if (lively) knight.launch(fires, look.eye, {speedX, 0, speedZ}, CRYPT_FLOOR);
+                if (!comparing) fires.step(dt, look.eye, stops, [&](int blow) { if (lively && beaten < 0 && burnt != blow) burnt = blow, wound(Story::CRYPT, true); });
+                if (knight.lands() && lively && std::hypot(knight.at.x - look.eye.x, knight.at.z - look.eye.z) < Watcher::REACH && std::fabs(turnTo(knight.yaw, std::atan2(look.eye.x - knight.at.x, look.eye.z - knight.at.z))) < 0.9f) wound(Story::CRYPT, true);
+                std::vector<Gpu::Flare> flares;
+                std::vector<Gpu::Glow> lights;
+                knight.show(flares, lights, CRYPT_FLOOR, look.eye), fires.show(flares, lights);
+                gpu.fire(flares, lights);
+            }
             const V3 head = knight.head(CRYPT_FLOOR);
             const float far = std::hypot(knight.at.x - look.eye.x, knight.at.z - look.eye.z), aside = turnTo(look.yaw, std::atan2(head.x - look.eye.x, head.z - look.eye.z));
             const float rx = vault::RUBY_X * vault::K - look.eye.x, rz = vault::RUBY_Z * vault::K - look.eye.z;
-            const bool ruby = std::hypot(rx, rz) < 250 && std::fabs(turnTo(look.yaw, std::atan2(rx, rz))) < 0.5f, him = far < 330 && std::fabs(aside) < 0.6f;
-            at = !answers || talks || comparing ? NOTHING : ruby && !(him && std::fabs(aside) < std::fabs(turnTo(look.yaw, std::atan2(rx, rz)))) ? KNIGHTS_RUBY : him ? KNIGHT : NOTHING;
+            const bool ruby = std::hypot(rx, rz) < 250 && std::fabs(turnTo(look.yaw, std::atan2(rx, rz))) < 0.5f, him = far < 330 && std::fabs(aside) < 0.6f && !knight.dead();
+            byBody = answers && knight.dead() && !comparing && far < 260 && std::fabs(aside) < 0.7f && !story->carried(Story::CRYPT).empty();
+            at = !answers || knight.fights() || talks || comparing ? NOTHING : ruby && !(him && std::fabs(aside) < std::fabs(turnTo(look.yaw, std::atan2(rx, rz)))) ? KNIGHTS_RUBY : him ? KNIGHT : NOTHING;
             if (talks && greet > 0 && !comparing) {
                 greet -= 2.5f * (std::fabs(turnX) + std::fabs(turnY));
                 const float k = 1 - std::exp(-dt * 5);
                 look.yaw += aside * k, look.pitch += (std::atan2(head.y - look.eye.y, std::hypot(head.x - look.eye.x, head.z - look.eye.z)) - look.pitch) * k;
             }
             if (gave && !talks) gave = false, tell("He gives you a page of the Spell Book. Q: take it in your hand"), noted = 7, due = 0;
-            if (breath) breath->step(passed, talks ? 0 : knight.roaring() ? ROARS : knight.walks() ? WALKS : 0, std::clamp(1.15f - far / 1800, 0.f, 1.f), 0, knight.walks() && !knight.roaring() ? 35 : 40);
+            static constexpr int ACTS[] = {0, STRIKES, STRIKES + 1, STRIKES + 2, HURTS, PARRIES};
+            sinceFall = knight.dead() ? sinceFall + dt : 0;
+            if (breath) breath->step(passed, talks ? 0 : knight.dead() ? sinceFall < 1.6f ? FALLS : 0 : knight.act() ? ACTS[knight.act()] : knight.roaring() ? ROARS : knight.walks() ? WALKS : 0, std::clamp(1.15f - far / 1800, 0.f, 1.f), 0, knight.act() == Watcher::THROWS ? 45 : knight.act() == Watcher::HURT ? 20 : knight.walks() && !knight.roaring() && !knight.act() ? 35 : 40);
             gpu.stand(knight.now(*dragon, CRYPT_FLOOR), knight.at);
         }
         if (which == PASSAGE) {
@@ -1210,15 +1260,15 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             if (swing.lands()) blow_();
             const float v = std::hypot(speedX, speedZ);
             if (comparing) gpu.stand({}, {}, 0, Gpu::HAND); else arm(gpu, step * 7.5f / room.eye / 2, std::min(1.f, v / (1.2f * room.eye)));
-            const bool fight = life.fights() || (guardFight && guard.fights());
+            const bool fight = fighting();
             if (fight || beaten >= 0) heals = 0;
             else if ((heals += double(dt)) > 9) heals -= 0.9, story->heal(1);       // (out of danger wounds close, slowly)
             const float his = foe ? story->life(foe) : 0;
-            const bool both = foe && his > 0 && (foe == HIS_FARM ? life.fights() : guard.fights() || his < 1);
+            const bool both = foe && his > 0 && (foe == HIS_FARM ? life.fights() : foe == Story::CRYPT ? knight.fights() : guard.fights() || his < 1);
             const std::string lines = fight || beaten >= 0 || story->life() < 0.995f ? std::to_string(int(story->life() * 200)) + (both ? "/" + std::to_string(int(his * 200)) : "") : "";
             if (lines != shownLives) {
                 shownLives = lines;
-                SDL_Surface* s = lines.empty() ? nullptr : lives(story->life(), both ? foe == HIS_FARM ? "The farmer" : "The skeleton" : "", his);
+                SDL_Surface* s = lines.empty() ? nullptr : lives(story->life(), both ? foe == HIS_FARM ? "The farmer" : foe == Story::CRYPT ? "The knight" : "The skeleton" : "", his);
                 gpu.bars(s), SDL_DestroySurface(s);
             }
             hurt = std::max(0.f, hurt - dt * 1.4f), look.hurt = hurt;

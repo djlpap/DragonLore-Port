@@ -29,6 +29,14 @@ vec3 Lights(vec3 n, vec3 flat_, vec3 v, float gloss, bool shadows) {
         // (some light comes back from the walls into the shadow)
         sum += glow[i].rgb * fall * ((max(dot(n, d), 0.0) * 0.8 + shine) * open + 0.2 * mix(0.45, 1.0, open)) * (light[i].w > 0.0 ? Flicker(float(i)) : 0.94);
     }
+    for (int i = 0; i < 4 && spark[i].w > 0.0; i++) {
+        vec3 d = spark[i].xyz - at;
+        float far = length(d), k = max(1.0 - far / spark[i].w, 0.0);
+        d /= max(far, 0.01);
+        if (gl_FragCoord.z < 0.04) far = max(far, 130.0);
+        float shine = pow(max(dot(n, normalize(d + v)), 0.0), 40.0) * gloss;
+        sum += ember[i].rgb * k * k / (1.0 + far * far * 0.0006) * (max(dot(n, d), 0.0) * 0.8 + shine + 0.14) * Flicker(float(i) + 20.0);
+    }
     return sum;
 }
 

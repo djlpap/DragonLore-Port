@@ -37,6 +37,11 @@ public:
     // Indoors: one of the room's moving parts (Patch::part): whether it is there, and where it has moved from where the model has it.
     static Pose turned(V3 about, V3 axis, float angle, V3 moved = {});
     void part(int n, bool there, const Pose& pose = {});
+    // Fire that flies about: each a square that faces one (half as wide and as high), or with its own four corners (wide, high: then how
+    // far across those are); own: a number of its own, bright: 0 to 1. And the light it gives, four at the most. Until it is given anew.
+    struct Flare { enum Kind { BALL = 5, BLADE, SPARK, TRAIL } kind; V3 at; float wide, high; int own; float bright; V3 corner[4]; float from = 0, to = 1; };
+    struct Glow { V3 at, colour; float reach; };
+    void fire(const std::vector<Flare>& all, const std::vector<Glow>& lights);
     void things(int n, bool there);                        // whether the n-th of what can be taken along lies there
     void bars(const SDL_Surface* s);                       // drawn in the middle, at the top; null: none
     void carry(const SDL_Surface* s);                      // drawn at the bottom right; null: none

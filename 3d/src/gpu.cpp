@@ -9,7 +9,7 @@ namespace {
 
 struct Point { float p[3], n[3], t[3]; };   // as the shaders take it
 struct Scene {                               // scene.glsl
-    float view[16], eye[4], right[4], up[4], sun[4], window[3][4], walls[4], light[12][4], glow[12][4], sunView[16];
+    float view[16], eye[4], right[4], up[4], sun[4], window[3][4], walls[4], light[12][4], glow[12][4], sunView[16], spark[4][4], ember[4][4];
 };
 constexpr SDL_GPUTextureFormat HDR = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT, PLAIN = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 constexpr int GLOWS = 4;
@@ -63,6 +63,8 @@ struct Gpu::Parts {
         V3 at;
         float yaw = 0;
     } men[FIGURES];
+    Man flying;                                       // the fire that flies about
+    static constexpr int FLARES = 320;
     SDL_GPUTexture* manLit = nullptr;                 // their shadows, side by side
     Lens lens;
     bool outdoors = false, polished = false;          // polished: the floor mirrors
@@ -76,7 +78,8 @@ struct Gpu::Parts {
         SDL_WaitForGPUIdle(dev);
         between(0, 0);
         for (auto* p : {solid, glass, flame, small, last, over, lastShot, overShot, shadow, mirrored, mirroredFlame, grass}) if (p) SDL_ReleaseGPUGraphicsPipeline(dev, p);
-        for (Man& m : men) {
+        for (Man* q : {&men[HE], &men[COW], &men[HAND], &men[LYING], &flying}) {
+            Man& m = *q;
             if (m.up) SDL_ReleaseGPUTransferBuffer(dev, m.up);
             for (auto* b : {m.points, m.corners}) if (b) SDL_ReleaseGPUBuffer(dev, b);
             if (m.paint) SDL_ReleaseGPUTexture(dev, m.paint);
@@ -220,6 +223,7 @@ struct Gpu::Parts {
 
         scene.glow[0][3] = l.shadows;
 
+        if (!flying.now.empty()) upload(cmd, flying);
         const SDL_GPUBufferBinding v{points, 0}, x{corners, 0};
         const bool someone = sendMen(cmd) || (outdoors && !men[LYING].now.empty()), armed = sendHand(cmd, l, r, u, f);
         const SDL_GPUTextureSamplerBinding day[6] = {{paint, fine}, {sunlit, nearer}, {sunlit, point}, {manLit, nearer}, {manLit, point}, {mirror, plain}};
@@ -275,7 +279,17 @@ struct Gpu::Parts {
                 const SDL_GPUTextureSamplerBinding none[6] = {{paint, fine}, {lamps, nearer}, {lamps, point}, {sunlit, nearer}, {sunlit, point}, {paint, plain}};
                 SDL_BindGPUFragmentSamplers(on, 0, none, 6);
                 SDL_DrawGPUIndexedPrimitives(on, solids, 1, 0, 0, 0);
-                if (flames) SDL_BindGPUGraphicsPipeline(on, mirroredFlame), SDL_DrawGPUIndexedPrimitives(on, flames, 1, solids + glasses, 0, 0);
+                if (someone) {
+                    bindMan(on, men[0]);
+                    const SDL_GPUTextureSamplerBinding own[6] = {{men[0].paint, fine}, none[1], none[2], none[3], none[4], none[5]};
+                    SDL_BindGPUFragmentSamplers(on, 0, own, 6);
+                    SDL_DrawGPUIndexedPrimitives(on, men[0].faces, 1, 0, 0, 0);
+                    SDL_BindGPUVertexBuffers(on, 0, &v, 1);
+                    SDL_BindGPUIndexBuffer(on, &x, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+                }
+                SDL_BindGPUGraphicsPipeline(on, mirroredFlame);
+                if (flames) SDL_DrawGPUIndexedPrimitives(on, flames, 1, solids + glasses, 0, 0);
+                drawFlying(on);
                 SDL_EndGPURenderPass(on);
             }
         }
@@ -323,6 +337,7 @@ struct Gpu::Parts {
             SDL_BindGPUGraphicsPipeline(on, flame);
             SDL_DrawGPUIndexedPrimitives(on, flames, 1, solids + glasses, 0, 0);
         }
+        if (!flying.now.empty()) SDL_BindGPUGraphicsPipeline(on, flame), drawFlying(on);
         if (armed) {             // over all else: it is near one's eye, and never in a wall
             const SDL_GPUViewport front{0, 0, float(w), float(h), 0, 0.04f};
             SDL_SetGPUViewport(on, &front);
@@ -507,6 +522,11 @@ struct Gpu::Parts {
         const SDL_GPUBufferBinding v{m.points, 0}, x{m.corners, 0};
         SDL_BindGPUVertexBuffers(on, 0, &v, 1);
         SDL_BindGPUIndexBuffer(on, &x, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+    }
+    void drawFlying(SDL_GPURenderPass* on) {
+        if (flying.now.empty()) return;
+        bindMan(on, flying);
+        SDL_DrawGPUIndexedPrimitives(on, Uint32(flying.now.size() / 4 * 6), 1, 0, 0, 0);
     }
     // With the pipeline that is on already.
     void drawMen(SDL_GPURenderPass* on, const SDL_GPUTextureSamplerBinding& mirror_) {
@@ -827,6 +847,41 @@ void Gpu::stand(const std::vector<Farmer::Point>& points, V3 at, float yaw, Who 
         SDL_SubmitGPUCommandBuffer(cmd);
     }
     p_->castSun();
+}
+
+void Gpu::fire(const std::vector<Flare>& all, const std::vector<Glow>& lights) {
+    Parts& p = *p_;
+    Parts::Man& m = p.flying;
+    const size_t many = std::min(all.size(), size_t(Parts::FLARES));
+    if (many && !m.points) {
+        std::vector<Uint32> corners;
+        for (Uint32 i = 0; i < Uint32(Parts::FLARES); i++) for (Uint32 k : {0u, 1u, 2u, 1u, 3u, 2u}) corners.push_back(i * 4 + k);
+        m.corners = p.buffer(corners.data(), corners.size() * 4, SDL_GPU_BUFFERUSAGE_INDEX);
+        SDL_GPUBufferCreateInfo i{};
+        i.usage = SDL_GPU_BUFFERUSAGE_VERTEX, i.size = Uint32(size_t(Parts::FLARES) * 4 * sizeof(Point));
+        m.points = SDL_CreateGPUBuffer(p.dev, &i);
+        SDL_GPUTransferBufferCreateInfo t{};
+        t.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, t.size = i.size;
+        m.up = SDL_CreateGPUTransferBuffer(p.dev, &t);
+        if (!m.points || !m.up) fail("A buffer");
+    }
+    m.now.clear();
+    for (size_t i = 0; i < many; i++) {
+        const Flare& f = all[i];
+        const float own = float(f.own % 64) + std::clamp(f.bright, 0.f, 0.999f);
+        for (int k = 0; k < 4; k++) {
+            const bool own4 = f.kind == Flare::BLADE || f.kind == Flare::TRAIL;
+            const V3 at = own4 ? f.corner[k] : f.at;
+            const float x = own4 ? k & 1 ? f.to : f.from : k & 1 ? 1.f : -1.f, y = own4 ? k & 2 ? f.high : f.wide : k & 2 ? 1.f : -1.f;
+            m.now.push_back({{at.x, at.y, at.z}, {f.wide, f.high, own}, {x, y, float(f.kind)}});
+        }
+    }
+    for (size_t i = 0; i < 4; i++) {
+        const bool there = i < lights.size();
+        const float at[4] = {there ? lights[i].at.x : 0, there ? lights[i].at.y : 0, there ? lights[i].at.z : 0, there ? lights[i].reach : 0};
+        const float c[4] = {there ? lights[i].colour.x : 0, there ? lights[i].colour.y : 0, there ? lights[i].colour.z : 0, 0};
+        std::memcpy(p.scene.spark[i], at, 16), std::memcpy(p.scene.ember[i], c, 16);
+    }
 }
 
 void Gpu::original(const Picture& q) {

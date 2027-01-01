@@ -35,6 +35,22 @@ void main() {
         float k = clamp(f * 1.75 * edge - y * 1.25 + 0.06, 0.0, 1.0) * smoothstep(0.0, 0.05, y);
         c = vec3(5.5, 2.1, 0.45) * pow(k, 1.5) + vec3(1.5, 1.2, 0.5) * pow(k, 4.0);
         c *= up.w * fresh;
+    } else if (what.x > 7.5) {                // what one still sees of where that blade was: y: how long ago, 0 to 1
+        c = vec3(0.85, 0.22, 0.025) * pow(max(1.0 - at.y, 0.0), 2.2) * smoothstep(0.15, 0.9, at.x) * (0.55 + 0.9 * Cloud(vec2(at.x * 7.0, at.y * 5.0 - t * 6.0)));
+    } else if (what.x > 6.5) {                // a spark (what comes now has in its number, after the point, how bright it is)
+        c = vec3(4.2, 1.9, 0.5) * pow(max(1.0 - length(at), 0.0), 2.0) * fract(n);
+    } else if (what.x > 5.5) {                // a blade of fire: x along it, y across
+        float s = at.x, y = at.y + 0.5 * (Cloud(vec2(s * 5.0 - t * 9.0, n)) - 0.5) * (0.3 + s);
+        float w = 0.85 * pow(max(1.0 - s, 0.0), 0.6) * smoothstep(-0.02, 0.06, s);
+        float k = clamp((w - abs(y)) * 2.2 + 0.25 * (Cloud(vec2(s * 9.0 - t * 14.0, y * 2.0 + n)) - 0.5), 0.0, 1.0);
+        c = (vec3(3.0, 0.85, 0.09) * pow(k, 1.3) + vec3(1.8, 1.9, 0.6) * pow(k, 5.0)) * fract(n);
+    } else if (what.x > 4.5) {                // a ball of fire: bright, with darker swirls that turn with it, and tongues about it
+        float r = length(at) * 2.0, a = fract(n), own = floor(n) * 3.7;
+        float lick = Cloud(vec2(atan(at.y, at.x) * 1.9 + own, r * 1.6 - t * 3.2)) * 0.5 + 0.72;
+        float z = sqrt(max(1.0 - r * r, 0.0)), swirl = Cloud(vec2(at.x * 4.4 + z * 1.7 + t * 1.6 + own, at.y * 4.4 - t * 2.3) + 1.6 * Cloud(at * 3.0 + own - t));
+        vec3 hot = mix(vec3(0.55, 0.07, 0.01), vec3(3.0, 1.15, 0.13), smoothstep(0.34, 0.56, swirl)) + vec3(2.2, 1.7, 0.40) * smoothstep(0.52, 0.78, swirl);
+        c = hot * smoothstep(lick, lick * 0.72, r) + vec3(1.0, 0.27, 0.04) * pow(max(1.0 - r * 0.5, 0.0), 2.4) * 0.6;
+        c *= a;
     } else if (what.x > 3.5) {                // a torch's: a tongue that licks and tears at its end
         float y = at.y * 0.5 + 0.5, s = t * 1.9 + n * 13.0;
         float x = at.x + (Cloud(vec2(n * 7.0, y * 1.6 - s)) - 0.5) * 1.1 * y;

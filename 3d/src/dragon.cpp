@@ -55,12 +55,16 @@ Bones set(const Dragon::Stance& s) {
     V3 turn[MANY];
     const float walk = s.walk, still = 1 - walk, a = 2 * PI * s.phase, breath = std::sin(s.clock * 1.5f);
     const float lean = -walk * std::cos(2 * a);        // between two steps he is lower, and leans ahead
-    turn[Dragon::BODY] = {0.05f * lean - 0.42f * s.rear, 0.05f * walk * std::sin(a), 0.045f * walk * std::cos(a)};
-    turn[Dragon::PELVIS] = {0.25f * s.rear, -0.09f * walk * std::sin(a), -0.06f * walk * std::cos(a)};
+    const float ahead = std::max(0.f, s.lunge);
+    turn[Dragon::BODY] = {0.05f * lean - 0.42f * s.rear + 0.16f * s.lunge, 0.05f * walk * std::sin(a) + s.twist, 0.045f * walk * std::cos(a)};
+    turn[Dragon::PELVIS] = {0.25f * s.rear - 0.14f * s.lunge, -0.09f * walk * std::sin(a) - 0.75f * s.twist, -0.06f * walk * std::cos(a)};
     const float sway = std::sin(s.clock * 0.8f);
-    turn[Dragon::NECK] = {0.15f * lean + 0.05f * walk - 0.12f * s.rear + 0.02f * breath * still, s.headYaw * 0.30f + 0.03f * sway * still, 0};
-    turn[Dragon::NECK2] = {s.headPitch * -0.25f - 0.10f * s.rear + 0.10f * lean + 0.015f * breath * still, s.headYaw * 0.34f + 0.05f * std::sin(s.clock * 0.8f - 0.8f) * still, 0};
+    turn[Dragon::NECK] = {0.15f * lean + 0.05f * walk - 0.12f * s.rear + 0.02f * breath * still, s.headYaw * 0.30f + 0.03f * sway * still, s.lie * s.side * 0.16f};
+    turn[Dragon::NECK].x += 0.42f * s.lunge + 0.10f * ahead;
+    turn[Dragon::NECK2] = {s.headPitch * -0.25f - 0.10f * s.rear + 0.10f * lean + 0.015f * breath * still, s.headYaw * 0.34f + 0.05f * std::sin(s.clock * 0.8f - 0.8f) * still, s.lie * s.side * 0.10f};
+    turn[Dragon::NECK2].x += 0.26f * s.lunge;
     turn[Dragon::HEAD] = {s.headPitch * -0.75f + 0.45f * s.rear - 0.20f * lean - 0.09f * s.jaw, s.headYaw * 0.36f + 0.04f * std::sin(s.clock * 0.8f - 1.5f) * still, 0.05f * std::sin(s.clock * 0.53f) * still};
+    turn[Dragon::HEAD].x -= 0.78f * s.lunge;
     turn[Dragon::JAW] = {0.03f + 0.55f * s.jaw + 0.015f * breath, 0, 0};
     const float t = s.clock * 1.1f;
     turn[Dragon::TAIL] = {0.03f * walk * std::sin(2 * a) - 0.10f * s.rear, 0.10f * std::sin(t) * still + 0.12f * walk * std::sin(a - 0.6f) + s.tail * 0.2f, 0};
@@ -77,7 +81,11 @@ Bones set(const Dragon::Stance& s) {
     }
     for (int i = 0; i < MANY; i++) {
         const int up = PARENT[i];
-        if (up < 0) b.turn[i] = turned(turn[i]), b.at[i] = JOINT[i] + V3{0, -1.2f + 0.5f * breath * still + - 2.6f * lean - 1.5f * walk + 5 * s.rear, -4 * s.rear};
+        if (up < 0) {
+            b.turn[i] = turned({0, 0, s.side * s.lie * 1.42f}) * turned(turn[i]);
+            b.at[i] = JOINT[i] + V3{0, -1.2f + 0.5f * breath * still + - 2.6f * lean - 1.5f * walk + 5 * s.rear + s.hop, -4 * s.rear + 5 * s.lunge};
+            b.at[i].y += (19.5f - b.at[i].y) * s.lie, b.at[i].x -= s.side * 26 * s.lie;       // (he falls over his feet)
+        }
         else b.at[i] = b.at[up] + b.turn[up] * (JOINT[i] - JOINT[up]), b.turn[i] = b.turn[up] * turned(turn[i]);
     }
     // Two bones from a joint so that their end is where it is to be; bend: which way the joint between goes.
@@ -100,15 +108,23 @@ Bones set(const Dragon::Stance& s) {
         const float z = q < DOWN_ ? FAR - 2 * FAR * q / DOWN_ : -FAR + 2 * FAR * (g * g * (3 - 2 * g));
         const int leg = side ? Dragon::L_THIGH : Dragon::R_THIGH, foot = leg + 2;
         const V3 stands{m * 18.5f, 8.2f, side ? -14.f : -4.f};
-        const V3 goal = mix(stands, V3{m * 16.5f, 8.2f + 9 * lift, -9 + z}, walk);
-        reach(leg, goal, {m * 0.12f, 0, 1});
+        V3 goal = mix(stands, V3{m * 16.5f, 8.2f + 9 * lift, -9 + z}, walk);
+        if (s.hop > 0 || s.lie > 0) {
+            // In the air they are drawn up; on the ground he lies with one bent and one thrown back.
+            const float off = std::min(1.f, s.hop / 14);
+            const V3 air = b.at[Dragon::BODY] + V3{m * 24, side ? -40.f : -33.f, side ? -16.f : 12.f}, flat = b.at[Dragon::BODY] + b.turn[Dragon::BODY] * V3{m * 16, side ? -47.f : -38.f, side ? -30.f : 14.f};
+            goal = mix(mix(goal, air, off * 0.85f), flat, s.lie);
+        }
+        reach(leg, goal, mix(V3{m * 0.12f, 0, 1}, b.turn[Dragon::BODY] * V3{m * 0.12f, 0.1f, 1}, s.lie));
         const float tip = walk * (q > DOWN_ ? 0.75f * std::sin(PI * std::min(1.f, g * 1.25f)) - 0.2f * ease(g, 0.7f, 1) : 0.45f * ease(q, DOWN_ - 0.16f, DOWN_));
-        b.turn[foot] = turned({tip, m * 0.08f, 0});
+        b.turn[foot] = turned({tip + 0.5f * std::min(1.f, s.hop / 14), m * 0.08f, 0});
+        if (s.lie > 0) b.turn[foot] = s.lie > 0.5f ? b.turn[Dragon::BODY] * turned({0.7f, 0, 0}) : turned({0, 0, s.side * s.lie * 1.42f}) * b.turn[foot];
         if (tip > 0 && q < DOWN_) b.at[foot].y += 0;       // (on his toes: the heel is up)
         const int arm = side ? Dragon::L_ARM : Dragon::R_ARM;
         const float hang = std::sin(a + (side ? PI : 0)) * walk;
-        const V3 hand = b.at[Dragon::BODY] + b.turn[Dragon::BODY] * V3{m * (11.5f + 1.5f * s.rear * 6), -23 + 0.8f * breath * still + 1.5f * hang + 14 * s.rear, 44 - 7 * hang + 4 * s.rear};
-        reach(arm, hand, {m * 0.35f, -0.4f, -1});
+        const V3 hangs{m * (11.5f + 1.5f * s.rear * 6), -23 + 0.8f * breath * still + 1.5f * hang + 14 * s.rear, 44 - 7 * hang + 4 * s.rear};
+        const V3 hand = b.at[Dragon::BODY] + b.turn[Dragon::BODY] * mix(hangs, s.hand[side], s.grip[side]);
+        reach(arm, hand, b.turn[Dragon::BODY] * V3{m * 0.35f, -0.4f, -1});
         b.turn[arm + 2] = b.turn[arm + 1] * turned({0.10f + 0.05f * breath * still - 0.3f * s.rear, 0, 0});
     }
     return b;
@@ -596,6 +612,8 @@ void Dragon::paint(const std::vector<Sheet>& film) {
         }
 }
 
+V3 Dragon::spot(const Stance& s, Bone b, V3 rest) { const Skinner k(s); return k.turn[b] * rest + k.at[b]; }
+
 std::vector<Dragon::Point> Dragon::pose(const Stance& s) const {
     const Skinner k(s);
     std::vector<Point> all(rest_.size()), o(from_.size());
@@ -666,50 +684,4 @@ std::unique_ptr<Dragon> Dragon::make(const dl::Resources& res, const std::string
     d->paint(film);
     if (!keep.empty() && !savePainting(keep, mark.n, d->atlas, d->large, d->pack())) std::fprintf(stderr, "Can't write %s\n", keep.c_str());
     return d;
-}
-
-// ---------------------------------------------------------------- what he does
-
-void Watcher::step(float dt, V3 you, bool talks, const std::function<void(V3&)>& solid) {
-    clock_ += dt;
-    const V3 d{you.x - at.x, 0, you.z - at.z};
-    const float far = length(d), to = std::atan2(d.x, d.z);
-    auto go = [&](float& v, float want, float speed) { v += std::clamp(want - v, -speed * dt, speed * dt); };
-    roars_ = std::max(0.f, roars_ - dt);
-    near_ = talks || roars_ > 0 || far < (near_ > 0.5f ? 620.f : 470.f) ? 1.f : 0.f;
-    while (std::hypot(round_[to_].x - at.x, round_[to_].z - at.z) < 70) to_ = (to_ + 1) % round_.size();
-    const V3 way{round_[to_].x - at.x, 0, round_[to_].z - at.z};
-    const bool walks = near_ < 0.5f;
-    const float off = std::remainder((walks ? std::atan2(way.x, way.z) : to) - yaw, 2 * PI);
-    const bool turns = std::fabs(off) > (turning_ > 0.05f || walks ? 0.05f : 0.45f);
-    go(turning_, turns ? 1.f : 0.f, 2.5f);
-    yaw = std::remainder(yaw + std::clamp(off, -0.95f * dt, 0.95f * dt) * turning_, 2 * PI);
-    go(going_, walks && std::fabs(off) < 1.1f ? 1.f : 0.f, 1.5f);
-    constexpr float PACE = 0.72f;                 // double steps a second
-    if (going_ > 0 || turning_ > 0) phase_ += dt * PACE * std::max(going_, turning_ * 0.8f), phase_ -= std::floor(phase_);
-    at = at + V3{std::sin(yaw), 0, std::cos(yaw)} * (Dragon::STRIDE * Dragon::WIDE * PACE * going_ * dt);
-    solid(at);
-    const float seen = std::remainder(to - yaw, 2 * PI), k = 1 - std::exp(-dt * 3.5f);
-    const bool looks = far < 900 && std::fabs(seen) < 1.7f;
-    headYaw_ += ((looks ? std::clamp(seen, -1.1f, 1.1f) : 0.f) - headYaw_) * k;
-    const float high = Dragon::HEAD_HIGH * Dragon::TALL, rise = std::atan2(you.y - at.y - high, std::max(60.f, far - Dragon::HEAD_ON * Dragon::WIDE));
-    headPitch_ += ((looks ? std::clamp(rise, -0.5f, 0.4f) + 0.06f : 0.f) - headPitch_) * k;
-    const float roar = roars_ > 0 ? std::sin(PI * std::min(1.f, (1.9f - roars_) / 1.9f)) : 0;
-    rear_ += (roar - rear_) * (1 - std::exp(-dt * 8));
-    const float open = speaks >= 0 && talks ? 0.10f + 0.55f * speaks : roar > 0 ? 1.1f * std::min(1.f, roar * 1.6f) : 0.05f;
-    jaw_ += (open - jaw_) * (1 - std::exp(-dt * 16));
-}
-V3 Watcher::head(float floor) const { return {at.x + std::sin(yaw + headYaw_ * 0.5f) * Dragon::HEAD_ON * Dragon::WIDE, floor + Dragon::HEAD_HIGH * Dragon::TALL, at.z + std::cos(yaw + headYaw_ * 0.5f) * Dragon::HEAD_ON * Dragon::WIDE}; }
-
-std::vector<Dragon::Point> Watcher::now(const Dragon& d, float floor) const {
-    Dragon::Stance s;
-    s.walk = std::max(going_ * going_ * (3 - 2 * going_), 0.45f * turning_), s.phase = phase_, s.headYaw = headYaw_, s.headPitch = headPitch_, s.jaw = jaw_, s.rear = rear_, s.flap = rear_, s.clock = clock_;
-    std::vector<Dragon::Point> p = d.pose(s);
-    const float c = std::cos(yaw), k = std::sin(yaw);
-    for (auto& q : p) {
-        q.p = {q.p.x * Dragon::WIDE, q.p.y * Dragon::TALL, q.p.z * Dragon::WIDE}, q.n = unit(V3{q.n.x / Dragon::WIDE, q.n.y / Dragon::TALL, q.n.z / Dragon::WIDE});
-        q.p = {at.x + q.p.x * c + q.p.z * k, floor + q.p.y, at.z + q.p.z * c - q.p.x * k};
-        q.n = {q.n.x * c + q.n.z * k, q.n.y, q.n.z * c - q.n.x * k};
-    }
-    return p;
 }
