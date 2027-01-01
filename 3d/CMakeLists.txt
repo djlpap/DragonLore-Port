@@ -14,7 +14,7 @@ find_package(Threads REQUIRED)
 # What reads the game's files, from the port.
 set(DL_PORT ${CMAKE_CURRENT_SOURCE_DIR}/../port/src)
 add_executable(lore3d
-  src/main.cpp src/gpu.cpp src/bake.cpp src/tavern.cpp src/farm.cpp src/cabin.cpp src/kennel.cpp src/road.cpp src/pasture.cpp src/stones.cpp src/circle.cpp src/gates.cpp src/chamber.cpp src/catacombs.cpp src/passage.cpp src/dragontomb.cpp src/views.cpp src/cache.cpp src/farmer.cpp src/dog.cpp src/cow.cpp src/dragon.cpp src/knight.cpp src/skeleton.cpp src/arms.cpp src/sheet.cpp src/talk.cpp src/keep.cpp
+  src/main.cpp src/gpu.cpp src/bake.cpp src/tavern.cpp src/farm.cpp src/cabin.cpp src/kennel.cpp src/road.cpp src/pasture.cpp src/stones.cpp src/circle.cpp src/gates.cpp src/chamber.cpp src/catacombs.cpp src/passage.cpp src/dragontomb.cpp src/views.cpp src/cache.cpp src/farmer.cpp src/dog.cpp src/cow.cpp src/dragon.cpp src/knight.cpp src/swordsman.cpp src/skeleton.cpp src/arms.cpp src/sheet.cpp src/talk.cpp src/keep.cpp
   ${DL_PORT}/world.cpp ${DL_PORT}/script.cpp ${DL_PORT}/dialogue.cpp ${DL_PORT}/sound.cpp ${DL_PORT}/sprite.cpp ${DL_PORT}/save.cpp ${DL_PORT}/combat.cpp
   ${DL_PORT}/kfg.cpp ${DL_PORT}/hnm.cpp ${DL_PORT}/codecs.cpp ${DL_PORT}/resources.cpp ${DL_PORT}/bigview.cpp)
 set_target_properties(lore3d PROPERTIES WIN32_EXECUTABLE ON)   # (no console window)
@@ -35,11 +35,13 @@ sums(farmer src/farmer.cpp src/farmer.h src/sheet.cpp src/sheet.h src/math3.h sr
 sums(dog src/dog.cpp src/dog.h src/farmer.h src/sheet.cpp src/sheet.h src/math3.h src/cache.cpp ${DL_PORT}/hnm.cpp ${DL_PORT}/codecs.cpp ${DL_PORT}/bigview.cpp)
 sums(cow src/cow.cpp src/cow.h src/farmer.h src/sheet.cpp src/sheet.h src/math3.h src/cache.cpp ${DL_PORT}/kfg.cpp ${DL_PORT}/codecs.cpp)
 sums(dragon src/dragon.cpp src/dragon.h src/farmer.h src/sheet.cpp src/sheet.h src/math3.h src/cache.cpp ${DL_PORT}/hnm.cpp ${DL_PORT}/codecs.cpp ${DL_PORT}/bigview.cpp)
+sums(swordsman src/swordsman.cpp src/swordsman.h src/farmer.h src/sheet.cpp src/sheet.h src/math3.h src/cache.cpp ${DL_PORT}/hnm.cpp ${DL_PORT}/codecs.cpp ${DL_PORT}/bigview.cpp)
 set_source_files_properties(src/cache.cpp PROPERTIES COMPILE_DEFINITIONS "DL3D_PAINTER=\"${painter}\"")
 set_source_files_properties(src/farmer.cpp PROPERTIES COMPILE_DEFINITIONS "DL3D_FARMER=\"${farmer}\"")
 set_source_files_properties(src/dog.cpp PROPERTIES COMPILE_DEFINITIONS "DL3D_DOG=\"${dog}\"")
 set_source_files_properties(src/cow.cpp PROPERTIES COMPILE_DEFINITIONS "DL3D_COW=\"${cow}\"")
 set_source_files_properties(src/dragon.cpp PROPERTIES COMPILE_DEFINITIONS "DL3D_DRAGON=\"${dragon}\"")
+set_source_files_properties(src/swordsman.cpp PROPERTIES COMPILE_DEFINITIONS "DL3D_SWORDSMAN=\"${swordsman}\"")
 target_include_directories(lore3d PRIVATE src ${DL_PORT})
 if(MSVC)
   target_compile_options(lore3d PRIVATE /W4)

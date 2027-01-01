@@ -18,6 +18,7 @@
 #include "keep.h"
 #include "knight.h"
 #include "skeleton.h"
+#include "swordsman.h"
 #include "talk.h"
 #include "gpu.h"
 #include "views.h"
@@ -80,6 +81,7 @@ struct Options {
     std::array<float, 3> cowAt{};         // going on where one was: where she stood on the rope (nothing: beside one)
     std::string farmer() const { return keep.empty() ? "" : keep + "farmer.painted"; }
     std::string dog() const { return keep.empty() ? "" : keep + "dog.painted"; }
+    std::string chenLai() const { return keep.empty() ? "" : keep + "chenlai.painted"; }
     std::string dragons() const { return keep.empty() ? "" : keep + "dragon.painted"; }
     std::string cows() const { return keep.empty() ? "" : keep + "cow.painted"; }
     std::string kept(int place) const { return keep.empty() ? "" : keep + PLACES[place].name + ".painted"; }
@@ -188,7 +190,7 @@ SDL_Surface* write(const std::vector<std::string>& lines) {
 float turnTo(float from, float to) { return std::remainder(to - from, 2 * PI); }
 
 // The next moment of what he says, on his face. Which of the mouth's pictures it takes.
-int speak(Story& story, Life& life, double seconds, float gain) {
+template <class Man> int speak(Story& story, Man& life, double seconds, float gain) {
     story.step(seconds, gain);
     // The game's pictures of him are in fives: the mouth closed, half open, open... with other brows in each.
     static constexpr float OPEN[] = {0, 0.55f, 0.85f, 1, 0.75f}, BROW[] = {0, -0.45f, 0.75f, 0, 0, 0, 0.25f, 0.45f, -0.35f};
@@ -202,9 +204,9 @@ int speak(Story& story, Life& life, double seconds, float gain) {
 
 // While he talks he fills the picture from his head to his waist, in the middle.
 constexpr float HIS_MIDDLE = 130, HALF = 45;
-float closer(const Life& life, V3 eye, float tall) {
-    const float x = life.at.x - eye.x, z = life.at.z - eye.z;
-    return std::clamp(HALF / std::max(1.f, std::sqrt(x * x + z * z)) * tall / 0.52f, 0.12f, 0.75f);     // (the wheel still counts)
+float closer(V3 at, V3 eye, float tall, float big = 1) {
+    const float x = at.x - eye.x, z = at.z - eye.z;
+    return std::clamp(HALF * big / std::max(1.f, std::sqrt(x * x + z * z)) * tall / 0.52f, 0.12f, 0.75f);     // (the wheel still counts)
 }
 
 // On the way through the hatch under the catacombs' trapdoor, one comes in by it: falling, or climbing out.
@@ -215,6 +217,8 @@ std::vector<V3> knightsRound() {
     for (const auto& [x, z] : std::vector<std::pair<float, float>>{{-235, -1620}, {-235, -710}, {442, -710}, {442, -1620}}) o.push_back({x * vault::K, vault::DOWN * vault::K, z * vault::K});
     return o;
 }
+// Chen Lai's, between the stones and under the first two gates, and back beside his own steps.
+std::vector<V3> hisWay() { return {{-3160, 0, -3330}, {-3150, 0, -1660}, {-3250, 0, -1640}, {-3260, 0, -3360}}; }
 // Where the weapons lie on the farm that somebody can take: in the cart, and on the ground behind the house.
 Arms::Held inCart(bool there) {
     const V3 y = unit({26, 13.3f, 16}), up = unit(cross(cross(y, {0, 1, 0}), y));      // (the cart's floor slopes)
@@ -298,6 +302,8 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     Watcher knight(knightsRound());
     constexpr float CRYPT_FLOOR = vault::DOWN * vault::K;
     std::unique_ptr<Arms> arms;
+    std::unique_ptr<Swordsman> lai;              // he walks under the stone gates
+    Stroll stroll(hisWay());
     const bool below = which == CATACOMBS, scripted = below && story && story->scripted();
     // The dog of this place, if there is one: in the kennel's gate; on the road, as long as he hasn't heard the whistle.
     const bool byStones = which == ROAD;
@@ -339,6 +345,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             if (withDog) dog = Dog::make(res, o.dog(), o.again);
             if (below && !o.old) bones = Skeleton::make(res);
             if (which == TOMB && !o.old) dragon = Dragon::make(res, o.dragons(), o.again);
+            if (which == GATES_ && !o.old) lai = Swordsman::make(res, o.chenLai(), o.again);
             if (withCow && !cow) cow = Cow::make(res, o.cows(), o.again);
             if (!o.old && story) arms = Arms::make(res);
         } catch (const std::exception& e) { wrong = e.what(); }
@@ -395,6 +402,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     if (dog) std::printf("the dog: %zu triangles, %d of his 320 pictures AI upscaled%s\n", dog->tri.size() / 3, dog->large, dog->kept ? "; painted before" : "");
 
     if (dragon) std::printf("the Dragon Knight: %zu triangles%s\n", dragon->tri.size() / 3, dragon->kept ? "; painted before" : "");
+    if (lai) std::printf("Chen Lai: %zu triangles, %d of his 161 pictures AI upscaled%s\n", lai->tri.size() / 3, lai->large, lai->kept ? "; painted before" : "");
     if (bones) std::printf("the skeleton: %zu triangles\n", bones->tri.size() / 3);
     // The catacombs' moving parts: how far each gate is open (0 to 1), and how far the ball has rolled.
     using namespace deep;
@@ -478,7 +486,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
                 life.step(1 / 60.f, look.eye);
             }
             if (life.talks) {
-                look.tall = closer(life, look.eye, look.tall);
+                look.tall = closer(life.at, look.eye, look.tall);
                 const float x = life.at.x - look.eye.x, z = life.at.z - look.eye.z;
                 look.yaw = std::atan2(x, z), look.pitch = std::atan2((room.ground ? room.ground(life.at.x, life.at.z) : 0) + HIS_MIDDLE - look.eye.y, std::sqrt(x * x + z * z));
                 gpu.mouth(mouth, face);
@@ -487,6 +495,24 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             }
             const auto points = life.now(*farmer, room.ground);
             gpu.stand(points, life.at);
+        }
+        if (lai) {
+            gpu.figure(lai->places, lai->tri, lai->atlas);
+            if (o.line && story) story->say(2, o.line), stroll.talks = true;
+            int face = -1;
+            for (double t = 0; t < o.when; t += 1 / 60.) {
+                if (stroll.talks) face = speak(*story, stroll, 1 / 60., 0);
+                stroll.step(1 / 60.f, look.eye);
+            }
+            if (stroll.talks) {
+                look.tall = closer(stroll.at, look.eye, look.tall, Stroll::BIG);
+                const float x = stroll.at.x - look.eye.x, z = stroll.at.z - look.eye.z;
+                look.yaw = std::atan2(x, z), look.pitch = std::atan2(room.ground(stroll.at.x, stroll.at.z) + HIS_MIDDLE * Stroll::BIG - look.eye.y, std::sqrt(x * x + z * z));
+                gpu.mouth(lai->mouth(), face);
+                SDL_Surface* s = story->write(story->words(), true);
+                gpu.caption(s), SDL_DestroySurface(s);
+            }
+            gpu.stand(stroll.now(*lai, room.ground), stroll.at);
         }
         if (dog) {
             gpu.figure(dog->places, dog->tri, dog->atlas);
@@ -1104,7 +1130,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
                     else arrive = {{p.x, d.z < 1e8f ? d.z : p.z, look.yaw * 180 / PI, look.pitch * 180 / PI}};
                 }
             // While he talks one looks at him more closely, as the game does; from further away, that a face looks as it should.
-            look.tall += ((story && story->talking() && talker ? closer(life, look.eye, tall) : tall) - look.tall) * (story && life.talks ? 1 - std::exp(-dt * 3) : ease);
+            look.tall += ((story && story->talking() && talker ? closer(life.at, look.eye, tall) : tall) - look.tall) * (story && life.talks ? 1 - std::exp(-dt * 3) : ease);
         }
         look.fresh += ((wantLight ? 1.f : 0.f) - look.fresh) * (1 - std::exp(-dt * 5));
         if (!wantLight && look.fresh < 0.004f) look.fresh = 0;
