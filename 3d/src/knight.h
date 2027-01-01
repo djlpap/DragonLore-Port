@@ -45,8 +45,8 @@ public:
     bool open() const { return act_ >= SPITS && act_ <= SLASHES && t_ > 0.15f; }        // he can't get out of the way while he strikes
     void flinch();                                // he was hit
     void leap() { if (act_ == NOTHING) begin(LEAPS); }
-    void fall(const std::function<void(V3&)>& solid);         // he is dead; fallen: that was long ago
-    void fallen(const std::function<void(V3&)>& solid) { fall(solid), t_ = 9, dead_ = true; }
+    void fall(const std::function<void(V3&)>& solid);         // he is dead (solid: as below, and out of you); fallen: that was long ago
+    void fallen(const std::function<void(V3&)>& solid) { fall(solid), yaw += turnBy_, turnBy_ = 0, t_ = 9; }
     void begin(Act a);
     Act act() const { return act_; }
     int blow() const { return blow_; }            // which of his blows this is

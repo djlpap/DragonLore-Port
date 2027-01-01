@@ -811,7 +811,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             if (!harm) { play(hitVoice, clang, 0.7f), knight.leap(), tell("He gets out of your blow's way. Strike when he strikes."), noted = 1.6; return; }
             play(hitVoice, hits, 1);
             if (story->alive(foe)) { knight.flinch(); return; }
-            story->slain(foe), knight.fall([&](V3& p) { room.blocks.resize(others), keepOut(room, p); }), tell("The Dragon Knight falls. You may search him."), noted = 6;
+            story->slain(foe), room.blocks.resize(others), room.blocks.push_back({look.eye.x, look.eye.z, 0, 0, 40}), knight.fall([&](V3& p) { keepOut(room, p); }), bulk(), tell("The Dragon Knight falls. You may search him."), noted = 6;
             return;
         }
         if (!d) return;
@@ -900,7 +900,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             gave = !had && story->has(Story::PAGE);
         } else if (at == KNIGHTS_RUBY) {
             words(showHelp = false);
-            if (!story->touch()) tell("The ruby sits fast. The hollow beside it is empty: there one like it is missing."), noted = 6;
+            if (knight.dead() || !story->touch()) tell("The ruby sits fast. The hollow beside it is empty: there one like it is missing."), noted = 6;
         }
         else if (byBody) {
             const std::vector<int> all = story->search(dragon ? Story::CRYPT : HIS_FARM);
@@ -1234,7 +1234,9 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             const float far = std::hypot(knight.at.x - look.eye.x, knight.at.z - look.eye.z), aside = turnTo(look.yaw, std::atan2(head.x - look.eye.x, head.z - look.eye.z));
             const float rx = vault::RUBY_X * vault::K - look.eye.x, rz = vault::RUBY_Z * vault::K - look.eye.z;
             const bool ruby = std::hypot(rx, rz) < 250 && std::fabs(turnTo(look.yaw, std::atan2(rx, rz))) < 0.5f, him = far < 330 && std::fabs(aside) < 0.6f && !knight.dead();
-            byBody = answers && knight.dead() && !comparing && far < 260 && std::fabs(aside) < 0.7f && !story->carried(Story::CRYPT).empty();
+            byBody = false;
+            if (answers && knight.dead() && !comparing && sinceFall > 1.3f && !story->carried(Story::CRYPT).empty())
+                for (V3 q : knight.lies()) byBody = byBody || (std::hypot(q.x - look.eye.x, q.z - look.eye.z) < 250 && std::fabs(turnTo(look.yaw, std::atan2(q.x - look.eye.x, q.z - look.eye.z))) < 0.7f);
             at = !answers || knight.fights() || talks || comparing ? NOTHING : ruby && !(him && std::fabs(aside) < std::fabs(turnTo(look.yaw, std::atan2(rx, rz)))) ? KNIGHTS_RUBY : him ? KNIGHT : NOTHING;
             if (talks && greet > 0 && !comparing) {
                 greet -= 2.5f * (std::fabs(turnX) + std::fabs(turnY));
@@ -1257,7 +1259,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             swing.quick(inHand == Arms::HAMMER ? 0.74f : inHand == Arms::KNIFE ? 1.12f : 1);
             swing.show(inHand && now_ == inHand && !story->held() && !story->talking() && !comparing && !trip && beaten < 0);
             swing.step(dt);
-            if (swing.lands()) blow_();
+            if (swing.lands() && beaten < 0) blow_();
             const float v = std::hypot(speedX, speedZ);
             if (comparing) gpu.stand({}, {}, 0, Gpu::HAND); else arm(gpu, step * 7.5f / room.eye / 2, std::min(1.f, v / (1.2f * room.eye)));
             const bool fight = fighting();

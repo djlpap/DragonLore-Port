@@ -93,7 +93,8 @@ void Watcher::flinch() {
 }
 std::vector<V3> Watcher::lies() const {
     std::vector<V3> o;
-    const V3 f{std::sin(yaw), 0, std::cos(yaw)}, r{f.z, 0, -f.x};
+    const float to = yaw + turnBy_ * (1 - ease(t_, 0.55f, 1.25f));       // (as he will lie, from the first)
+    const V3 f{std::sin(to), 0, std::cos(to)}, r{f.z, 0, -f.x};
     for (float z : {-100.f, -60.f, -15.f, 30.f, 75.f, 112.f}) o.push_back(at + f * z - r * (side_ * 30));
     return o;
 }
@@ -101,6 +102,7 @@ void Watcher::fall(const std::function<void(V3&)>& solid) {
     dead_ = true, angry_ = false, act_ = NOTHING, t_ = 0, speaks = -1, trail_.clear();
     // To which side, and how he turns as he falls: to where there is room for him.
     const float was = yaw;
+    turnBy_ = 0;
     float best = 1e9f, bestYaw = yaw, side = 1;
     for (float turn : {1.1f, -1.1f, 0.7f, -0.7f, 1.5f, -1.5f, 0.3f, -0.3f, 2.1f, -2.1f})
         for (float s : {1.f, -1.f}) {
@@ -119,8 +121,7 @@ void Watcher::step(float dt, V3 you, bool talks, const std::function<void(V3&)>&
     while (!trail_.empty() && trail_.front().age > 0.16f) trail_.pop_front();
     if (dead_) {                                  // he goes down, and lies there
         const float k = ease(t_, 0.55f, 1.25f) - ease(t_ - dt, 0.55f, 1.25f);
-        yaw = std::remainder(yaw + turnBy_ * (t_ > 8 ? 1 : k), 2 * PI);
-        if (t_ > 8) turnBy_ = 0;
+        yaw = std::remainder(yaw + turnBy_ * k, 2 * PI);
         go(going_, 0, 3), go(turning_, 0, 3), headYaw_ *= std::exp(-dt * 3), headPitch_ *= std::exp(-dt * 3), rear_ = 0;
         jaw_ += ((t_ < 1.3f ? 1.1f : 0.35f) - jaw_) * (1 - std::exp(-dt * 7));
         return;
