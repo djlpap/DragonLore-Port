@@ -581,10 +581,10 @@ void Swordsman::paint(const Pictures& film) {
                 for (int i = 0; i < 4; i++) at = at + rest_[q[i]].p * w[i], n_ = n_ + rest_[q[i]].n * w[i];
                 const float X = float(x), Y = float(y), round = X / float(p.w), on = Y / float(p.h);
                 V3 o = skin[k];
-                const float light = (o.x + o.y + o.z) / 3;
+                const float light = std::max(175.f, (o.x + o.y + o.z) / 3);
                 switch (p.look) {
                 case VEST: {        // gold and black, woven; its edges sharper than the pictures can have them
-                    const float gold = ease(o.x - o.z, 52, 84), shirt = ease(o.z, 118, 150) * ease(o.x - o.z, 50, 30);
+                    const float gold = ease(o.x - o.z, 52, 84), shirt = ease(o.z, 118, 150) * ease(o.x - o.z, 50, 30) * std::max(ease(std::fabs(at.x), 11, 9.5f), ease(n_.z, 0, -0.3f));
                     const V3 yellow = mix(V3{214, 152, 46}, o * 1.15f, 0.45f), black = mix(V3{40, 42, 34}, o, 0.5f), white = mix(V3{226, 226, 222}, o, 0.4f);
                     if (at.y < resting(TORSO).y - 1 || n == 1) {      // what hangs under the belt swings about in the pictures: its stripes go on
                         const float a = std::atan2(at.x, at.z), w = a * 20 + (at.x > 0 ? 0.7f : -0.7f) * (at.y - 84) + 1.2f * noise(a * 4, at.y * 0.1f);
@@ -776,7 +776,7 @@ void Stroll::step(float dt, V3 you, const std::function<void(V3&)>& solid) {
     shy_ += ((start_ > 0 ? 1.f : 0.f) - shy_) * (1 - std::exp(-dt * (start_ > 0 ? 18 : 6)));
     talk_ += ((talks ? 1.f : 0.f) - talk_) * (1 - std::exp(-dt * 4));
     stress_ += ((talks ? loud : 0.f) - stress_) * (1 - std::exp(-dt * 6));
-    const bool near = far < 290 || talks;
+    const bool near = far < 300 || talks;
     const V3 way{round_[to_].x - at.x, 0, round_[to_].z - at.z};
     if (length(way) < 8) to_ = (to_ + 1) % round_.size(), rests_ = to_ % 2 ? 0.f : 5.f;
     rests_ = std::max(0.f, rests_ - dt);
@@ -785,11 +785,11 @@ void Stroll::step(float dt, V3 you, const std::function<void(V3&)>& solid) {
     const bool turns = std::fabs(off) > (turning_ > 0.05f || walks ? 0.03f : talks ? 0.2f : 0.6f);
     go(turning_, turns ? 1.f : 0.f, 3.5f), yaw += std::clamp(off, -2.0f * dt, 2.0f * dt) * turning_;
     go(going_, walks && std::fabs(off) < 0.5f ? 1.f : 0.f, 2.6f);
+    if (going_ <= 0 && turning_ <= 0) phase_ = 0;
     constexpr float PACE = 0.80f;            // double steps a second
     if (going_ > 0 || turning_ > 0) phase_ += dt * PACE * std::max(going_, turning_), phase_ -= std::floor(phase_);
-    const V3 was = at;
     at = at + V3{std::sin(yaw), 0, std::cos(yaw)} * std::min(Swordsman::STRIDE * BIG * PACE * going_ * dt, length(way));
-    if (solid) solid(at), at.y = was.y;
+    if (solid) solid(at);
     const float seen = std::remainder(std::atan2(d.x, d.z) - yaw, 2 * PI);
     headYaw_ += ((far < 800 && std::fabs(seen) < 1.7f ? std::clamp(seen, -1.f, 1.f) : 0.f) - headYaw_) * (1 - std::exp(-dt * 5));
 }

@@ -51,6 +51,7 @@ constexpr int KENNEL_IS = 66, INNER_GATE = 3;    // the place's number in the ga
 // Another stands on the road, before the standing stones, and goes away along them when he hears the whistle that the farmer gives.
 constexpr V3 STONES_DOG{-2439, 0, -3563};
 constexpr float STONES_DOG_LOOKS = 80 * PI / 180;
+constexpr int GATES_IS = 49;                     // the place's number in the game
 constexpr int ROAD_IS = 65, RING = 31, WHISTLE = 41;
 // The skeleton's round in the catacombs, as the game has it but for a little more room beside the pillars; without its last part
 // once the ball lies in pieces there.
@@ -218,7 +219,7 @@ std::vector<V3> knightsRound() {
     return o;
 }
 // Chen Lai's, between the stones and under the first two gates, and back beside his own steps.
-std::vector<V3> hisWay() { return {{-3160, 0, -3330}, {-3150, 0, -1660}, {-3250, 0, -1640}, {-3260, 0, -3360}}; }
+std::vector<V3> hisWay() { return {{-3255, 0, -2500}, {-3260, 0, -3360}, {-3160, 0, -3330}, {-3150, 0, -1660}, {-3250, 0, -1640}}; }
 // Where the weapons lie on the farm that somebody can take: in the cart, and on the ground behind the house.
 Arms::Held inCart(bool there) {
     const V3 y = unit({26, 13.3f, 16}), up = unit(cross(cross(y, {0, 1, 0}), y));      // (the cart's floor slopes)
@@ -574,6 +575,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     const bool answers = dragon && story && story->can(Story::CRYPT);
     const std::unique_ptr<Growls> breath = dragon && story ? story->growls(Story::CRYPT) : nullptr;
     const bool talker = farmer && story && story->can(HIS_FARM);
+    const bool lordly = lai && story && story->can(GATES_IS);      // (Chen Lai talks)
     auto has = [&](int n) { return res.tryLoad(std::string(PLACES[n].file) + ".KFG").has_value(); };
     // His cabin is locked until he has his bowl, as the script has it; not if the bowl can't be fetched.
     const bool lockable = talker && (story->lies(BOWL) || story->has(BOWL)) && has(KENNEL);
@@ -606,6 +608,12 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
     };
     if (farmer) gpu.figure(farmer->places, farmer->tri, farmer->atlas);
     if (talker) mouth = farmer->mouth();
+    auto hisBulk = [&] { room.blocks.resize(others), room.blocks.push_back({stroll.at.x, stroll.at.z, 0, 0, 62 * Stroll::BIG}); };
+    if (lai) {
+        gpu.figure(lai->places, lai->tri, lai->atlas), mouth = lai->mouth(), lai->atlas = {};
+        if (std::hypot(look.eye.x - stroll.at.x, look.eye.z - stroll.at.z) < 200) stroll.at = hisWay()[3];      // (not where one goes on from a save)
+        hisBulk();
+    }
     // The dog lets nobody through the inner gate until he has the bone; unless that can't be fetched.
     if (dog) gpu.figure(dog->places, dog->tri, dog->atlas), dog->atlas = {};
     if (talker && !story->alive(HIS_FARM)) life.fallen(), life.bare = story->carried(HIS_FARM).empty();
@@ -654,6 +662,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
         if (scripted && !story->guarded()) guard.lie(*bones, floor);
         else if (rolled >= LAST || std::hypot(guard.at.x - look.eye.x, guard.at.z - look.eye.z) < 500) guard = Guard(hisRound(rolled < LAST), look.eye.x < 0 ? 0 : 6);
     }
+    const std::unique_ptr<Growls> steps = lai && story ? story->growls(GATES_IS) : nullptr;
     const std::unique_ptr<Growls> grunts = talker ? story->growls(HIS_FARM) : nullptr;
     const std::unique_ptr<Growls> rattles = bones && story ? story->growls(Story::DEEP) : nullptr;
     Voice gateVoice, ballVoice, dramaVoice;
@@ -676,13 +685,13 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             crash.samples.push_back(uint8_t(std::clamp(128 + sharp * 190 * knock + low * 620 * std::exp(-t * 4), 1.f, 255.f)));
         }
     }
-    enum At { NOTHING, OLD_GATE, STONE_PLATE, CELL_GATE, TRAPDOOR, HATCH, TOMB_DOOR, KNIGHT, KNIGHTS_RUBY } at = NOTHING;      // what one stands before there
+    enum At { NOTHING, OLD_GATE, STONE_PLATE, CELL_GATE, TRAPDOOR, HATCH, TOMB_DOOR, KNIGHT, KNIGHTS_RUBY, CHEN_LAI } at = NOTHING;      // what one stands before there
     SDL_SetWindowTitle(window.get(), ("Dragon Lore in 3D: " + std::string(place.title)).c_str());
 
     const std::vector<std::string> help = {
         "Mouse, or drag a finger on the right half: look   (click: catch the mouse, Esc: let it go)",
         "W A S D or arrows, or a finger on the left half: walk     Shift: run     Wheel: zoom",
-        std::string("Tab (hold): the game's own picture from the nearest spot") + (talker ? "     E, or a click or tap when near: talk to the farmer" : guards() && !byStones ? "     E, or a click or tap when near: give the dog something" : withCow && cow && story && story->cow() < 3 ? "     E, or a click or tap: put the rope on the cow, tie her to the tree" : below || which == PASSAGE ? "     E, or a click or tap when near: open it, push it, take it, jump" : answers ? "     E, or a click or tap when near: touch it, talk to him" : story && !room.things.empty() ? "     E, or a click or tap when near: take it" : ""),
+        std::string("Tab (hold): the game's own picture from the nearest spot") + (talker ? "     E, or a click or tap when near: talk to the farmer" : lordly ? "     E, or a click or tap when near: talk to Chen Lai" : guards() && !byStones ? "     E, or a click or tap when near: give the dog something" : withCow && cow && story && story->cow() < 3 ? "     E, or a click or tap: put the rope on the cow, tie her to the tree" : below || which == PASSAGE ? "     E, or a click or tap when near: open it, push it, take it, jump" : answers ? "     E, or a click or tap when near: touch it, talk to him" : story && !room.things.empty() ? "     E, or a click or tap when near: take it" : ""),
         "1: the farm     2: the tavern     3: the cabin (or walk in at its door)     4: the kennel (or out of the farm's gate and right)     5: the pasture     6: the road (left of the gate)     7: the standing stones (west along the road)     8: the burial chamber (the western door there)     9: the catacombs (the eastern one)     0: the hall under them (through the trapdoor)     T: the Dragon Knight's tomb (behind the oak door there)     C: the circle of thrones (up the hill by the standing stones)     G: the stone gates (west of them)",
         std::string("L: new light, or as the game painted it") + (room.outdoors || !room.fire ? "" : "     F: fire") + "     Q: what you hold     Click, tap or Ctrl: strike     R: another weapon     X: shadows     F11: full screen     N, twice: begin anew     H: this help",
         std::to_string(large) + " of " + std::to_string(shots.size()) + " pictures AI upscaled" + (large ? "" : " (tools/upscale.py makes them sharper)") + "     " + gpu.card(),
@@ -840,6 +849,10 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             story->slain(foe), room.blocks.resize(others), room.blocks.push_back({look.eye.x, look.eye.z, 0, 0, 40}), knight.fall([&](V3& p) { keepOut(room, p); }), bulk(), tell("The Dragon Knight falls. You may search him."), noted = 6;
             return;
         }
+        if (!d && lai && before__(stroll.at)) {         // (to fight him is for later)
+            stroll.startle(), swing.shaken(), play(hitVoice, clang, 0.7f), tell("He wards off your blow, and waits for you to come to your senses."), noted = 3;
+            return;
+        }
         if (!d) return;
         const bool calm = foe == HIS_FARM ? !life.fights() : !guard.fights();       // (he didn't expect it)
         const int harm = story->strike(foe, calm || d->open());
@@ -924,6 +937,9 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             words(showHelp = false), story->begin(Story::CRYPT), greet = 1;
             if (!story->talking()) tell(knightWoken ? "He has said what he had to say." : "He looks at you, and says nothing."); else knightWoken = true;
             gave = !had && story->has(Story::PAGE);
+        } else if (at == CHEN_LAI) {
+            words(showHelp = false), story->begin(GATES_IS), greet = 1, due = 0;
+            if (!story->talking()) tell("He looks at you, and says nothing.");
         } else if (at == KNIGHTS_RUBY) {
             words(showHelp = false);
             if (knight.dead() || !story->touch()) tell("The ruby sits fast. The hollow beside it is empty: there one like it is missing."), noted = 6;
@@ -1130,7 +1146,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
                     else arrive = {{p.x, d.z < 1e8f ? d.z : p.z, look.yaw * 180 / PI, look.pitch * 180 / PI}};
                 }
             // While he talks one looks at him more closely, as the game does; from further away, that a face looks as it should.
-            look.tall += ((story && story->talking() && talker ? closer(life.at, look.eye, tall) : tall) - look.tall) * (story && life.talks ? 1 - std::exp(-dt * 3) : ease);
+            look.tall += ((story && story->talking() && talker ? closer(life.at, look.eye, tall) : story && story->talking() && lordly ? closer(stroll.at, look.eye, tall, Stroll::BIG) : tall) - look.tall) * (story && (life.talks || stroll.talks) ? 1 - std::exp(-dt * 3) : ease);
         }
         look.fresh += ((wantLight ? 1.f : 0.f) - look.fresh) * (1 - std::exp(-dt * 5));
         if (!wantLight && look.fresh < 0.004f) look.fresh = 0;
@@ -1210,6 +1226,33 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             if (life.fights() && !comparing) keepOut(room, look.eye);
             const auto points = life.now(*farmer, room.ground);
             gpu.stand(points, life.at);
+        }
+        if (lai) {
+            const V3 to{stroll.at.x - look.eye.x, stroll.at.y + HIS_MIDDLE * Stroll::BIG - look.eye.y, stroll.at.z - look.eye.z};
+            const float far = std::hypot(to.x, to.z), aside = turnTo(look.yaw, std::atan2(to.x, to.z));
+            if (lordly) {
+                if (story->talking()) {
+                    if (far > 450) story->stop();
+                    const int n = speak(*story, stroll, passed, std::clamp(1.25f - far / 450, 0.15f, 1.f));
+                    if (n != face) gpu.mouth(mouth, face = n);
+                    if (greet > 0 && !comparing) {
+                        greet -= 2.5f * (std::fabs(turnX) + std::fabs(turnY));
+                        const float k = 1 - std::exp(-dt * 9);
+                        look.yaw += aside * k, look.pitch += (std::atan2(to.y, far) - look.pitch) * k;
+                    }
+                }
+                stroll.talks = story->talking();
+                if (!stroll.talks) {
+                    stroll.loud = 0, stroll.jaw *= std::exp(-dt * 20), stroll.brow *= std::exp(-dt * 5);
+                    if (face) gpu.mouth(mouth, face = 0);
+                }
+                at = !comparing && !stroll.talks && !stroll.startled() && beaten < 0 && far < 225 && std::fabs(aside) < 0.6f ? CHEN_LAI : NOTHING;
+            }
+            stroll.step(dt, look.eye, [&](V3& p) { room.blocks.resize(others), keepOut(room, p), keepOut(room, p); });
+            hisBulk();
+            if (!comparing) keepOut(room, look.eye);
+            if (steps) steps->step(passed * 0.64, stroll.walks() > 0.5f ? WALKS : 0, std::clamp(1.0f - far / 1100, 0.f, 1.f), 0, 20);     // (20 pictures, 16 a second)
+            gpu.stand(stroll.now(*lai, room.ground), stroll.at);
         }
         if (dog) {
             const V3 to{watch.at.x - look.eye.x, 0, watch.at.z - look.eye.z};
@@ -1310,7 +1353,7 @@ int visit(int which, const Options& o, std::vector<std::array<float, 4>>& arrive
             }
             noted -= passed;
             say(trip ? "" : story->talking() ? story->words() : noted > 0 ? note : showHelp || beaten >= 0 ? "" : byBody ? "E: search him" : near ? story->has(BOWL) ? "E: give the farmer the bowl" : "E: talk to the farmer" : facing && byStones ? story->has(WHISTLE) ? "E: blow the whistle" : "The dog won't let you by. He would listen to a whistle." : facing ? story->has(BONE) ? "E: give the dog the bone" : "The dog won't let you through. He looks hungry."
-                : byCow ? story->has(ROPE) ? "E: put the rope round the cow's neck" : "The farmer's cow. On a rope she would come along." : byTree ? "E: tie the cow to the tree" : at == OLD_GATE ? story->has(Story::OLD_KEY) ? "E: open the gate with the old key" : "The gate is locked. An old key would fit." : at == CELL_GATE ? story->has(Story::KEY) ? "E: open the gate with the key" : "This gate is locked too." : at == STONE_PLATE ? "E: push the stone plate" : at == TRAPDOOR ? "E: open the trapdoor, and jump down" : at == HATCH ? "E: jump up through the hatch" : at == TOMB_DOOR ? !story->sealed() ? "E: go into the tomb" : story->has(RING) ? "E: put the farmer's ring into the rosette" : "E: try the door" : at == KNIGHT ? "E: talk to the Dragon Knight" : at == KNIGHTS_RUBY ? "E: touch the ruby"
+                : byCow ? story->has(ROPE) ? "E: put the rope round the cow's neck" : "The farmer's cow. On a rope she would come along." : byTree ? "E: tie the cow to the tree" : at == OLD_GATE ? story->has(Story::OLD_KEY) ? "E: open the gate with the old key" : "The gate is locked. An old key would fit." : at == CELL_GATE ? story->has(Story::KEY) ? "E: open the gate with the key" : "This gate is locked too." : at == STONE_PLATE ? "E: push the stone plate" : at == TRAPDOOR ? "E: open the trapdoor, and jump down" : at == HATCH ? "E: jump up through the hatch" : at == TOMB_DOOR ? !story->sealed() ? "E: go into the tomb" : story->has(RING) ? "E: put the farmer's ring into the rosette" : "E: try the door" : at == CHEN_LAI ? "E: talk to Chen Lai" : at == KNIGHT ? "E: talk to the Dragon Knight" : at == KNIGHTS_RUBY ? "E: touch the ruby"
                 : before ? std::string("E: take the ") + before->name : "", story->talking());
         }
         if ((due -= passed) < 0) remember();
